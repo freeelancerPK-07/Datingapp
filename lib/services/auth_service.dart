@@ -113,17 +113,19 @@ class AuthService {
     }
   }
 
-  /// Direct Email & Password Sign-In via Firebase + Supabase Sync
+  /// Direct Email & Password Sign-In via Firebase + PostgreSQL Fallback
   Future<AuthResult> signInWithEmail({
     required String email,
     required String password,
   }) async {
     final cleanEmail = email.trim().toLowerCase();
     try {
-      final userCred = await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: cleanEmail,
-        password: password,
-      );
+      final userCred = await FirebaseAuth.instance
+          .signInWithEmailAndPassword(
+            email: cleanEmail,
+            password: password,
+          )
+          .timeout(const Duration(seconds: 12));
       final fbUser = userCred.user;
       if (fbUser == null || fbUser.email == null) {
         return const AuthResult(errorMessage: 'Account not found in Firebase.');
@@ -131,23 +133,29 @@ class AuthService {
       return _syncFirebaseUserWithBackend(fbUser);
     } on FirebaseAuthException catch (fbErr) {
       debugPrint('[AuthService] Firebase email login error: ${fbErr.code}');
-      // Allow legacy pre-Firebase users stored directly in PostgreSQL to sign in cleanly
-      if (fbErr.code == 'user-not-found' || fbErr.code == 'invalid-credential') {
-        final legacyRes = await ApiService.instance.loginEmail(
-          email: cleanEmail,
-          password: password,
-        );
-        if (legacyRes['success'] == true && legacyRes['token'] != null) {
-          return _saveBackendSession(legacyRes, fallbackEmail: cleanEmail);
-        }
+      // Fall back to direct backend authentication
+      final legacyRes = await ApiService.instance.loginEmail(
+        email: cleanEmail,
+        password: password,
+      );
+      if (legacyRes['success'] == true && legacyRes['token'] != null) {
+        return _saveBackendSession(legacyRes, fallbackEmail: cleanEmail);
       }
       return AuthResult(errorMessage: _friendlyFirebaseError(fbErr));
     } catch (e) {
+      debugPrint('[AuthService] Firebase login timeout/error: $e. Trying direct backend login...');
+      final legacyRes = await ApiService.instance.loginEmail(
+        email: cleanEmail,
+        password: password,
+      );
+      if (legacyRes['success'] == true && legacyRes['token'] != null) {
+        return _saveBackendSession(legacyRes, fallbackEmail: cleanEmail);
+      }
       return AuthResult(errorMessage: 'Login failed: $e');
     }
   }
 
-  /// Direct Email & Password Sign-Up via Firebase + Supabase Sync (atomic rollback on backend failure)
+  /// Direct Email & Password Sign-Up via Firebase + Backend Fallback
   Future<AuthResult> signUpWithEmail({
     required String email,
     required String password,
@@ -158,10 +166,12 @@ class AuthService {
     User? createdUser;
 
     try {
-      final cred = await FirebaseAuth.instance.createUserWithEmailAndPassword(
-        email: cleanEmail,
-        password: password,
-      );
+      final cred = await FirebaseAuth.instance
+          .createUserWithEmailAndPassword(
+            email: cleanEmail,
+            password: password,
+          )
+          .timeout(const Duration(seconds: 12));
       createdUser = cred.user;
       if (createdUser != null && cleanName.isNotEmpty) {
         await createdUser.updateDisplayName(cleanName);
@@ -185,12 +195,34 @@ class AuthService {
 
       return result;
     } on FirebaseAuthException catch (e) {
+      debugPrint('[AuthService] Firebase sign up error: ${e.code}');
+      // If email-already-in-use or network issue, try direct backend register
+      if (e.code == 'email-already-in-use') {
+        return AuthResult(errorMessage: _friendlyFirebaseError(e));
+      }
+      final directRes = await ApiService.instance.registerEmail(
+        email: cleanEmail,
+        password: password,
+        name: cleanName.isNotEmpty ? cleanName : null,
+      );
+      if (directRes['success'] == true && directRes['token'] != null) {
+        return _saveBackendSession(directRes, fallbackEmail: cleanEmail);
+      }
       return AuthResult(errorMessage: _friendlyFirebaseError(e));
     } catch (e) {
+      debugPrint('[AuthService] Firebase sign up timeout/error: $e. Trying direct backend register...');
       if (createdUser != null) {
         try {
           await createdUser.delete();
         } catch (_) {}
+      }
+      final directRes = await ApiService.instance.registerEmail(
+        email: cleanEmail,
+        password: password,
+        name: cleanName.isNotEmpty ? cleanName : null,
+      );
+      if (directRes['success'] == true && directRes['token'] != null) {
+        return _saveBackendSession(directRes, fallbackEmail: cleanEmail);
       }
       return AuthResult(errorMessage: 'Sign up failed: $e');
     }
