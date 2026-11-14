@@ -25,6 +25,7 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _isPasswordVisible = false;
   bool _rememberMe = true;
   bool _isLoading = false;
+  bool _isGoogleLoading = false;
 
   @override
   void dispose() {
@@ -89,10 +90,11 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _handleGoogleSignIn() async {
-    setState(() => _isLoading = true);
+    if (_isGoogleLoading || _isLoading) return;
+    setState(() => _isGoogleLoading = true);
     final result = await AuthService.instance.signInWithGoogle();
     if (!mounted) return;
-    setState(() => _isLoading = false);
+    setState(() => _isGoogleLoading = false);
 
     if (result.cancelled) return;
 
@@ -590,7 +592,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           // Google OAuth Direct Button with Google 4-Color Logo
                           GestureDetector(
                             key: const ValueKey('login_google_btn'),
-                            onTap: _handleGoogleSignIn,
+                            onTap: (_isGoogleLoading || _isLoading) ? null : _handleGoogleSignIn,
                             child: Container(
                               height: 52,
                               width: double.infinity,
@@ -609,25 +611,36 @@ class _LoginScreenState extends State<LoginScreen> {
                                   ),
                                 ],
                               ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  SvgPicture.string(
-                                    LinkUpVectors.googleLogoSvg,
-                                    width: 20,
-                                    height: 20,
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Text(
-                                    'Continue with Google',
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w600,
-                                      color: const Color(0xFF0F2B32),
+                              child: _isGoogleLoading
+                                  ? const Center(
+                                      child: SizedBox(
+                                        width: 22,
+                                        height: 22,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.2,
+                                          color: Color(0xFF007A78),
+                                        ),
+                                      ),
+                                    )
+                                  : Row(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        SvgPicture.string(
+                                          LinkUpVectors.googleLogoSvg,
+                                          width: 20,
+                                          height: 20,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Text(
+                                          'Continue with Google',
+                                          style: GoogleFonts.plusJakartaSans(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w600,
+                                            color: const Color(0xFF0F2B32),
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                  ),
-                                ],
-                              ),
                             ),
                           ),
 

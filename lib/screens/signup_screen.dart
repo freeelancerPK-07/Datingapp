@@ -19,6 +19,8 @@ class SignUpScreen extends StatefulWidget {
 }
 
 class _SignUpScreenState extends State<SignUpScreen> {
+  bool _isGoogleLoading = false;
+
   void _openEmailSignUp() {
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -28,8 +30,11 @@ class _SignUpScreenState extends State<SignUpScreen> {
   }
 
   Future<void> _handleGoogleSignIn() async {
+    if (_isGoogleLoading) return;
+    setState(() => _isGoogleLoading = true);
     final result = await AuthService.instance.signInWithGoogle();
     if (!mounted) return;
+    setState(() => _isGoogleLoading = false);
     if (result.cancelled) return;
 
     if (!result.success) {
@@ -254,7 +259,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                         // Google OAuth Direct Button with Google 4-Color Logo
                         GestureDetector(
                           key: const ValueKey('signup_google_btn'),
-                          onTap: _handleGoogleSignIn,
+                          onTap: _isGoogleLoading ? null : _handleGoogleSignIn,
                           child: Container(
                             height: 54,
                             width: double.infinity,
@@ -273,25 +278,36 @@ class _SignUpScreenState extends State<SignUpScreen> {
                                 ),
                               ],
                             ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                SvgPicture.string(
-                                  LinkUpVectors.googleLogoSvg,
-                                  width: 22,
-                                  height: 22,
-                                ),
-                                const SizedBox(width: 12),
-                                Text(
-                                  'Continue with Google',
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w600,
-                                    color: const Color(0xFF0F2B32),
+                            child: _isGoogleLoading
+                                ? const Center(
+                                    child: SizedBox(
+                                      width: 22,
+                                      height: 22,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.2,
+                                        color: Color(0xFF007A78),
+                                      ),
+                                    ),
+                                  )
+                                : Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      SvgPicture.string(
+                                        LinkUpVectors.googleLogoSvg,
+                                        width: 22,
+                                        height: 22,
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Text(
+                                        'Continue with Google',
+                                        style: GoogleFonts.plusJakartaSans(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w600,
+                                          color: const Color(0xFF0F2B32),
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ),
-                              ],
-                            ),
                           ),
                         ),
 

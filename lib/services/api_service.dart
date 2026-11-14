@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
@@ -37,30 +38,16 @@ class ApiService {
     return productionUrl;
   }
 
-  /// Automatically probes backend on app startup (Release APK always uses Production Cloud)
+  /// Instantly binds to production backend and pre-warms Render container in the background
   Future<void> probeBackendUrl() async {
-    if (kReleaseMode) {
-      _resolvedBaseUrl = productionUrl;
-      debugPrint('[ApiService] Release build locked to production: $productionUrl');
-      return;
-    }
-    final candidates = [
-      productionUrl,                      // Live Production Cloud Backend (Render)
-      'http://10.186.14.158:5000/api/v1', // Physical phone on Wi-Fi (Host PC IP)
-      'http://localhost:5000/api/v1',     // Physical phone via adb reverse
-      'http://10.0.2.2:5000/api/v1',      // Android Emulator
-    ];
-    for (final url in candidates) {
-      try {
-        final res = await http.get(Uri.parse('$url/creators')).timeout(const Duration(milliseconds: 5000));
-        if (res.statusCode == 200) {
-          _resolvedBaseUrl = url;
-          debugPrint('[ApiService] Connected to backend at: $url');
-          return;
-        }
-      } catch (_) {}
-    }
     _resolvedBaseUrl = productionUrl;
+    // Fire-and-forget background ping to wake Render server immediately without blocking UI
+    unawaited(
+      http
+          .get(Uri.parse('$productionUrl/creators'))
+          .timeout(const Duration(seconds: 4))
+          .catchError((_) => http.Response('', 500)),
+    );
   }
 
   // ---------------------------------------------------------------------------
