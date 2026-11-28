@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:version1/firebase_options.dart';
 import 'package:version1/screens/splash_screen.dart';
 import 'package:version1/services/app_state.dart';
 import 'package:version1/services/navigation_service.dart';
@@ -8,7 +9,9 @@ import 'package:version1/widgets/incoming_call_overlay.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
-    await Firebase.initializeApp();
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
   } catch (e) {
     debugPrint('Firebase init error: $e');
   }

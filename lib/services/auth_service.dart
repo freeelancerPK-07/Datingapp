@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:version1/firebase_options.dart';
 import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
 
@@ -37,8 +39,21 @@ class AuthService {
     scopes: const ['email', 'profile'],
   );
 
+  Future<void> _ensureFirebaseInitialized() async {
+    try {
+      if (Firebase.apps.isEmpty) {
+        await Firebase.initializeApp(
+          options: DefaultFirebaseOptions.currentPlatform,
+        );
+      }
+    } catch (e) {
+      debugPrint('[AuthService] _ensureFirebaseInitialized error: $e');
+    }
+  }
+
   /// Google OAuth Sign-In (Supports Web, Android & iOS seamlessly)
   Future<AuthResult> signInWithGoogle() async {
+    await _ensureFirebaseInitialized();
     User? fbUser;
 
     // A. Flutter Web: Use official Firebase signInWithPopup
@@ -122,6 +137,7 @@ class AuthService {
 
   /// Hosted Firebase Google OAuth flow (works even if Play Services / Credential Manager has OEM issues)
   Future<AuthResult> _signInWithGoogleProviderFallback() async {
+    await _ensureFirebaseInitialized();
     try {
       final provider = GoogleAuthProvider();
       provider.setCustomParameters({'prompt': 'select_account'});
@@ -150,6 +166,7 @@ class AuthService {
     required String email,
     required String password,
   }) async {
+    await _ensureFirebaseInitialized();
     final cleanEmail = email.trim().toLowerCase();
 
     // 1. Instant direct backend authentication (~250ms, 1 network roundtrip instead of 3)
@@ -198,6 +215,7 @@ class AuthService {
     required String password,
     String? name,
   }) async {
+    await _ensureFirebaseInitialized();
     final cleanEmail = email.trim().toLowerCase();
     final cleanName = name?.trim() ?? '';
     User? createdUser;
