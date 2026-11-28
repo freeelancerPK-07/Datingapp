@@ -32,15 +32,46 @@ class AuthService {
       '675437277662-rpqvkgpfa9oruutealq8c65hhjqpg62t.apps.googleusercontent.com';
 
   final GoogleSignIn _googleSignIn = GoogleSignIn(
+    clientId: kIsWeb ? _webClientId : null,
     serverClientId: _webClientId,
     scopes: const ['email', 'profile'],
   );
 
-  /// Google OAuth Sign-In with automatic Firebase Web OAuth fallback for OEM devices
+  /// Google OAuth Sign-In (Supports Web, Android & iOS seamlessly)
   Future<AuthResult> signInWithGoogle() async {
     User? fbUser;
 
-    // 1. Try native Google Sign-In dialog first (no slow upfront signOut roundtrip)
+    // A. Flutter Web: Use official Firebase signInWithPopup
+    if (kIsWeb) {
+      try {
+        final GoogleAuthProvider googleProvider = GoogleAuthProvider();
+        googleProvider.addScope('email');
+        googleProvider.addScope('profile');
+        googleProvider.setCustomParameters({'prompt': 'select_account'});
+
+        final userCred = await FirebaseAuth.instance
+            .signInWithPopup(googleProvider)
+            .timeout(const Duration(seconds: 45));
+        fbUser = userCred.user;
+      } on FirebaseAuthException catch (e) {
+        if (e.code == 'popup-closed-by-user' ||
+            e.code == 'cancelled' ||
+            e.code == 'user-cancelled') {
+          return const AuthResult(cancelled: true);
+        }
+        return AuthResult(errorMessage: _friendlyFirebaseError(e));
+      } catch (e) {
+        debugPrint('[AuthService] Web Google signInWithPopup failed: $e');
+        return AuthResult(errorMessage: 'Google Sign-In failed: $e');
+      }
+
+      if (fbUser == null || fbUser.email == null || fbUser.email!.isEmpty) {
+        return const AuthResult(errorMessage: 'Unable to retrieve Google account email.');
+      }
+      return _syncFirebaseUserWithBackend(fbUser);
+    }
+
+    // B. Mobile Flow (Android & iOS): Native Google Play Services dialog
     try {
       final GoogleSignInAccount? googleUser = await _googleSignIn.signIn();
       if (googleUser == null) {
