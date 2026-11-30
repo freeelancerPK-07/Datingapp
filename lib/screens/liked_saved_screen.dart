@@ -52,21 +52,22 @@ class _LikedSavedScreenState extends State<LikedSavedScreen>
       animation: appState,
       builder: (context, _) {
         final likedList = appState.likedCreators;
-        final savedList = appState.savedCreators;
+        final followedList = appState.followedCreators;
 
         return Scaffold(
           backgroundColor: const Color(0xFFF8FEFB),
           appBar: AppBar(
             backgroundColor: Colors.white,
             elevation: 0,
-            scrolledUnderElevation: 1,
+            scrolledUnderElevation: 0,
+            surfaceTintColor: Colors.transparent,
             leading: IconButton(
               icon: const Icon(Icons.arrow_back_ios_new_rounded,
                   color: LinkUpTheme.darkSlate, size: 20),
               onPressed: () => Navigator.pop(context),
             ),
             title: Text(
-              'Favorites & Saved',
+              'Favorites & Following',
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 18,
                 fontWeight: FontWeight.w900,
@@ -86,6 +87,8 @@ class _LikedSavedScreenState extends State<LikedSavedScreen>
                 ),
                 child: TabBar(
                   controller: _tabController,
+                  dividerColor: Colors.transparent,
+                  dividerHeight: 0,
                   indicator: BoxDecoration(
                     color: LinkUpTheme.primaryTeal,
                     borderRadius: BorderRadius.circular(20),
@@ -123,9 +126,9 @@ class _LikedSavedScreenState extends State<LikedSavedScreen>
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.bookmark_rounded, size: 16),
+                          const Icon(Icons.people_alt_rounded, size: 16),
                           const SizedBox(width: 6),
-                          Text('Saved (${savedList.length})'),
+                          Text('Following (${followedList.length})'),
                         ],
                       ),
                     ),
@@ -145,11 +148,11 @@ class _LikedSavedScreenState extends State<LikedSavedScreen>
                     'Tap the heart icon on any creator card to save your favorite matches here for quick access.',
               ),
               _buildListOrEmpty(
-                creators: savedList,
+                creators: followedList,
                 isLikedTab: false,
-                emptyTitle: 'No Saved Bookmarks',
+                emptyTitle: 'No Following Yet',
                 emptySubtitle:
-                    'Bookmark creator profiles to revisit their stories, reviews, and services anytime.',
+                    'Connect with creators to follow their stories and reach them easily anytime.',
               ),
             ],
           ),
@@ -181,7 +184,7 @@ class _LikedSavedScreenState extends State<LikedSavedScreen>
                 ),
                 child: Center(
                   child: Icon(
-                    isLikedTab ? Icons.favorite_border_rounded : Icons.bookmark_border_rounded,
+                    isLikedTab ? Icons.favorite_border_rounded : Icons.people_outline_rounded,
                     size: 38,
                     color: LinkUpTheme.primaryTeal,
                   ),
@@ -362,7 +365,7 @@ class _LikedSavedScreenState extends State<LikedSavedScreen>
                           if (isLikedTab) {
                             appState.toggleLikeCreator(creator.id);
                           } else {
-                            appState.toggleSaveCreator(creator.id);
+                            appState.toggleFollowCreator(creator.id);
                           }
                         },
                         child: Container(
@@ -378,13 +381,15 @@ class _LikedSavedScreenState extends State<LikedSavedScreen>
                                   ? (appState.isCreatorLiked(creator.id)
                                       ? Icons.favorite_rounded
                                       : Icons.favorite_border_rounded)
-                                  : (appState.isCreatorSaved(creator.id)
-                                      ? Icons.bookmark_rounded
-                                      : Icons.bookmark_border_rounded),
+                                  : (appState.isCreatorFollowed(creator.id)
+                                      ? Icons.person_remove_rounded
+                                      : Icons.person_add_rounded),
                               size: 18,
                               color: isLikedTab
                                   ? const Color(0xFFEF4444)
-                                  : LinkUpTheme.primaryTeal,
+                                  : (appState.isCreatorFollowed(creator.id)
+                                      ? const Color(0xFF10B981)
+                                      : LinkUpTheme.primaryTeal),
                             ),
                           ),
                         ),
@@ -495,7 +500,7 @@ class _LikedSavedScreenState extends State<LikedSavedScreen>
                               elevation: 0,
                             ),
                             child: Text(
-                              'Connect',
+                              isLikedTab ? 'Connect' : 'Following',
                               style: GoogleFonts.plusJakartaSans(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w800,

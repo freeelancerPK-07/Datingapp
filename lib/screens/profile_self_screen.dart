@@ -1,4 +1,4 @@
-import 'package:flutter/cupertino.dart';
+﻿import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/constants/svg_assets.dart';
@@ -746,7 +746,7 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
             ListTile(
               leading: const Icon(Icons.email_outlined, color: Color(0xFF007A78)),
               title: Text('Email Support', style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700)),
-              subtitle: const Text('support@linkupapp.in â€¢ 2 hour response'),
+              subtitle: const Text('support@linkupapp.in · 2 hour response'),
               onTap: () => Navigator.pop(ctx),
             ),
             ListTile(
@@ -1114,9 +1114,7 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          isDistanceHidden
-                              ? appState.userCity
-                              : '${appState.userCity} â€¢ 2 km away',
+                          appState.userCity.isNotEmpty ? appState.userCity : 'Chennai, Tamil Nadu',
                           style: GoogleFonts.plusJakartaSans(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
@@ -1142,7 +1140,7 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
                         ),
                       ),
                       child: Text(
-                        isOnlineHidden ? 'Status Hidden (Private)' : 'â— Active now',
+                        isOnlineHidden ? 'Status Hidden (Private)' : 'Active now',
                         style: GoogleFonts.plusJakartaSans(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
@@ -1620,7 +1618,7 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      'â€œSuper polite, engaging conversations, and highly recommended on LinkUp live video calls!â€',
+                      '"Super polite, engaging conversations, and highly recommended on LinkUp live video calls!"',
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 12.5,
                         fontStyle: FontStyle.italic,
@@ -2233,3 +2231,4 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
     );
   }
 }
+

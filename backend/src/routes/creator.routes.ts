@@ -69,7 +69,7 @@ creatorRouter.get('/', async (_req, res) => {
           rating: Number(c.rating),
           reviewCount: c.reviewCount,
           profession: c.profession,
-          followers: c.followers,
+          followers: (c.followers && !c.followers.includes('K')) ? c.followers : '0',
           tier: c.tier,
           location: `${c.user.profile?.city || 'Chennai'}, India`,
           tags: c.tags,

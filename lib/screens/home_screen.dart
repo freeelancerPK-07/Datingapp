@@ -95,7 +95,7 @@ class _HomeScreenState extends State<HomeScreen> {
       'avatar': firstImage,
       'caption': c.bio,
       'bio': c.bio,
-      'followers': c.followers,
+      'followers': AppState.instance.getCreatorFollowerCount(c.id, initialCount: int.tryParse(c.followers) ?? 0).toString(),
       'rating': c.rating.toString(),
       'reviewCount': c.reviewCount,
       'likes': AppState.instance.getCreatorLikeCount(c.id, initialCount: 0),
@@ -107,7 +107,7 @@ class _HomeScreenState extends State<HomeScreen> {
       'isVerified': c.isVerified,
       'isOnline': c.isOnline,
       'isLiked': AppState.instance.isCreatorLiked(c.id),
-      'isFollowing': false,
+      'isFollowing': AppState.instance.isCreatorFollowed(c.id),
       'isSaved': AppState.instance.isCreatorSaved(c.id),
       'tier': c.tier,
       'videoCallPrice': c.videoCallPrice,
@@ -270,7 +270,7 @@ class _HomeScreenState extends State<HomeScreen> {
       reviewCount: reviewCount,
       statusText: isOnline ? 'Online' : 'Offline, last seen 2h ago',
       profession: c['profession'] ?? 'Fashion Designer',
-      followers: c['followers'] ?? '128K',
+      followers: AppState.instance.getCreatorFollowerCount(c['id']?.toString() ?? '', initialCount: int.tryParse(c['followers']?.toString() ?? '0') ?? 0).toString(),
       responseTime: c['responseTime'] ?? 'Under 5m',
       tier: c['tier'] ?? 'VIP',
       videoCallPrice: (c['videoCallPrice'] as num?)?.toInt() ?? (c['diamondsPerMin'] as num?)?.toInt() ?? 50,
@@ -292,6 +292,8 @@ class _HomeScreenState extends State<HomeScreen> {
         final id = c['id']?.toString() ?? '';
         c['isLiked'] = AppState.instance.isCreatorLiked(id);
         c['likes'] = AppState.instance.getCreatorLikeCount(id, initialCount: 0);
+        c['isFollowing'] = AppState.instance.isCreatorFollowed(id);
+        c['followers'] = AppState.instance.getCreatorFollowerCount(id, initialCount: 0).toString();
       });
     }
   }
@@ -639,14 +641,18 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _toggleFollow(Map<String, dynamic> creator) {
+    final id = creator['id']?.toString() ?? '';
+    HapticFeedback.lightImpact();
+    AppState.instance.toggleFollowCreator(id);
+    final isFollowing = AppState.instance.isCreatorFollowed(id);
     setState(() {
-      creator['isFollowing'] = !((creator['isFollowing'] as bool?) ?? false);
+      creator['isFollowing'] = isFollowing;
+      creator['followers'] = AppState.instance.getCreatorFollowerCount(id, initialCount: 0).toString();
     });
-    final isFollowing = (creator['isFollowing'] as bool?) ?? false;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          isFollowing ? 'Following ${creator['name']}' : 'Unfollowed ${creator['name']}',
+          isFollowing ? 'Connected with ${creator['name']}' : 'Disconnected from ${creator['name']}',
           style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
         ),
         backgroundColor: LinkUpTheme.darkSlate,
@@ -1239,7 +1245,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Discover your next connection â€¢ Recharge Diamonds',
+                    'Discover your next connection · Recharge Diamonds',
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 13,
                       fontWeight: FontWeight.w500,
@@ -1332,7 +1338,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildInstagramStylePost(Map<String, dynamic> creator) {
     final id = creator['id']?.toString() ?? '';
     final bool isLiked = AppState.instance.isCreatorLiked(id) || ((creator['isLiked'] as bool?) ?? false);
-    final bool isFollowing = (creator['isFollowing'] as bool?) ?? false;
+    final bool isFollowing = AppState.instance.isCreatorFollowed(id) || ((creator['isFollowing'] as bool?) ?? false);
     final bool isSaved = AppState.instance.isCreatorSaved(id) || ((creator['isSaved'] as bool?) ?? false);
     final bool isOnline = (creator['isOnline'] as bool?) ?? false;
     final creatorModel = _convertToCreatorModel(creator);
@@ -1614,7 +1620,7 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Row(
                 children: [
                   Text(
-                    'View Profile â†’',
+                    'View Profile →',
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 13,
                       color: LinkUpTheme.primaryTeal,

@@ -446,7 +446,7 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
   // View 1: Application Under Review (Real-Time Admin Queue Gate)
   // ---------------------------------------------------------------------------
   Widget _buildPendingReviewView() {
-    final planName = _selectedPlan == 'MONTHLY_299' ? 'Monthly Creator Pass (â‚¹299/mo)' : 'Annual VIP Creator (â‚¹2,499/yr)';
+    final planName = _selectedPlan == 'MONTHLY_299' ? 'Monthly Creator Pass (₹299/mo)' : 'Annual VIP Creator (₹2,499/yr)';
 
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
@@ -853,7 +853,7 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
           _buildPlanOption(
             id: 'MONTHLY_299',
             title: 'Monthly Creator Pass',
-            price: 'â‚¹299 / month',
+            price: '₹299 / month',
             subtitle: 'Direct onboarding & 70% caller earnings split',
             badge: 'POPULAR',
           ),
@@ -861,7 +861,7 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
           _buildPlanOption(
             id: 'YEARLY_2499',
             title: 'Annual VIP Creator',
-            price: 'â‚¹2,499 / year',
+            price: '₹2,499 / year',
             subtitle: 'Priority verification queue + VIP verified badge on feed',
             badge: 'SAVE 30%',
           ),
@@ -1365,8 +1365,8 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
                     )
                   : Text(
                       _selectedPlan == 'MONTHLY_299'
-                          ? 'Submit for Admin Verification (â‚¹299)'
-                          : 'Submit for Admin Verification (â‚¹2,499)',
+                          ? 'Submit for Admin Verification (₹299)'
+                          : 'Submit for Admin Verification (₹2,499)',
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 15,
                         fontWeight: FontWeight.w800,

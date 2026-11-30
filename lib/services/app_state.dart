@@ -619,19 +619,24 @@ class AppState extends ChangeNotifier {
       _allCreators.where((c) => c.isActive).toList();
   List<CreatorModel> get allCreators => _allCreators;
 
-  // Global Liked & Saved Creators State (Instagram-Style Favorites & Bookmarks)
+  // Global Liked, Followed & Saved Creators State (Instagram-Style Favorites & Bookmarks)
   final Set<String> _likedCreatorIds = {};
   final Set<String> _savedCreatorIds = {};
+  final Set<String> _followedCreatorIds = {};
   final Map<String, int> _creatorLikeCounts = {};
+  final Map<String, int> _creatorFollowerCounts = {};
 
   Set<String> get likedCreatorIds => _likedCreatorIds;
   Set<String> get savedCreatorIds => _savedCreatorIds;
+  Set<String> get followedCreatorIds => _followedCreatorIds;
 
   int get likedCount => _likedCreatorIds.length;
   int get savedCount => _savedCreatorIds.length;
+  int get followedCount => _followedCreatorIds.length;
 
   bool isCreatorLiked(String id) => _likedCreatorIds.contains(id);
   bool isCreatorSaved(String id) => _savedCreatorIds.contains(id);
+  bool isCreatorFollowed(String id) => _followedCreatorIds.contains(id);
 
   int getCreatorLikeCount(String id, {int initialCount = 0}) {
     return _creatorLikeCounts[id] ?? initialCount;
@@ -655,6 +660,28 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  int getCreatorFollowerCount(String id, {int initialCount = 0}) {
+    return _creatorFollowerCounts[id] ?? initialCount;
+  }
+
+  void setCreatorFollowerCount(String id, int count) {
+    _creatorFollowerCounts[id] = count;
+    notifyListeners();
+  }
+
+  void toggleFollowCreator(String id) {
+    if (_followedCreatorIds.contains(id)) {
+      _followedCreatorIds.remove(id);
+      final count = _creatorFollowerCounts[id] ?? 1;
+      _creatorFollowerCounts[id] = count > 0 ? count - 1 : 0;
+    } else {
+      _followedCreatorIds.add(id);
+      final count = _creatorFollowerCounts[id] ?? 0;
+      _creatorFollowerCounts[id] = count + 1;
+    }
+    notifyListeners();
+  }
+
   void toggleSaveCreator(String id) {
     if (_savedCreatorIds.contains(id)) {
       _savedCreatorIds.remove(id);
@@ -669,6 +696,9 @@ class AppState extends ChangeNotifier {
 
   List<CreatorModel> get savedCreators =>
       _allCreators.where((c) => _savedCreatorIds.contains(c.id)).toList();
+
+  List<CreatorModel> get followedCreators =>
+      _allCreators.where((c) => _followedCreatorIds.contains(c.id)).toList();
 
   CreatorModel? getCreatorById(String id) {
     try {
