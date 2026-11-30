@@ -864,7 +864,7 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen> with SingleTi
                                 width: 44,
                                 height: 44,
                                 fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) => _buildAvatarFallback(name),
+                                errorBuilder: (_, _, _) => _buildAvatarFallback(name),
                               )
                             : _buildAvatarFallback(name),
                       ),
@@ -1063,7 +1063,7 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen> with SingleTi
                                   ? Image.network(
                                       avatar,
                                       fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => _buildAvatarFallback(name),
+                                      errorBuilder: (_, _, _) => _buildAvatarFallback(name),
                                     )
                                   : _buildAvatarFallback(name),
                             ),
@@ -1187,7 +1187,7 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen> with SingleTi
                         child: ListView.separated(
                           scrollDirection: Axis.horizontal,
                           itemCount: gallery.length,
-                          separatorBuilder: (_, __) => const SizedBox(width: 8),
+                          separatorBuilder: (_, _) => const SizedBox(width: 8),
                           itemBuilder: (context, idx) {
                             return ClipRRect(
                               borderRadius: BorderRadius.circular(10),
@@ -1196,7 +1196,7 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen> with SingleTi
                                 width: 90,
                                 height: 90,
                                 fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) => Container(
+                                errorBuilder: (_, _, _) => Container(
                                   width: 90,
                                   height: 90,
                                   color: const Color(0xFFE2E8F0),
@@ -1383,7 +1383,7 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen> with SingleTi
                 ),
                 Switch.adaptive(
                   value: _isHappyHourEnabled,
-                  activeColor: const Color(0xFFF59E0B),
+                  activeTrackColor: const Color(0xFFF59E0B),
                   onChanged: (val) {
                     setState(() => _isHappyHourEnabled = val);
                     ScaffoldMessenger.of(context).showSnackBar(
