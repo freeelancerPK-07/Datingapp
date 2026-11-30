@@ -43,7 +43,9 @@ uploadRouter.post('/image', async (req, res) => {
 
     const relativeUrl = `/uploads/${safeName}`;
     const host = req.headers.host || '10.186.14.158:5000';
-    const protocol = req.protocol || 'http';
+    const forwardedProto = req.headers['x-forwarded-proto']?.toString().split(',')[0].trim();
+    const isHttps = forwardedProto === 'https' || (host && host.includes('onrender.com'));
+    const protocol = isHttps ? 'https' : (req.protocol || 'http');
     const fullUrl = `${protocol}://${host}${relativeUrl}`;
 
     console.log(`[UPLOAD] Image saved successfully: ${safeName} (${(buffer.length / 1024).toFixed(1)} KB)`);

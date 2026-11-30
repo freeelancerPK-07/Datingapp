@@ -63,6 +63,23 @@ class _HomeScreenState extends State<HomeScreen> {
 
 
   Map<String, dynamic> _buildCreatorMap(CreatorModel c) {
+    final photo = CreatorModel.sanitizeImageUrl(c.photoUrl);
+    final gallery = c.galleryPhotos
+        .map((p) => CreatorModel.sanitizeImageUrl(p))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    final firstImage = photo.isNotEmpty
+        ? photo
+        : (gallery.isNotEmpty
+            ? gallery.first
+            : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=800&auto=format&fit=crop&q=80');
+
+    final List<String> allImages = [];
+    if (firstImage.isNotEmpty) allImages.add(firstImage);
+    for (final img in gallery) {
+      if (!allImages.contains(img)) allImages.add(img);
+    }
+
     return {
       'id': c.id,
       'name': c.name,
@@ -70,22 +87,19 @@ class _HomeScreenState extends State<HomeScreen> {
       'profession': c.profession,
       'location': c.location,
       'country': 'India',
-      'distance': '2km',
+      'distance': '',
       'diamondsPerMin': c.diamondsPerMin,
-      'image': c.photoUrl.isNotEmpty
-          ? c.photoUrl
-          : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=800&auto=format&fit=crop&q=80',
-      'galleryPhotos': c.galleryPhotos.isNotEmpty ? c.galleryPhotos : [c.photoUrl],
-      'avatar': c.photoUrl.isNotEmpty
-          ? c.photoUrl
-          : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
+      'photoUrl': firstImage,
+      'image': firstImage,
+      'galleryPhotos': allImages,
+      'avatar': firstImage,
       'caption': c.bio,
       'bio': c.bio,
       'followers': c.followers,
       'rating': c.rating.toString(),
       'reviewCount': c.reviewCount,
-      'likes': 100,
-      'comments': 10,
+      'likes': AppState.instance.getCreatorLikeCount(c.id, initialCount: 0),
+      'comments': 0,
       'tags': c.tags,
       'categories': ['Featured', 'Trending', 'Recommended'],
       'languages': c.languages,
@@ -95,6 +109,10 @@ class _HomeScreenState extends State<HomeScreen> {
       'isLiked': AppState.instance.isCreatorLiked(c.id),
       'isFollowing': false,
       'isSaved': AppState.instance.isCreatorSaved(c.id),
+      'tier': c.tier,
+      'videoCallPrice': c.videoCallPrice,
+      'voiceCallPrice': c.voiceCallPrice,
+      'photoPrice': c.photoPrice,
     };
   }
 
@@ -222,12 +240,24 @@ class _HomeScreenState extends State<HomeScreen> {
     final langs = ((c['languages'] as List<dynamic>?) ?? ['Tamil', 'English', 'Hindi'])
         .map((e) => e.toString())
         .toList();
+    final photo = CreatorModel.sanitizeImageUrl((c['photoUrl'] as String?) ?? (c['image'] as String?) ?? (c['avatar'] as String?) ?? '');
+    final rawGallery = (c['galleryPhotos'] as List<dynamic>?)
+            ?.map((e) => CreatorModel.sanitizeImageUrl(e.toString()))
+            .where((e) => e.isNotEmpty)
+            .toList() ??
+        [];
+    final List<String> finalGallery = [];
+    if (photo.isNotEmpty) finalGallery.add(photo);
+    for (final g in rawGallery) {
+      if (!finalGallery.contains(g)) finalGallery.add(g);
+    }
 
     return CreatorModel(
       id: c['id'] ?? 'c1',
       name: c['name'] ?? 'Creator',
       age: (c['age'] as num?)?.toInt() ?? 22,
-      photoUrl: c['image'] ?? c['avatar'] ?? '',
+      photoUrl: photo,
+      galleryPhotos: finalGallery,
       isOnline: isOnline,
       isVerified: c['isVerified'] == true,
       isActive: true,
@@ -242,17 +272,28 @@ class _HomeScreenState extends State<HomeScreen> {
       profession: c['profession'] ?? 'Fashion Designer',
       followers: c['followers'] ?? '128K',
       responseTime: c['responseTime'] ?? 'Under 5m',
+      tier: c['tier'] ?? 'VIP',
+      videoCallPrice: (c['videoCallPrice'] as num?)?.toInt() ?? (c['diamondsPerMin'] as num?)?.toInt() ?? 50,
+      voiceCallPrice: (c['voiceCallPrice'] as num?)?.toInt() ?? 300,
+      photoPrice: (c['photoPrice'] as num?)?.toInt() ?? 200,
     );
   }
 
-  void _openCreatorProfile(Map<String, dynamic> c) {
+  void _openCreatorProfile(Map<String, dynamic> c) async {
     final creatorModel = _convertToCreatorModel(c);
-    Navigator.push(
+    await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => CreatorDetailScreen(creator: creatorModel),
       ),
     );
+    if (mounted) {
+      setState(() {
+        final id = c['id']?.toString() ?? '';
+        c['isLiked'] = AppState.instance.isCreatorLiked(id);
+        c['likes'] = AppState.instance.getCreatorLikeCount(id, initialCount: 0);
+      });
+    }
   }
   void _showAdvancedFiltersSheet() {
     List<String> tempLanguages = List.from(_selectedLanguages);
@@ -580,18 +621,20 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  String _formatLikesCount(int count) {
+    if (count <= 0) return '0 likes';
+    if (count == 1) return '1 like';
+    return '$count likes';
+  }
+
   void _toggleLike(Map<String, dynamic> creator) {
     final id = creator['id']?.toString() ?? '';
+    HapticFeedback.lightImpact();
     AppState.instance.toggleLikeCreator(id);
     final isLiked = AppState.instance.isCreatorLiked(id);
     setState(() {
       creator['isLiked'] = isLiked;
-      final currentLikes = (creator['likes'] as int?) ?? 0;
-      if (isLiked) {
-        creator['likes'] = currentLikes + 1;
-      } else {
-        creator['likes'] = (currentLikes > 0) ? currentLikes - 1 : 0;
-      }
+      creator['likes'] = AppState.instance.getCreatorLikeCount(id, initialCount: 0);
     });
   }
 
@@ -1388,7 +1431,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '${creator['profession']} â€¢ ${creator['location']}',
+                          '${creator['profession']} · ${creator['location']}',
                           overflow: TextOverflow.ellipsis,
                           maxLines: 1,
                           style: GoogleFonts.plusJakartaSans(
@@ -1436,13 +1479,9 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
 
-          // Main Media Carousel: Swipes across all 6 photos with dots + badges
-          CreatorMediaCarousel(
-            photos: (creator['galleryPhotos'] as List<dynamic>?)
-                    ?.map((e) => e.toString())
-                    .toList() ??
-                [creator['image'] as String],
-            distance: creator['distance'] as String? ?? '2km',
+          // Main Media: Single 1st Uploaded Photo (No swipe carousel, no 2km badge, no counter)
+          CreatorMediaCard(
+            image: (creator['image'] as String?) ?? (creator['photoUrl'] as String?) ?? '',
             rating: creator['rating'] as String? ?? '4.9',
             onTap: () => _openCreatorProfile(creator),
             onDoubleTap: () => _toggleLike(creator),
@@ -1510,11 +1549,11 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
 
-          // Likes Count
+          // Likes Count (Real synced count, starts at 0, no dummy 100)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(
-              '${creator['likes']} likes',
+              _formatLikesCount((creator['likes'] as int?) ?? 0),
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 13,
                 fontWeight: FontWeight.w800,
@@ -1667,124 +1706,44 @@ class _HomeScreenState extends State<HomeScreen> {
 }
 }
 
-class CreatorMediaCarousel extends StatefulWidget {
-  final List<String> photos;
-  final String distance;
+class CreatorMediaCard extends StatelessWidget {
+  final String image;
   final String rating;
   final VoidCallback onTap;
   final VoidCallback onDoubleTap;
 
-  const CreatorMediaCarousel({
+  const CreatorMediaCard({
     super.key,
-    required this.photos,
-    required this.distance,
+    required this.image,
     required this.rating,
     required this.onTap,
     required this.onDoubleTap,
   });
 
   @override
-  State<CreatorMediaCarousel> createState() => _CreatorMediaCarouselState();
-}
-
-class _CreatorMediaCarouselState extends State<CreatorMediaCarousel> {
-  int _currentIndex = 0;
-  final PageController _pageController = PageController();
-
-  @override
-  void dispose() {
-    _pageController.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final validPhotos = widget.photos.where((p) => p.trim().isNotEmpty).toList();
-    final displayPhotos = validPhotos.isNotEmpty
-        ? validPhotos
-        : ['https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=800&auto=format&fit=crop&q=80'];
+    final validImage = image.trim().isNotEmpty
+        ? CreatorModel.sanitizeImageUrl(image.trim())
+        : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=800&auto=format&fit=crop&q=80';
 
     return GestureDetector(
-      onDoubleTap: widget.onDoubleTap,
-      onTap: widget.onTap,
+      onDoubleTap: onDoubleTap,
+      onTap: onTap,
       child: Stack(
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(20),
             child: AspectRatio(
               aspectRatio: 1.05,
-              child: PageView.builder(
-                controller: _pageController,
-                itemCount: displayPhotos.length,
-                onPageChanged: (idx) => setState(() => _currentIndex = idx),
-                itemBuilder: (context, index) {
-                  return Image.network(
-                    displayPhotos[index],
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) => Container(
-                      color: const Color(0xFFE5F7F4),
-                      child: const Center(
-                        child: Icon(Icons.person, size: 64, color: LinkUpTheme.primaryTeal),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ),
-
-          // Top Segmented Dots Indicator (like Instagram / Tinder)
-          if (displayPhotos.length > 1)
-            Positioned(
-              top: 10,
-              left: 14,
-              right: 80, // room for distance pill
-              child: Row(
-                children: List.generate(
-                  displayPhotos.length,
-                  (idx) => Expanded(
-                    child: Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 2),
-                      height: 3.5,
-                      decoration: BoxDecoration(
-                        color: _currentIndex == idx
-                            ? Colors.white
-                            : Colors.white.withValues(alpha: 0.35),
-                        borderRadius: BorderRadius.circular(3),
-                        boxShadow: const [
-                          BoxShadow(color: Colors.black26, blurRadius: 2),
-                        ],
-                      ),
-                    ),
+              child: Image.network(
+                validImage,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) => Container(
+                  color: const Color(0xFFE5F7F4),
+                  child: const Center(
+                    child: Icon(Icons.person, size: 64, color: LinkUpTheme.primaryTeal),
                   ),
                 ),
-              ),
-            ),
-
-          // Top Right Distance Pill
-          Positioned(
-            top: 14,
-            right: 14,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.65),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.location_on_rounded, color: LinkUpTheme.primaryTeal, size: 13),
-                  const SizedBox(width: 4),
-                  Text(
-                    '(${widget.distance})',
-                    style: GoogleFonts.plusJakartaSans(
-                      color: Colors.white,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
               ),
             ),
           ),
@@ -1805,7 +1764,7 @@ class _CreatorMediaCarouselState extends State<CreatorMediaCarousel> {
                   const Icon(Icons.star_rounded, color: Color(0xFFFFD43B), size: 15),
                   const SizedBox(width: 4),
                   Text(
-                    widget.rating,
+                    rating,
                     style: GoogleFonts.plusJakartaSans(
                       color: Colors.white,
                       fontSize: 12,
@@ -1816,30 +1775,37 @@ class _CreatorMediaCarouselState extends State<CreatorMediaCarousel> {
               ),
             ),
           ),
-
-          // Bottom Right Photo Counter (e.g. 1/6)
-          if (displayPhotos.length > 1)
-            Positioned(
-              bottom: 14,
-              right: 14,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.65),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  '${_currentIndex + 1}/${displayPhotos.length}',
-                  style: GoogleFonts.plusJakartaSans(
-                    color: Colors.white,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ),
         ],
       ),
+    );
+  }
+}
+
+// Backward-compatible wrapper for CreatorMediaCarousel
+class CreatorMediaCarousel extends StatelessWidget {
+  final List<String> photos;
+  final String distance;
+  final String rating;
+  final VoidCallback onTap;
+  final VoidCallback onDoubleTap;
+
+  const CreatorMediaCarousel({
+    super.key,
+    required this.photos,
+    required this.distance,
+    required this.rating,
+    required this.onTap,
+    required this.onDoubleTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final firstPhoto = photos.isNotEmpty ? photos.first : '';
+    return CreatorMediaCard(
+      image: firstPhoto,
+      rating: rating,
+      onTap: onTap,
+      onDoubleTap: onDoubleTap,
     );
   }
 }

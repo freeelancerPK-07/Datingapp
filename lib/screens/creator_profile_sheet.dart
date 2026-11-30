@@ -166,7 +166,7 @@ class _CreatorProfileSheetState extends State<CreatorProfileSheet> {
                   ClipRRect(
                     borderRadius: BorderRadius.circular(20),
                     child: Image.network(
-                      creator.photoUrl,
+                      CreatorModel.sanitizeImageUrl(creator.photoUrl),
                       width: 84,
                       height: 84,
                       fit: BoxFit.cover,
@@ -443,7 +443,7 @@ class _LiveVideoCallDialogState extends State<_LiveVideoCallDialog> {
         children: [
           // Background simulated video stream
           Image.network(
-            widget.creator.photoUrl,
+            CreatorModel.sanitizeImageUrl(widget.creator.photoUrl),
             fit: BoxFit.cover,
             errorBuilder: (context, error, stackTrace) => Container(color: Colors.black),
           ),

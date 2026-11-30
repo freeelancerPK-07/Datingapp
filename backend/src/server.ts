@@ -34,8 +34,16 @@ app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
-// Serve uploaded media files publicly
-app.use('/uploads', express.static(path.join(process.cwd(), 'uploads')));
+// Serve uploaded media files publicly with permissive headers for Flutter Web & CanvasKit
+app.use(
+  '/uploads',
+  (req, res, next) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    next();
+  },
+  express.static(path.join(process.cwd(), 'uploads'))
+);
 
 // API Routes
 app.use('/api/v1/upload', uploadRouter);

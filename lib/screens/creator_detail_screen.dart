@@ -65,14 +65,22 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
   void initState() {
     super.initState();
     _isFavorite = AppState.instance.isCreatorLiked(widget.creator.id);
-    _gallery = [
-      widget.creator.photoUrl.isNotEmpty
-          ? widget.creator.photoUrl
-          : 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=800&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=800&q=80',
-      'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=800&q=80',
-      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=800&q=80',
-    ];
+    
+    // Build real gallery from creator's uploaded primary photo + gallery photos (no dummy images)
+    final List<String> photos = [];
+    final mainPhoto = CreatorModel.sanitizeImageUrl(widget.creator.photoUrl);
+    if (mainPhoto.isNotEmpty) {
+      photos.add(mainPhoto);
+    }
+    for (final p in widget.creator.galleryPhotos) {
+      final sanitized = CreatorModel.sanitizeImageUrl(p);
+      if (sanitized.isNotEmpty && !photos.contains(sanitized)) {
+        photos.add(sanitized);
+      }
+    }
+    _gallery = photos.isNotEmpty
+        ? photos
+        : ['https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=800&auto=format&fit=crop&q=80'];
 
     final ratePerMin = widget.creator.diamondsPerMin > 0 ? widget.creator.diamondsPerMin : 50;
 
@@ -510,28 +518,29 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
           ),
 
           // Carousel Dot Indicators (Bottom-right of image)
-          Positioned(
-            right: 18,
-            bottom: 20,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: List.generate(
-                _gallery.length,
-                (i) => AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  margin: const EdgeInsets.symmetric(horizontal: 2.5),
-                  width: _currentImageIndex == i ? 16 : 5,
-                  height: 5,
-                  decoration: BoxDecoration(
-                    color: _currentImageIndex == i
-                        ? Colors.white
-                        : Colors.white.withValues(alpha: 0.4),
-                    borderRadius: BorderRadius.circular(3),
+          if (_gallery.length > 1)
+            Positioned(
+              right: 18,
+              bottom: 20,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: List.generate(
+                  _gallery.length,
+                  (i) => AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    margin: const EdgeInsets.symmetric(horizontal: 2.5),
+                    width: _currentImageIndex == i ? 16 : 5,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: _currentImageIndex == i
+                          ? Colors.white
+                          : Colors.white.withValues(alpha: 0.4),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );

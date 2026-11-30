@@ -34,17 +34,31 @@ creatorRouter.get('/', async (_req, res) => {
       ],
     });
 
+    const sanitizeUrl = (url: string) => {
+      if (!url) return '';
+      const trimmed = url.trim();
+      if (trimmed.includes('/uploads/')) {
+        const rel = trimmed.substring(trimmed.indexOf('/uploads/'));
+        return `https://linkup-jwzs.onrender.com${rel}`;
+      }
+      if (trimmed.startsWith('http://') && !trimmed.includes('localhost') && !trimmed.includes('127.0.0.1')) {
+        return trimmed.replace('http://', 'https://');
+      }
+      return trimmed;
+    };
+
     const formatted = creators
       .map((c) => {
-        const gallery = c.user.profile?.galleryPhotos || [];
-        const photo = c.user.profile?.avatarUrl || c.user.creatorApplications?.[0]?.photoUrl || (gallery.length > 0 ? gallery[0] : '');
-        const allPhotos = gallery.length > 0 ? gallery : (photo ? [photo] : []);
+        const rawGallery = (c.user.profile?.galleryPhotos || []).map(sanitizeUrl).filter(Boolean);
+        const rawPhoto = sanitizeUrl(c.user.profile?.avatarUrl || c.user.creatorApplications?.[0]?.photoUrl || (rawGallery.length > 0 ? rawGallery[0] : ''));
+        const allPhotos = Array.from(new Set([rawPhoto, ...rawGallery])).filter((p) => typeof p === 'string' && p.trim().length > 0);
+        const primaryPhoto = allPhotos.length > 0 ? allPhotos[0] : rawPhoto;
         return {
           id: c.id,
           userId: c.userId,
           name: c.user.profile?.name || c.user.creatorApplications?.[0]?.legalName || 'Creator',
           age: c.age || 23,
-          photoUrl: photo,
+          photoUrl: primaryPhoto,
           galleryPhotos: allPhotos,
           isOnline: c.isOnline,
           isVerified: c.user.isVerified,

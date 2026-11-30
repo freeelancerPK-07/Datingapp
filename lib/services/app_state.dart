@@ -622,6 +622,7 @@ class AppState extends ChangeNotifier {
   // Global Liked & Saved Creators State (Instagram-Style Favorites & Bookmarks)
   final Set<String> _likedCreatorIds = {};
   final Set<String> _savedCreatorIds = {};
+  final Map<String, int> _creatorLikeCounts = {};
 
   Set<String> get likedCreatorIds => _likedCreatorIds;
   Set<String> get savedCreatorIds => _savedCreatorIds;
@@ -632,11 +633,24 @@ class AppState extends ChangeNotifier {
   bool isCreatorLiked(String id) => _likedCreatorIds.contains(id);
   bool isCreatorSaved(String id) => _savedCreatorIds.contains(id);
 
+  int getCreatorLikeCount(String id, {int initialCount = 0}) {
+    return _creatorLikeCounts[id] ?? initialCount;
+  }
+
+  void setCreatorLikeCount(String id, int count) {
+    _creatorLikeCounts[id] = count;
+    notifyListeners();
+  }
+
   void toggleLikeCreator(String id) {
     if (_likedCreatorIds.contains(id)) {
       _likedCreatorIds.remove(id);
+      final count = _creatorLikeCounts[id] ?? 1;
+      _creatorLikeCounts[id] = count > 0 ? count - 1 : 0;
     } else {
       _likedCreatorIds.add(id);
+      final count = _creatorLikeCounts[id] ?? 0;
+      _creatorLikeCounts[id] = count + 1;
     }
     notifyListeners();
   }

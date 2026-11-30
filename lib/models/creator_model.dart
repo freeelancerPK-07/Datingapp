@@ -53,17 +53,48 @@ class CreatorModel {
     this.videoCallPrice = 500,
   });
 
+  static String sanitizeImageUrl(String url) {
+    var trimmed = url.trim();
+    if (trimmed.isEmpty) return '';
+
+    // If it points to an /uploads/ path on any host (local IP, localhost, render, or relative)
+    if (trimmed.contains('/uploads/')) {
+      final uploadIndex = trimmed.indexOf('/uploads/');
+      final relativePath = trimmed.substring(uploadIndex);
+      return 'https://linkup-jwzs.onrender.com$relativePath';
+    }
+
+    if (trimmed.startsWith('http://linkup-jwzs.onrender.com')) {
+      return trimmed.replaceFirst('http://', 'https://');
+    }
+
+    if (trimmed.startsWith('http://') &&
+        !trimmed.contains('localhost') &&
+        !trimmed.contains('10.0.2.2') &&
+        !trimmed.contains('127.0.0.1')) {
+      return trimmed.replaceFirst('http://', 'https://');
+    }
+    return trimmed;
+  }
+
   factory CreatorModel.fromJson(Map<String, dynamic> json) {
-    final photo = (json['photoUrl'] as String?) ?? '';
+    final rawPhoto = (json['photoUrl'] as String?) ??
+        (json['image'] as String?) ??
+        (json['avatar'] as String?) ??
+        (json['photo'] as String?) ??
+        '';
+    final photo = sanitizeImageUrl(rawPhoto);
     List<String> gallery = [];
     if (json['galleryPhotos'] is List) {
       gallery = (json['galleryPhotos'] as List)
-          .map((e) => e.toString())
+          .map((e) => sanitizeImageUrl(e.toString()))
           .where((e) => e.isNotEmpty)
           .toList();
     }
     if (gallery.isEmpty && photo.isNotEmpty) {
       gallery = [photo];
+    } else if (photo.isNotEmpty && !gallery.contains(photo)) {
+      gallery.insert(0, photo);
     }
 
     return CreatorModel(
