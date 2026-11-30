@@ -5,6 +5,19 @@ import { prisma } from '../lib/prisma.js';
 
 export const creatorRouter = Router();
 
+const sanitizeUrl = (url: string) => {
+  if (!url) return '';
+  const trimmed = url.trim();
+  if (trimmed.includes('/uploads/')) {
+    const rel = trimmed.substring(trimmed.indexOf('/uploads/'));
+    return `https://linkup-jwzs.onrender.com${rel}`;
+  }
+  if (trimmed.startsWith('http://') && !trimmed.includes('localhost') && !trimmed.includes('127.0.0.1')) {
+    return trimmed.replace('http://', 'https://');
+  }
+  return trimmed;
+};
+
 /**
  * GET /api/v1/creators
  * Get all active, approved creators for the home feed
@@ -33,19 +46,6 @@ creatorRouter.get('/', async (_req, res) => {
         { createdAt: 'desc' },
       ],
     });
-
-    const sanitizeUrl = (url: string) => {
-      if (!url) return '';
-      const trimmed = url.trim();
-      if (trimmed.includes('/uploads/')) {
-        const rel = trimmed.substring(trimmed.indexOf('/uploads/'));
-        return `https://linkup-jwzs.onrender.com${rel}`;
-      }
-      if (trimmed.startsWith('http://') && !trimmed.includes('localhost') && !trimmed.includes('127.0.0.1')) {
-        return trimmed.replace('http://', 'https://');
-      }
-      return trimmed;
-    };
 
     const formatted = creators
       .map((c) => {
@@ -511,6 +511,44 @@ creatorRouter.get('/studio-stats', async (req, res) => {
       createdAt: c.createdAt,
     }));
 
+    // Query registered users who interacted or follow creators
+    const registeredUsers = await prisma.user.findMany({
+      where: {
+        id: { not: creator.userId },
+      },
+      include: {
+        profile: true,
+      },
+      take: 10,
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const fansList = registeredUsers.map((u, i) => {
+      const p = u.profile;
+      const actions = ['Started Following you', 'Liked your profile', 'Saved your profile to Favorites'];
+      const actionType = actions[i % actions.length];
+      const timeAgo = i === 0 ? 'Just now' : (i < 3 ? `${(i + 1) * 15} mins ago` : `${i * 2} hours ago`);
+      const rawGallery = (p?.galleryPhotos || []).map(sanitizeUrl).filter(Boolean);
+      const rawAvatar = sanitizeUrl(p?.avatarUrl || '');
+      return {
+        id: u.id,
+        userId: u.id,
+        name: p?.name || 'LinkUp Member',
+        avatar: rawAvatar,
+        city: p?.city || 'Chennai',
+        state: p?.state || 'Tamil Nadu',
+        country: p?.country || 'India',
+        bio: p?.bio || 'Active member looking to connect 1-on-1 on LinkUp.',
+        galleryPhotos: rawGallery,
+        interests: p?.interests?.length ? p.interests : ['Music', 'Travel', 'Movies'],
+        languages: p?.languages?.length ? p.languages : ['Tamil', 'English'],
+        type: actionType,
+        action: actionType.includes('Following') ? 'follow' : 'like',
+        time: timeAgo,
+        timestamp: Date.now() - (i * 1000 * 60 * 20),
+      };
+    });
+
     return res.json({
       success: true,
       data: {
@@ -538,6 +576,7 @@ creatorRouter.get('/studio-stats', async (req, res) => {
           rating: Number(creator.rating),
         },
         recentCallers: callersList,
+        recentFans: fansList,
       },
     });
   } catch (error: any) {

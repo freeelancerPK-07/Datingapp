@@ -647,15 +647,62 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  final List<Map<String, dynamic>> _creatorFansActivity = [];
+  List<Map<String, dynamic>> get creatorFansActivity => _creatorFansActivity;
+
+  void addFanActivity({
+    required String creatorId,
+    required String action,
+    String? fanName,
+    String? fanPhoto,
+    String? fanCity,
+    String? fanBio,
+  }) {
+    final name = fanName ?? (userName.isNotEmpty ? userName : 'LinkUp Member');
+    final photo = fanPhoto ?? userPhoto;
+    final city = fanCity ?? (userCity.isNotEmpty ? userCity : 'Chennai');
+    final bio = fanBio ?? (userBio.isNotEmpty ? userBio : 'Active on LinkUp looking for 1-on-1 video calls!');
+    final type = action == 'follow' ? 'Started Following you' : 'Liked your profile';
+    final uid = backendUserId ?? 'user_me';
+
+    _creatorFansActivity.removeWhere((item) =>
+        item['userId'] == uid &&
+        item['action'] == action &&
+        item['creatorId'] == creatorId);
+
+    _creatorFansActivity.insert(0, {
+      'id': 'fan_${DateTime.now().millisecondsSinceEpoch}',
+      'userId': uid,
+      'creatorId': creatorId,
+      'name': name,
+      'avatar': photo,
+      'city': city,
+      'bio': bio,
+      'type': type,
+      'action': action,
+      'galleryPhotos': List<String>.from(_userProfile.galleryPhotos),
+      'interests': List<String>.from(_userProfile.interests),
+      'languages': List<String>.from(_userProfile.languages),
+      'time': 'Just now',
+      'timestamp': DateTime.now().millisecondsSinceEpoch,
+    });
+    notifyListeners();
+  }
+
   void toggleLikeCreator(String id) {
     if (_likedCreatorIds.contains(id)) {
       _likedCreatorIds.remove(id);
       final count = _creatorLikeCounts[id] ?? 1;
       _creatorLikeCounts[id] = count > 0 ? count - 1 : 0;
+      _creatorFansActivity.removeWhere((item) =>
+          item['userId'] == (backendUserId ?? 'user_me') &&
+          item['action'] == 'like' &&
+          item['creatorId'] == id);
     } else {
       _likedCreatorIds.add(id);
       final count = _creatorLikeCounts[id] ?? 0;
       _creatorLikeCounts[id] = count + 1;
+      addFanActivity(creatorId: id, action: 'like');
     }
     notifyListeners();
   }
@@ -674,10 +721,15 @@ class AppState extends ChangeNotifier {
       _followedCreatorIds.remove(id);
       final count = _creatorFollowerCounts[id] ?? 1;
       _creatorFollowerCounts[id] = count > 0 ? count - 1 : 0;
+      _creatorFansActivity.removeWhere((item) =>
+          item['userId'] == (backendUserId ?? 'user_me') &&
+          item['action'] == 'follow' &&
+          item['creatorId'] == id);
     } else {
       _followedCreatorIds.add(id);
       final count = _creatorFollowerCounts[id] ?? 0;
       _creatorFollowerCounts[id] = count + 1;
+      addFanActivity(creatorId: id, action: 'follow');
     }
     notifyListeners();
   }
