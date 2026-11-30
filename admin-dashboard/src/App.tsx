@@ -528,7 +528,7 @@ export default function App() {
             </div>
             <div>
               <h1 className="text-xl font-black tracking-tight text-slate-900 flex items-center gap-1.5">
-                PURELY
+                LinkUp
                 <span className="text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md">
                   Admin
                 </span>
@@ -692,11 +692,10 @@ export default function App() {
                       <button
                         key={p}
                         onClick={() => setChartPeriod(p)}
-                        className={`px-3 py-1 rounded-lg transition-all ${
-                          chartPeriod === p
+                        className={`px-3 py-1 rounded-lg transition-all ${chartPeriod === p
                             ? 'bg-black text-white shadow-sm'
                             : 'text-slate-500 hover:text-black'
-                        }`}
+                          }`}
                       >
                         {p}
                       </button>
@@ -931,11 +930,10 @@ export default function App() {
                           <div className="w-full bg-slate-100 rounded-xl h-36 flex items-end p-1 overflow-hidden">
                             <div
                               style={{ height: bar.height }}
-                              className={`w-full rounded-lg transition-all duration-500 ${
-                                bar.active
+                              className={`w-full rounded-lg transition-all duration-500 ${bar.active
                                   ? 'bg-[#84CC16] shadow-md shadow-[#84CC16]/30'
                                   : 'bg-[#84CC16]/40 hover:bg-[#84CC16]/70'
-                              }`}
+                                }`}
                             />
                           </div>
                           <span className="text-[11px] font-bold text-slate-400">{bar.day}</span>
@@ -956,17 +954,15 @@ export default function App() {
                       <div className="flex bg-slate-100 p-1 rounded-xl text-xs font-bold text-slate-600">
                         <button
                           onClick={() => setDashboardTab('creators')}
-                          className={`px-3 py-1.5 rounded-lg transition-all ${
-                            dashboardTab === 'creators' ? 'bg-white text-black font-black shadow-sm' : 'hover:text-black'
-                          }`}
+                          className={`px-3 py-1.5 rounded-lg transition-all ${dashboardTab === 'creators' ? 'bg-white text-black font-black shadow-sm' : 'hover:text-black'
+                            }`}
                         >
                           Creators ({creatorsList.length})
                         </button>
                         <button
                           onClick={() => setDashboardTab('users')}
-                          className={`px-3 py-1.5 rounded-lg transition-all ${
-                            dashboardTab === 'users' ? 'bg-white text-black font-black shadow-sm' : 'hover:text-black'
-                          }`}
+                          className={`px-3 py-1.5 rounded-lg transition-all ${dashboardTab === 'users' ? 'bg-white text-black font-black shadow-sm' : 'hover:text-black'
+                            }`}
                         >
                           All Users ({usersList.length})
                         </button>
@@ -1013,9 +1009,8 @@ export default function App() {
                                   </td>
                                   <td className="py-3.5 px-3">
                                     <span
-                                      className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
-                                        c.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'
-                                      }`}
+                                      className={`text-[10px] font-black px-2 py-0.5 rounded-full ${c.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'
+                                        }`}
                                     >
                                       {c.isActive ? 'Active' : 'Inactive'}
                                     </span>
@@ -1056,11 +1051,10 @@ export default function App() {
                                   </td>
                                   <td className="py-3.5 px-3">
                                     <span
-                                      className={`text-[10px] font-black px-2 py-0.5 rounded-md ${
-                                        u.isCreator
+                                      className={`text-[10px] font-black px-2 py-0.5 rounded-md ${u.isCreator
                                           ? 'bg-amber-50 text-amber-800 border border-amber-200'
                                           : 'bg-slate-100 text-slate-700'
-                                      }`}
+                                        }`}
                                     >
                                       {u.isCreator ? 'CREATOR' : 'USER'}
                                     </span>
@@ -1070,9 +1064,8 @@ export default function App() {
                                   </td>
                                   <td className="py-3.5 px-3">
                                     <span
-                                      className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
-                                        u.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-                                      }`}
+                                      className={`text-[10px] font-black px-2 py-0.5 rounded-full ${u.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                                        }`}
                                     >
                                       {u.isActive ? 'Active' : 'Blocked'}
                                     </span>
@@ -1081,11 +1074,10 @@ export default function App() {
                                     <div className="flex items-center justify-end gap-1.5">
                                       <button
                                         onClick={() => handleToggleUserBlock(u.id)}
-                                        className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
-                                          u.isActive
+                                        className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${u.isActive
                                             ? 'bg-rose-50 text-rose-600 hover:bg-rose-100'
                                             : 'bg-emerald-50 text-emerald-600 hover:bg-emerald-100'
-                                        }`}
+                                          }`}
                                       >
                                         {u.isActive ? 'Block' : 'Unblock'}
                                       </button>
@@ -1262,11 +1254,10 @@ export default function App() {
                             </td>
                             <td className="py-4 px-4">
                               <span
-                                className={`text-[11px] font-black px-2.5 py-0.5 rounded-md ${
-                                  u.isCreator
+                                className={`text-[11px] font-black px-2.5 py-0.5 rounded-md ${u.isCreator
                                     ? 'bg-amber-50 text-amber-800 border border-amber-200'
                                     : 'bg-slate-100 text-slate-700'
-                                }`}
+                                  }`}
                               >
                                 {u.isCreator ? 'CREATOR' : 'USER'}
                               </span>
@@ -1276,9 +1267,8 @@ export default function App() {
                             </td>
                             <td className="py-4 px-4">
                               <span
-                                className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
-                                  u.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-                                }`}
+                                className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${u.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                                  }`}
                               >
                                 {u.isActive ? 'Active' : 'Blocked'}
                               </span>
@@ -1287,11 +1277,10 @@ export default function App() {
                               <div className="flex items-center justify-end gap-2">
                                 <button
                                   onClick={() => handleToggleUserBlock(u.id)}
-                                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                                    u.isActive
+                                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${u.isActive
                                       ? 'bg-rose-50 text-rose-600 hover:bg-rose-100'
                                       : 'bg-emerald-50 text-emerald-600 hover:bg-emerald-100'
-                                  }`}
+                                    }`}
                                 >
                                   {u.isActive ? 'Block User' : 'Unblock User'}
                                 </button>
@@ -1332,9 +1321,8 @@ export default function App() {
                 <div className="flex bg-white p-1 rounded-2xl border border-slate-200 text-xs font-extrabold shadow-sm">
                   <button
                     onClick={() => setCreatorSubTab('pending')}
-                    className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 ${
-                      creatorSubTab === 'pending' ? 'bg-black text-white shadow-sm' : 'text-slate-500 hover:text-black'
-                    }`}
+                    className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 ${creatorSubTab === 'pending' ? 'bg-black text-white shadow-sm' : 'text-slate-500 hover:text-black'
+                      }`}
                   >
                     <span>Verification Queue</span>
                     {pendingApps.length > 0 && (
@@ -1345,17 +1333,15 @@ export default function App() {
                   </button>
                   <button
                     onClick={() => setCreatorSubTab('directory')}
-                    className={`px-4 py-2 rounded-xl transition-all ${
-                      creatorSubTab === 'directory' ? 'bg-black text-white shadow-sm' : 'text-slate-500 hover:text-black'
-                    }`}
+                    className={`px-4 py-2 rounded-xl transition-all ${creatorSubTab === 'directory' ? 'bg-black text-white shadow-sm' : 'text-slate-500 hover:text-black'
+                      }`}
                   >
                     Live Creators ({creatorsList.length})
                   </button>
                   <button
                     onClick={() => setCreatorSubTab('add')}
-                    className={`px-4 py-2 rounded-xl transition-all flex items-center gap-1.5 ${
-                      creatorSubTab === 'add' ? 'bg-black text-white shadow-sm' : 'text-slate-500 hover:text-black'
-                    }`}
+                    className={`px-4 py-2 rounded-xl transition-all flex items-center gap-1.5 ${creatorSubTab === 'add' ? 'bg-black text-white shadow-sm' : 'text-slate-500 hover:text-black'
+                      }`}
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Direct Onboard</span>
@@ -1478,18 +1464,16 @@ export default function App() {
                             </td>
                             <td className="py-4 px-4">
                               <span
-                                className={`text-[10px] font-black px-2.5 py-0.5 rounded-full ${
-                                  c.isOnline ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'
-                                }`}
+                                className={`text-[10px] font-black px-2.5 py-0.5 rounded-full ${c.isOnline ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'
+                                  }`}
                               >
                                 {c.isOnline ? 'Online' : 'Offline'}
                               </span>
                             </td>
                             <td className="py-4 px-4">
                               <span
-                                className={`text-[10px] font-black px-2.5 py-0.5 rounded-full ${
-                                  c.isActive ? 'bg-indigo-100 text-indigo-800' : 'bg-rose-100 text-rose-800'
-                                }`}
+                                className={`text-[10px] font-black px-2.5 py-0.5 rounded-full ${c.isActive ? 'bg-indigo-100 text-indigo-800' : 'bg-rose-100 text-rose-800'
+                                  }`}
                               >
                                 {c.isActive ? 'Visible on Feed' : 'Hidden'}
                               </span>
@@ -1497,9 +1481,8 @@ export default function App() {
                             <td className="py-4 px-4 text-right space-x-2">
                               <button
                                 onClick={() => handleToggleCreatorActive(c.id, c.isActive)}
-                                className={`px-3 py-1 rounded-xl text-xs font-bold transition-all ${
-                                  c.isActive ? 'bg-slate-100 text-slate-700 hover:bg-slate-200' : 'bg-emerald-50 text-emerald-700'
-                                }`}
+                                className={`px-3 py-1 rounded-xl text-xs font-bold transition-all ${c.isActive ? 'bg-slate-100 text-slate-700 hover:bg-slate-200' : 'bg-emerald-50 text-emerald-700'
+                                  }`}
                               >
                                 {c.isActive ? 'Hide' : 'Show Live'}
                               </button>
@@ -1770,11 +1753,10 @@ export default function App() {
                     </span>
                     <button
                       onClick={() => handleUpdateSettings({ isFreezeBalance: !settings.isFreezeBalance })}
-                      className={`px-4 py-2 rounded-xl text-xs font-black transition-all ${
-                        settings.isFreezeBalance
+                      className={`px-4 py-2 rounded-xl text-xs font-black transition-all ${settings.isFreezeBalance
                           ? 'bg-rose-600 text-white'
                           : 'bg-black text-white hover:bg-slate-800'
-                      }`}
+                        }`}
                     >
                       {settings.isFreezeBalance ? 'Disable Freeze' : 'Enable Freeze'}
                     </button>
@@ -1804,11 +1786,10 @@ export default function App() {
                     </span>
                     <button
                       onClick={() => handleUpdateSettings({ isVideoConnectionEnabled: !settings.isVideoConnectionEnabled })}
-                      className={`px-4 py-2 rounded-xl text-xs font-black transition-all ${
-                        settings.isVideoConnectionEnabled
+                      className={`px-4 py-2 rounded-xl text-xs font-black transition-all ${settings.isVideoConnectionEnabled
                           ? 'bg-emerald-600 text-white'
                           : 'bg-black text-white hover:bg-slate-800'
-                      }`}
+                        }`}
                     >
                       {settings.isVideoConnectionEnabled ? 'Turn OFF' : 'Turn ON'}
                     </button>
@@ -1956,11 +1937,10 @@ function SidebarPill({
   return (
     <button
       onClick={onClick}
-      className={`w-full flex items-center justify-between px-4 py-3 rounded-2xl font-extrabold text-xs transition-all duration-200 ${
-        active
+      className={`w-full flex items-center justify-between px-4 py-3 rounded-2xl font-extrabold text-xs transition-all duration-200 ${active
           ? 'bg-black text-white shadow-lg shadow-black/10'
           : 'text-slate-500 hover:text-black hover:bg-slate-100'
-      }`}
+        }`}
     >
       <div className="flex items-center gap-3">
         <span className={active ? 'text-white' : 'text-slate-400'}>{icon}</span>
@@ -1969,9 +1949,8 @@ function SidebarPill({
 
       {badge !== undefined && (
         <span
-          className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
-            active ? 'bg-white/20 text-white' : `${badgeColor} text-white`
-          }`}
+          className={`text-[10px] font-black px-2 py-0.5 rounded-full ${active ? 'bg-white/20 text-white' : `${badgeColor} text-white`
+            }`}
         >
           {badge}
         </span>
