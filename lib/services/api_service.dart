@@ -31,20 +31,31 @@ class ApiService {
   };
 
   static const String productionUrl = 'https://linkup-jwzs.onrender.com/api/v1';
+  static const String localUrl = 'http://localhost:5000/api/v1';
 
   /// Returns appropriate base URL based on platform & connectivity
   String get baseUrl {
     if (_resolvedBaseUrl.isNotEmpty) return _resolvedBaseUrl;
+    // Flutter Web debug mode: use local backend; all other builds: production
+    if (kIsWeb && !kReleaseMode) {
+      return localUrl;
+    }
     return productionUrl;
   }
 
-  /// Instantly binds to production backend and pre-warms Render container in the background
+  /// Instantly binds to the appropriate backend URL based on build environment
+  /// and pre-warms the container in the background
   Future<void> probeBackendUrl() async {
-    _resolvedBaseUrl = productionUrl;
-    // Fire-and-forget background ping to wake Render server immediately without blocking UI
+    // Flutter Web debug mode: use local backend; all other builds: production
+    if (kIsWeb && !kReleaseMode) {
+      _resolvedBaseUrl = localUrl;
+    } else {
+      _resolvedBaseUrl = productionUrl;
+    }
+    // Fire-and-forget background ping to warm the selected backend immediately
     unawaited(
       http
-          .get(Uri.parse('$productionUrl/creators'))
+          .get(Uri.parse('${_resolvedBaseUrl}/creators'))
           .timeout(const Duration(seconds: 4))
           .catchError((_) => http.Response('', 500)),
     );
@@ -81,19 +92,36 @@ class ApiService {
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'phone': phone}),
       );
-      return jsonDecode(res.body);
+      final data = jsonDecode(res.body);
+      return data;
     } catch (e) {
       debugPrint('[ApiService] Send OTP error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
 
-  Future<Map<String, dynamic>> verifyPhoneOtp(String phone, String otp) async {
+  /// Resend phone OTP via MSG91 Widget
+  Future<Map<String, dynamic>> resendPhoneOtp(String requestId) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/auth/phone/resend-otp'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'requestId': requestId}),
+      );
+      final data = jsonDecode(res.body);
+      return data;
+    } catch (e) {
+      debugPrint('[ApiService] Resend OTP error: $e');
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>> verifyPhoneOtp(String phone, String requestId, String otp) async {
     try {
       final res = await http.post(
         Uri.parse('$baseUrl/auth/phone/verify-otp'),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'phone': phone, 'otp': otp}),
+        body: jsonEncode({'phone': phone, 'requestId': requestId, 'otp': otp}),
       );
       final data = jsonDecode(res.body);
       if (data['success'] == true && data['token'] != null) {

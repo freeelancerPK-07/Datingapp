@@ -64,6 +64,9 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
   bool _isOtpSent = false;
   String _confirmedPhoneNumber = '';
 
+  // MSG91 request ID state
+  String? _msg91RequestId;
+
   bool _isVerifyingOtp = false;
   String? _otpErrorMessage;
 
@@ -155,9 +158,14 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
 
     try {
       final phone = '${_selectedCountry.dialCode}${_phoneController.text.trim()}';
-      await ApiService.instance.sendPhoneOtp(phone);
+      final res = await ApiService.instance.sendPhoneOtp(phone);
 
       if (!mounted) return;
+
+      // Store the MSG91 request ID if response succeeded
+      if (res['success'] == true && res['requestId'] != null) {
+        _msg91RequestId = res['requestId'].toString();
+      }
 
       setState(() {
         _isSendingOtp = false;
@@ -246,7 +254,74 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
 
   Future<void> _handleResendOtp() async {
     if (!_canResend || _isSendingOtp) return;
-    await _handleSendOtp();
+
+    // Use stored MSG91 request ID, or fall back to re-sending
+    final requestId = _msg91RequestId ?? '';
+    await _handleResendWithRequestId(requestId);
+  }
+
+  Future<void> _handleResendWithRequestId(String requestId) async {
+    if (!_canResend || _isSendingOtp) return;
+
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _isSendingOtp = true;
+      _otpErrorMessage = null;
+    });
+
+    try {
+      final res = await ApiService.instance.resendPhoneOtp(requestId);
+
+      if (!mounted) return;
+
+      // Update request ID if MSG91 returned a new one
+      if (res['success'] == true && res['requestId'] != null) {
+        _msg91RequestId = res['requestId'].toString();
+      }
+
+      setState(() {
+        _isSendingOtp = false;
+      });
+
+      // Restart countdown
+      _startResendCountdown();
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: const Color(0xFF00A896),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          content: const Row(
+            children: [
+              Icon(Icons.check_circle_rounded, color: Colors.white),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'OTP resent successfully!',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isSendingOtp = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.redAccent,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          content: const Text(
+            'Failed to resend code. Please try again.',
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
+        ),
+      );
+    }
   }
 
   void _handleBack() {
@@ -289,7 +364,8 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
         return;
       }
 
-      final res = await ApiService.instance.verifyPhoneOtp(phone, otp);
+      // Pass phone, requestId, and otp to the API
+      final res = await ApiService.instance.verifyPhoneOtp(phone, _msg91RequestId ?? '', otp);
 
       if (res['success'] != true || res['user'] == null) {
         if (!mounted) return;

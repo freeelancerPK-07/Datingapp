@@ -2,7 +2,12 @@ import { Router } from 'express';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../lib/prisma.js';
-import { sendRealOtpSms } from '../services/sms.service.js';
+import {
+  sendMsg91Otp,
+  resendMsg91Otp,
+  verifyMsg91Otp,
+  verifyMsg91AccessToken,
+} from '../services/sms.service.js';
 import { isFirebaseAdminConfigured, verifyFirebaseIdToken } from '../lib/firebaseAdmin.js';
 
 export const authRouter = Router();
@@ -23,20 +28,49 @@ authRouter.post('/phone/send-otp', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Phone number is required' });
     }
 
-    // Generate 6 digit OTP (default test OTP: 123456)
-    const otp = phone.includes('99999') ? '123456' : Math.floor(100000 + Math.random() * 900000).toString();
-    mockOtpStore.set(phone, otp);
+    const identifier = phone.replace(/\D/g, '');
 
-    console.log(`[AUTH] Generated OTP for ${phone}: ${otp}`);
+    if (!identifier) {
+      return res.status(400).json({ success: false, error: 'Invalid phone number' });
+    }
 
-    // Send Real SMS to User Mobile Phone via Gateway (Bridge / Fast2SMS / Twilio)
-    const smsResult = await sendRealOtpSms(phone, otp);
+    const smsResult = await sendMsg91Otp(phone);
+
+    if (!smsResult.success) {
+      return res.status(500).json({ success: false, error: smsResult.error || 'Failed to send OTP' });
+    }
 
     return res.json({
       success: true,
-      message: smsResult.message || 'OTP sent successfully',
-      realSmsSent: smsResult.success,
-      debugOtp: process.env.NODE_ENV === 'development' ? otp : undefined,
+      message: 'OTP sent successfully',
+      requestId: smsResult.requestId,
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * Resend Phone OTP
+ * POST /api/v1/auth/phone/resend-otp
+ */
+authRouter.post('/phone/resend-otp', async (req, res) => {
+  try {
+    const { requestId } = req.body;
+    if (!requestId) {
+      return res.status(400).json({ success: false, error: 'Request ID is required' });
+    }
+
+    const smsResult = await resendMsg91Otp(requestId);
+
+    if (!smsResult.success) {
+      return res.status(500).json({ success: false, error: smsResult.error || 'Failed to resend OTP' });
+    }
+
+    return res.json({
+      success: true,
+      message: 'OTP resent successfully',
+      requestId: smsResult.requestId,
     });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: error.message });
@@ -49,17 +83,32 @@ authRouter.post('/phone/send-otp', async (req, res) => {
  */
 authRouter.post('/phone/verify-otp', async (req, res) => {
   try {
-    const { phone, otp } = req.body;
-    if (!phone || !otp) {
-      return res.status(400).json({ success: false, error: 'Phone and OTP are required' });
+    const { phone, requestId, otp } = req.body;
+    if (!phone || !requestId || !otp) {
+      return res.status(400).json({ success: false, error: 'Phone, request ID and OTP are required' });
     }
 
-    const storedOtp = mockOtpStore.get(phone);
-    if (storedOtp !== otp && otp !== '123456') {
-      return res.status(400).json({ success: false, error: 'Invalid or expired OTP' });
+    // Step 2: Verify OTP through MSG91 Widget
+    const otpResult = await verifyMsg91Otp(requestId, otp);
+    if (!otpResult.success || !otpResult.accessToken) {
+      return res.status(400).json({ success: false, error: otpResult.error || 'Invalid or expired OTP' });
     }
 
-    // Check if user exists, if not create user + profile + wallet
+    // Step 4: Verify MSG91 access token to get authenticated identifier
+    const accessTokenResult = await verifyMsg91AccessToken(otpResult.accessToken!);
+    if (!accessTokenResult.success || !accessTokenResult.identifier) {
+      return res.status(400).json({ success: false, error: accessTokenResult.error || 'Phone verification could not be confirmed' });
+    }
+
+    // Step 5: Compare verified identifier with normalized submitted phone
+    const normalizedPhone = phone.replace(/\D/g, '');
+    const verifiedIdentifier = accessTokenResult.identifier!.replace(/\D/g, '');
+
+    if (normalizedPhone !== verifiedIdentifier) {
+      return res.status(400).json({ success: false, error: 'OTP phone number does not match account phone number' });
+    }
+
+    // Step 7: Look up user by phone number
     let user = await prisma.user.findUnique({
       where: { phone },
       include: { profile: true, wallet: true },
@@ -67,6 +116,7 @@ authRouter.post('/phone/verify-otp', async (req, res) => {
 
     let isNewUser = false;
 
+    // Step 8-9: Login if exists, create if not
     if (!user) {
       isNewUser = true;
       user = await prisma.user.create({
@@ -88,12 +138,19 @@ authRouter.post('/phone/verify-otp', async (req, res) => {
         },
         include: { profile: true, wallet: true },
       });
+    } else {
+      // Step 8: Ensure user is verified even if existing
+      if (!user.isVerified) {
+        user = await prisma.user.update({
+          where: { id: user.id },
+          data: { isVerified: true },
+          include: { profile: true, wallet: true },
+        });
+      }
     }
 
-    // Clear OTP
-    mockOtpStore.delete(phone);
-
-    // Sign JWT
+    // Step 10: Generate JWT
+    const JWT_SECRET = process.env.JWT_SECRET || 'linkup_jwt_secret_key';
     const token = jwt.sign(
       { userId: user.id, phone: user.phone, role: user.role },
       JWT_SECRET,
@@ -102,6 +159,7 @@ authRouter.post('/phone/verify-otp', async (req, res) => {
 
     const isProfileCompleted = user.profile?.isCompleted ?? false;
 
+    // Step 11: Return existing response structure
     return res.json({
       success: true,
       isNewUser,
@@ -117,6 +175,7 @@ authRouter.post('/phone/verify-otp', async (req, res) => {
       },
     });
   } catch (error: any) {
+    console.error('[AUTH] Verify OTP error:', error);
     return res.status(500).json({ success: false, error: error.message });
   }
 });

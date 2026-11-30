@@ -1,127 +1,176 @@
-/**
- * Real SMS Gateway Service
- * Supports Fast2SMS (India Best) and Twilio (Global)
- */
-
-interface SendSmsResult {
-  success: boolean;
+interface Msg91Response {
+  type?: string;
   message?: string;
+}
+
+interface Msg91Result {
+  success: boolean;
+  requestId?: string;
+  accessToken?: string;
+  identifier?: string;
   error?: string;
 }
 
-export async function sendRealOtpSms(phone: string, otp: string): Promise<SendSmsResult> {
-  const cleanPhone = phone.replace(/[^0-9]/g, ''); // e.g. 919876543210 -> 9876543210
-  const tenDigitPhone = cleanPhone.length > 10 ? cleanPhone.slice(-10) : cleanPhone;
+const MSG91_BASE_URL = 'https://api.msg91.com/api/v5/widget';
 
-  // 1. FAST2SMS (India Fastest Route)
-  const fast2SmsKey = process.env.FAST2SMS_API_KEY;
-  if (fast2SmsKey && fast2SmsKey !== 'YOUR_FAST2SMS_API_KEY') {
-    try {
-      console.log(`[SMS Gateway] Sending real SMS via Fast2SMS to ${tenDigitPhone}...`);
-      
-      let response = await fetch('https://www.fast2sms.com/dev/bulkV2', {
-        method: 'POST',
-        headers: {
-          authorization: fast2SmsKey,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          route: 'otp',
-          variables_values: otp,
-          numbers: tenDigitPhone,
-        }),
-      });
+async function msg91Request(
+  endpoint: string,
+  payload: Record<string, string>
+): Promise<Msg91Response> {
+  const authKey = process.env.MSG91_AUTH_KEY;
+  const widgetId = process.env.MSG91_WIDGET_ID;
 
-      let data: any = await response.json();
-      console.log('[SMS Gateway] Fast2SMS Response:', data);
-
-      if (data.return !== true && data.status_code !== 200) {
-        // Fallback to GET query params
-        const getUrl = `https://www.fast2sms.com/dev/bulkV2?authorization=${encodeURIComponent(fast2SmsKey)}&route=otp&variables_values=${encodeURIComponent(otp)}&flash=0&numbers=${encodeURIComponent(tenDigitPhone)}`;
-        const getRes = await fetch(getUrl);
-        data = await getRes.json();
-        console.log('[SMS Gateway] Fast2SMS GET Fallback Response:', data);
-      }
-
-      if (data.return === true || data.status_code === 200) {
-        return { success: true, message: 'Real SMS delivered to phone' };
-      } else {
-        return { success: false, error: data.message?.[0] || 'Fast2SMS delivery error' };
-      }
-    } catch (err: any) {
-      console.error('[SMS Gateway] Fast2SMS Network Error:', err.message);
-      return { success: false, error: err.message };
-    }
+  if (!authKey || !widgetId) {
+    throw new Error('MSG91 configuration is missing');
   }
 
-  // 2. TWILIO (Global Alternative)
-  const twilioSid = process.env.TWILIO_ACCOUNT_SID;
-  const twilioAuth = process.env.TWILIO_AUTH_TOKEN;
-  const twilioFrom = process.env.TWILIO_PHONE_NUMBER;
+  const response = await fetch(`${MSG91_BASE_URL}/${endpoint}`, {
+    method: 'POST',
+    headers: {
+      authkey: authKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      widgetId,
+      ...payload,
+    }),
+    signal: AbortSignal.timeout(10000),
+  });
 
-  if (twilioSid && twilioAuth && twilioFrom) {
-    try {
-      console.log(`[SMS Gateway] Sending real SMS via Twilio to +${cleanPhone}...`);
-      const authHeader = 'Basic ' + Buffer.from(`${twilioSid}:${twilioAuth}`).toString('base64');
-      const params = new URLSearchParams();
-      params.append('To', `+${cleanPhone}`);
-      params.append('From', twilioFrom);
-      params.append('Body', `Your LinkUp verification code is: ${otp}. Valid for 5 minutes.`);
+  const data = await response.json() as Msg91Response;
 
-      const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${twilioSid}/Messages.json`, {
-        method: 'POST',
-        headers: {
-          Authorization: authHeader,
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body: params.toString(),
-      });
-
-      const data: any = await response.json();
-      if (response.ok) {
-        return { success: true, message: 'Twilio SMS sent' };
-      } else {
-        return { success: false, error: data.message };
-      }
-    } catch (err: any) {
-      console.error('[SMS Gateway] Twilio Network Error:', err.message);
-      return { success: false, error: err.message };
-    }
+  if (!response.ok || data.type?.toLowerCase() !== 'success') {
+    throw new Error('MSG91 request failed');
   }
 
-  // 3. BRIDGE (Kroszborg Open-Source Android SMS Gateway)
-  const bridgeApiKey = process.env.BRIDGE_API_KEY;
-  if (bridgeApiKey && bridgeApiKey !== 'YOUR_BRIDGE_API_KEY') {
-    try {
-      console.log(`[SMS Gateway] Sending real SMS via Bridge (bridge.kroszborg.co) to +91${tenDigitPhone}...`);
-      const response = await fetch('https://api.bridge.kroszborg.co/v1/messages', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${bridgeApiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          to: `+91${tenDigitPhone}`,
-          message: `Your LinkUp verification code is: ${otp}`,
-        }),
-      });
-
-      const data: any = await response.json().catch(() => ({}));
-      console.log('[SMS Gateway] Bridge Response:', data);
-
-      if (response.ok) {
-        return { success: true, message: 'Real SMS delivered via Bridge Gateway' };
-      } else {
-        return { success: false, error: data.message || 'Bridge delivery error' };
-      }
-    } catch (err: any) {
-      console.error('[SMS Gateway] Bridge Network Error:', err.message);
-      return { success: false, error: err.message };
-    }
-  }
-
-  // Fallback (Dev Log)
-  console.log(`[SMS Gateway - Mock] No API key found. Use terminal OTP or Master OTP 123456. OTP: ${otp}`);
-  return { success: true, message: 'Mock OTP logged in console' };
+  return data;
 }
 
+/**
+ * Send OTP through MSG91 Widget
+ */
+export async function sendMsg91Otp(
+  phone: string
+): Promise<Msg91Result> {
+  try {
+    const identifier = phone.replace(/\D/g, '');
+
+    if (!identifier) {
+      return { success: false, error: 'Invalid phone number' };
+    }
+
+    const data = await msg91Request('sendOtp', { identifier });
+
+    if (!data.message) {
+      throw new Error('MSG91 did not return a request ID');
+    }
+
+    return {
+      success: true,
+      requestId: data.message,
+    };
+  } catch {
+    return {
+      success: false,
+      error: 'Unable to send OTP. Please try again.',
+    };
+  }
+}
+
+/**
+ * Resend OTP through MSG91 Widget
+ */
+export async function resendMsg91Otp(
+  requestId: string
+): Promise<Msg91Result> {
+  try {
+    const data = await msg91Request('retryOtp', {
+      reqId: requestId,
+    });
+
+    return {
+      success: true,
+      requestId: data.message || requestId,
+    };
+  } catch {
+    return {
+      success: false,
+      error: 'Unable to resend OTP. Please try again.',
+    };
+  }
+}
+
+/**
+ * Verify OTP through MSG91 Widget
+ */
+export async function verifyMsg91Otp(
+  requestId: string,
+  otp: string
+): Promise<Msg91Result> {
+  try {
+    const data = await msg91Request('verifyOtp', {
+      reqId: requestId,
+      otp,
+    });
+
+    if (!data.message) {
+      throw new Error('MSG91 did not return an access token');
+    }
+
+    return {
+      success: true,
+      accessToken: data.message,
+    };
+  } catch {
+    return {
+      success: false,
+      error: 'Invalid or expired OTP.',
+    };
+  }
+}
+
+/**
+ * Validate MSG91 access token and obtain verified identifier
+ */
+export async function verifyMsg91AccessToken(
+  accessToken: string
+): Promise<Msg91Result> {
+  try {
+    const authKey = process.env.MSG91_AUTH_KEY;
+
+    if (!authKey) {
+      throw new Error('MSG91 configuration is missing');
+    }
+
+    const response = await fetch(
+      `${MSG91_BASE_URL}/verifyAccessToken`,
+      {
+        method: 'POST',
+        headers: {
+          authkey: authKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          'access-token': accessToken,
+        }),
+        signal: AbortSignal.timeout(10000),
+      }
+    );
+
+    const data = await response.json() as Msg91Response;
+
+    if (!response.ok || data.type?.toLowerCase() !== 'success') {
+      throw new Error('Access token validation failed');
+    }
+
+    return {
+      success: true,
+      identifier: data.message,
+    };
+  } catch {
+    return {
+      success: false,
+      error: 'Phone verification could not be confirmed.',
+    };
+  }
+}
