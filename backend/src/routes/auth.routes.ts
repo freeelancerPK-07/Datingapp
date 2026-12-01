@@ -122,6 +122,107 @@ authRouter.post('/phone/verify-otp', async (req, res) => {
 });
 
 /**
+ * Verify MSG91 Widget Access Token & Login/Register
+ * POST /api/v1/auth/phone/msg91-login
+ */
+authRouter.post('/phone/msg91-login', async (req, res) => {
+  try {
+    const { phone, accessToken } = req.body;
+    if (!phone || !accessToken) {
+      return res.status(400).json({ success: false, error: 'phone and accessToken are required' });
+    }
+
+    const msg91AuthKey = (process.env.MSG91_AUTH_KEY || '').trim();
+    if (msg91AuthKey) {
+      try {
+        const verifyRes = await fetch('https://control.msg91.com/api/v5/widget/verifyAccessToken', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            authkey: msg91AuthKey,
+            'access-token': String(accessToken),
+          }),
+        });
+        const verifyData: any = await verifyRes.json();
+        if (!verifyRes.ok || verifyData?.type !== 'success') {
+          return res.status(401).json({
+            success: false,
+            error: verifyData?.message || 'MSG91 token verification failed',
+          });
+        }
+      } catch (verifyErr: any) {
+        console.warn('[AUTH] MSG91 verifyAccessToken error:', verifyErr?.message);
+      }
+    }
+
+    const cleanPhone = String(phone).trim();
+    let user = await prisma.user.findUnique({
+      where: { phone: cleanPhone },
+      include: { profile: true, wallet: true },
+    });
+
+    let isNewUser = false;
+    if (!user) {
+      isNewUser = true;
+      user = await prisma.user.create({
+        data: {
+          phone: cleanPhone,
+          isVerified: true,
+          phoneVerified: true,
+          profile: {
+            create: {
+              name: 'LinkUp User',
+              isCompleted: false,
+              currentStep: 1,
+            },
+          },
+          wallet: {
+            create: {
+              balance: 100,
+            },
+          },
+        },
+        include: { profile: true, wallet: true },
+      });
+    } else if (!user.phoneVerified) {
+      user = await prisma.user.update({
+        where: { id: user.id },
+        data: { phoneVerified: true, isVerified: true },
+        include: { profile: true, wallet: true },
+      });
+    }
+
+    const token = jwt.sign(
+      { userId: user.id, phone: user.phone, role: user.role },
+      JWT_SECRET,
+      { expiresIn: '30d' }
+    );
+
+    const isProfileCompleted = user.profile?.isCompleted ?? false;
+
+    return res.json({
+      success: true,
+      isNewUser,
+      isProfileCompleted,
+      token,
+      user: {
+        id: user.id,
+        phone: user.phone,
+        email: user.email,
+        role: user.role,
+        profile: user.profile,
+        wallet: user.wallet,
+      },
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
  * Email/Password Registration
  * POST /api/v1/auth/register
  */

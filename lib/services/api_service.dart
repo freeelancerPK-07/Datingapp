@@ -106,6 +106,30 @@ class ApiService {
     }
   }
 
+  Future<Map<String, dynamic>> loginWithMsg91Token({
+    required String phone,
+    required String accessToken,
+  }) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/auth/phone/msg91-login'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'phone': phone,
+          'accessToken': accessToken,
+        }),
+      );
+      final data = jsonDecode(res.body);
+      if (data['success'] == true && data['token'] != null) {
+        setAuthToken(data['token'].toString());
+      }
+      return data;
+    } catch (e) {
+      debugPrint('[ApiService] MSG91 login error: $e');
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
   Future<Map<String, dynamic>> registerEmail({
     required String email,
     required String password,
