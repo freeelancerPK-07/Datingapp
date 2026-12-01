@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma.js';
 import { generateAgoraTokens, generateAgoraTokenForChannel, getAgoraConfig } from '../lib/agora.js';
+import { sendIncomingCallPushNotification } from '../lib/firebaseAdmin.js';
 
 export const callRouter = Router();
 
@@ -76,13 +77,52 @@ callRouter.post('/initiate', async (req, res) => {
     const callSession = await prisma.callSession.create({
       data: {
         callerId,
-        creatorId,
+        creatorId: creator.id,
         callType: callType === 'VOICE' ? 'VOICE' : 'VIDEO',
         ratePerMin,
         status: 'INITIATED',
         agoraChannel,
       },
     });
+
+    // 6. Emit real-time Socket.IO incoming call + FCM Push Notification (WhatsApp-style ringing)
+    const callerUser = await prisma.user.findUnique({
+      where: { id: String(callerId) },
+      include: { profile: true },
+    });
+    const callerName = callerUser?.profile?.name || 'LinkUp Member';
+    const callerAvatar = callerUser?.profile?.avatarUrl || callerUser?.profile?.galleryPhotos?.[0] || '';
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`user_${creator.userId}`).emit('call:incoming', {
+        callId: callSession.id,
+        callerId: String(callerId),
+        callerName,
+        callerAvatar,
+        creatorId: creator.id,
+        callType: callSession.callType,
+        agoraAppId: tokens.appId,
+        agoraChannel: tokens.channelName,
+        agoraToken: tokens.creatorToken,
+        ratePerMin,
+      });
+    }
+
+    if (creator.user.fcmToken) {
+      sendIncomingCallPushNotification({
+        fcmToken: creator.user.fcmToken,
+        callId: callSession.id,
+        callerId: String(callerId),
+        callerName,
+        callerAvatar,
+        callType: callSession.callType,
+        agoraAppId: tokens.appId,
+        agoraChannel: tokens.channelName,
+        agoraToken: tokens.creatorToken,
+        ratePerMin,
+      }).catch((err) => console.warn('[CallInitiate] FCM error:', err));
+    }
 
     return res.json({
       success: true,
@@ -101,6 +141,107 @@ callRouter.post('/initiate', async (req, res) => {
     });
   } catch (error: any) {
     return res.status(500).json({ error: error.message });
+  }
+});
+
+/**
+ * POST /api/v1/calls/invite-user
+ * Creator invites a fan/user to a 1-on-1 video call (triggers Socket.IO + FCM mobile ringing)
+ */
+callRouter.post('/invite-user', async (req, res) => {
+  try {
+    const { creatorUserId, targetUserId, callType = 'VIDEO' } = req.body;
+    if (!creatorUserId || !targetUserId) {
+      return res.status(400).json({ success: false, error: 'creatorUserId and targetUserId are required' });
+    }
+
+    const creator = await prisma.creator.findFirst({
+      where: {
+        OR: [{ userId: String(creatorUserId) }, { id: String(creatorUserId) }],
+      },
+      include: { user: { include: { profile: true } } },
+    });
+
+    if (!creator) {
+      return res.status(404).json({ success: false, error: 'Creator not found' });
+    }
+
+    const targetUser = await prisma.user.findUnique({
+      where: { id: String(targetUserId) },
+      include: { profile: true },
+    });
+
+    if (!targetUser) {
+      return res.status(404).json({ success: false, error: 'Target user not found' });
+    }
+
+    const ratePerMin = callType === 'VOICE' ? creator.voiceCallPrice : creator.videoCallPrice;
+    const safeCreator = creator.userId.replace(/[^a-zA-Z0-9]/g, '').substring(0, 8);
+    const safeTarget = targetUser.id.replace(/[^a-zA-Z0-9]/g, '').substring(0, 8);
+    const agoraChannel = `invite_${safeCreator}_${safeTarget}_${Date.now()}`;
+    const tokens = generateAgoraTokens(agoraChannel, 0, 0, 7200);
+
+    const callSession = await prisma.callSession.create({
+      data: {
+        callerId: targetUser.id,
+        creatorId: creator.id,
+        callType: callType === 'VOICE' ? 'VOICE' : 'VIDEO',
+        ratePerMin,
+        status: 'INITIATED',
+        agoraChannel,
+      },
+    });
+
+    const creatorName = creator.user.profile?.name || 'LinkUp Creator';
+    const creatorAvatar = creator.user.profile?.avatarUrl || creator.user.profile?.galleryPhotos?.[0] || '';
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`user_${targetUser.id}`).emit('call:incoming', {
+        callId: callSession.id,
+        callerId: creator.userId,
+        callerName: creatorName,
+        callerAvatar: creatorAvatar,
+        creatorId: creator.id,
+        callType: callSession.callType,
+        agoraAppId: tokens.appId,
+        agoraChannel: tokens.channelName,
+        agoraToken: tokens.callerToken,
+        ratePerMin,
+        isCreatorInvite: true,
+      });
+    }
+
+    let pushSent = false;
+    if (targetUser.fcmToken) {
+      const pushRes = await sendIncomingCallPushNotification({
+        fcmToken: targetUser.fcmToken,
+        callId: callSession.id,
+        callerId: creator.userId,
+        callerName: creatorName,
+        callerAvatar: creatorAvatar,
+        callType: callSession.callType,
+        agoraAppId: tokens.appId,
+        agoraChannel: tokens.channelName,
+        agoraToken: tokens.callerToken,
+        ratePerMin,
+        isCreatorInvite: true,
+      });
+      pushSent = pushRes.sent;
+    }
+
+    return res.json({
+      success: true,
+      callId: callSession.id,
+      agoraAppId: tokens.appId,
+      agoraChannel: tokens.channelName,
+      agoraToken: tokens.creatorToken,
+      ratePerMin,
+      pushSent,
+      targetUserName: targetUser.profile?.name || 'LinkUp Member',
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
   }
 });
 

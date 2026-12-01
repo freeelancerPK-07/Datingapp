@@ -1,5 +1,6 @@
 import { initializeApp, getApps, cert, type App } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
+import { getMessaging } from 'firebase-admin/messaging';
 
 let firebaseApp: App | null = null;
 
@@ -121,5 +122,72 @@ export async function deleteFirebaseUser(params: {
   } catch (err: any) {
     console.error('[FirebaseAdmin] Unexpected error:', err?.message);
     return { deleted: false, reason: err?.message || 'unexpected-error' };
+  }
+}
+
+export async function sendIncomingCallPushNotification(params: {
+  fcmToken: string;
+  callId: string;
+  callerId: string;
+  callerName: string;
+  callerAvatar?: string;
+  callType: string;
+  agoraAppId?: string;
+  agoraChannel?: string;
+  agoraToken?: string;
+  ratePerMin?: number;
+  isCreatorInvite?: boolean;
+}): Promise<{ sent: boolean; reason?: string }> {
+  const token = (params.fcmToken || '').trim();
+  if (!token) {
+    return { sent: false, reason: 'missing-fcm-token' };
+  }
+
+  const app = getFirebaseAdminApp();
+  if (!app) {
+    return { sent: false, reason: 'firebase-admin-not-configured' };
+  }
+
+  try {
+    await getMessaging(app).send({
+      token,
+      data: {
+        type: params.isCreatorInvite ? 'CREATOR_CALL_INVITE' : 'INCOMING_CALL',
+        callId: params.callId,
+        callerId: params.callerId,
+        callerName: params.callerName,
+        callerAvatar: params.callerAvatar || '',
+        callType: params.callType,
+        agoraAppId: params.agoraAppId || '',
+        agoraChannel: params.agoraChannel || '',
+        agoraToken: params.agoraToken || '',
+        ratePerMin: String(params.ratePerMin ?? 0),
+        timestamp: String(Date.now()),
+      },
+      android: {
+        priority: 'high',
+        ttl: 30000,
+      },
+      apns: {
+        headers: {
+          'apns-priority': '10',
+          'apns-push-type': 'alert',
+        },
+        payload: {
+          aps: {
+            alert: {
+              title: params.isCreatorInvite ? 'Video Call Invite' : 'Incoming Video Call',
+              body: `${params.callerName} is calling you on LinkUp`,
+            },
+            sound: 'default',
+            contentAvailable: true,
+          },
+        },
+      },
+    });
+    return { sent: true };
+  } catch (err: any) {
+    console.warn('[FirebaseAdmin] FCM push send failed:', err?.message || err);
+    return { sent: false, reason: err?.message || 'fcm-send-error' };
   }
 }

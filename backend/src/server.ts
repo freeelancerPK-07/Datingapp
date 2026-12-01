@@ -28,6 +28,7 @@ export const io = new SocketIOServer(server, {
     methods: ['GET', 'POST'],
   },
 });
+app.set('io', io);
 
 // Middleware
 app.use(cors());

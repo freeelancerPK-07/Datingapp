@@ -54,6 +54,7 @@ model User {
   phone               String?              @unique
   email               String?              @unique
   passwordHash        String?
+  fcmToken            String?
   role                Role                 @default(USER)
   isVerified          Boolean              @default(false)
   isActive            Boolean              @default(true)
@@ -67,6 +68,7 @@ model User {
   sentMessages        ChatMessage[]        @relation("SentMessages")
   receivedMessages    ChatMessage[]        @relation("ReceivedMessages")
   creatorApplications CreatorApplication[]
+  creatorInteractions CreatorInteraction[]
 
   @@map("users")
 }
@@ -76,7 +78,11 @@ model UserProfile {
   userId         String   @unique @db.Uuid
   user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   name           String   @default("")
+  age            Int      @default(22)
   bio            String   @default("")
+  work           String   @default("")
+  lookingFor     String   @default("Video Hangouts")
+  prompts        Json?
   city           String   @default("")
   state          String   @default("")
   country        String   @default("India")
@@ -107,10 +113,11 @@ model Creator {
   voiceCallPrice     Int           @default(300)
   photoPrice         Int           @default(200)
   videoGreetingPrice Int           @default(400)
-  rating             Decimal       @default(4.9) @db.Decimal(3, 2)
-  reviewCount        Int           @default(128)
+  rating             Decimal       @default(5.0) @db.Decimal(3, 2)
+  reviewCount        Int           @default(0)
+  likesCount         Int           @default(0)
   profession         String        @default("Fashion Designer")
-  followers          String        @default("128K")
+  followers          String        @default("0")
   responseTime       String        @default("Under 5m")
   tags               String[]      @default(["Fashion", "PastelAesthetic", "Coffee", "Art"])
   languages          String[]      @default(["English", "Tamil", "Hindi"])
@@ -118,8 +125,24 @@ model Creator {
   updatedAt          DateTime      @updatedAt
 
   incomingCalls      CallSession[] @relation("CreatorCalls")
+  interactions       CreatorInteraction[]
 
   @@map("creators")
+}
+
+model CreatorInteraction {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  creatorId  String   @db.Uuid
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  creator    Creator  @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  liked      Boolean  @default(false)
+  followed   Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([userId, creatorId])
+  @@map("creator_interactions")
 }
 
 model CreatorApplication {

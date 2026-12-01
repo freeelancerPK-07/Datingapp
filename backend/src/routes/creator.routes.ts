@@ -68,6 +68,7 @@ creatorRouter.get('/', async (_req, res) => {
           photoPrice: c.photoPrice,
           rating: Number(c.rating),
           reviewCount: c.reviewCount,
+          likesCount: c.likesCount,
           profession: c.profession,
           followers: (c.followers && !c.followers.includes('K')) ? c.followers : '0',
           tier: c.tier,
@@ -502,7 +503,7 @@ creatorRouter.get('/studio-stats', async (req, res) => {
       id: c.id,
       callerId: c.callerId,
       callerName: c.caller.profile?.name || 'LinkUp User',
-      callerAvatar: c.caller.profile?.avatarUrl || '',
+      callerAvatar: sanitizeUrl(c.caller.profile?.avatarUrl || c.caller.profile?.galleryPhotos?.[0] || ''),
       callType: c.callType,
       durationSecs: c.durationSecs,
       durationFormatted: `${Math.floor(c.durationSecs / 60)}m ${c.durationSecs % 60}s`,
@@ -511,43 +512,75 @@ creatorRouter.get('/studio-stats', async (req, res) => {
       createdAt: c.createdAt,
     }));
 
-    // Query registered users who interacted or follow creators
-    const registeredUsers = await prisma.user.findMany({
+    const formatRelativeTime = (date: Date) => {
+      const diffMs = Date.now() - date.getTime();
+      const mins = Math.floor(diffMs / 60000);
+      if (mins < 1) return 'Just now';
+      if (mins < 60) return `${mins}m ago`;
+      const hrs = Math.floor(mins / 60);
+      if (hrs < 24) return `${hrs}h ago`;
+      const days = Math.floor(hrs / 24);
+      return `${days}d ago`;
+    };
+
+    // Query real user interactions (likes & follows) for this creator
+    const interactions = await prisma.creatorInteraction.findMany({
       where: {
-        id: { not: creator.userId },
+        creatorId: creator.id,
+        OR: [{ liked: true }, { followed: true }],
       },
       include: {
-        profile: true,
+        user: {
+          include: { profile: true },
+        },
       },
-      take: 10,
-      orderBy: { createdAt: 'desc' },
+      orderBy: { updatedAt: 'desc' },
+      take: 50,
     });
 
-    const fansList = registeredUsers.map((u, i) => {
-      const p = u.profile;
-      const actions = ['Started Following you', 'Liked your profile', 'Saved your profile to Favorites'];
-      const actionType = actions[i % actions.length];
-      const timeAgo = i === 0 ? 'Just now' : (i < 3 ? `${(i + 1) * 15} mins ago` : `${i * 2} hours ago`);
+    const fansList = interactions.map((item) => {
+      const p = item.user.profile;
       const rawGallery = (p?.galleryPhotos || []).map(sanitizeUrl).filter(Boolean);
-      const rawAvatar = sanitizeUrl(p?.avatarUrl || '');
+      const rawAvatar = sanitizeUrl(p?.avatarUrl || rawGallery[0] || '');
+      const actionType =
+        item.liked && item.followed
+          ? 'Liked & Followed you'
+          : item.followed
+            ? 'Started Following you'
+            : 'Liked your profile';
       return {
-        id: u.id,
-        userId: u.id,
+        id: item.id,
+        userId: item.userId,
         name: p?.name || 'LinkUp Member',
+        age: p?.age || 22,
         avatar: rawAvatar,
-        city: p?.city || 'Chennai',
-        state: p?.state || 'Tamil Nadu',
+        city: p?.city || 'India',
+        state: p?.state || '',
         country: p?.country || 'India',
-        bio: p?.bio || 'Active member looking to connect 1-on-1 on LinkUp.',
-        galleryPhotos: rawGallery,
-        interests: p?.interests?.length ? p.interests : ['Music', 'Travel', 'Movies'],
-        languages: p?.languages?.length ? p.languages : ['Tamil', 'English'],
+        bio: p?.bio || '',
+        work: p?.work || '',
+        lookingFor: p?.lookingFor || 'Video Hangouts',
+        prompts: p?.prompts ?? [],
+        galleryPhotos: rawGallery.length > 0 ? rawGallery : (rawAvatar ? [rawAvatar] : []),
+        interests: p?.interests || [],
+        languages: p?.languages || [],
         type: actionType,
-        action: actionType.includes('Following') ? 'follow' : 'like',
-        time: timeAgo,
-        timestamp: Date.now() - (i * 1000 * 60 * 20),
+        action: item.followed ? 'follow' : 'like',
+        liked: item.liked,
+        followed: item.followed,
+        time: formatRelativeTime(item.updatedAt),
+        timestamp: item.updatedAt.getTime(),
       };
     });
+
+    const realLikesCount = creator.likesCount;
+    const realFollowersCount = creator.followers && !creator.followers.includes('K') ? creator.followers : '0';
+    const creatorPhoto = sanitizeUrl(
+      creator.user.profile?.avatarUrl ||
+        application?.photoUrl ||
+        creator.user.profile?.galleryPhotos?.[0] ||
+        '',
+    );
 
     return res.json({
       success: true,
@@ -555,7 +588,7 @@ creatorRouter.get('/studio-stats', async (req, res) => {
         creatorId: creator.id,
         userId: creator.userId,
         name: creator.user.profile?.name || application?.legalName || 'Creator',
-        photoUrl: creator.user.profile?.avatarUrl || application?.photoUrl || '',
+        photoUrl: creatorPhoto,
         profession: creator.profession,
         isOnline: creator.isOnline,
         tier: creator.tier,
@@ -571,13 +604,79 @@ creatorRouter.get('/studio-stats', async (req, res) => {
           totalDurationMinutes: Math.round(totalDurationSecs / 60),
           creatorCoinsEarned,
           totalEarningsInr,
-          profileLikes: creator.reviewCount * 3 + 15,
-          followers: creator.followers,
+          profileLikes: realLikesCount,
+          followers: realFollowersCount,
           rating: Number(creator.rating),
+          reviewCount: creator.reviewCount,
         },
         recentCallers: callersList,
         recentFans: fansList,
       },
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/v1/creators/:id/interact
+ * Persist real-time Like or Follow interaction from a User to a Creator
+ */
+creatorRouter.post('/:id/interact', async (req, res) => {
+  try {
+    const creatorId = String(req.params.id);
+    const { userId, action, active } = req.body;
+
+    if (!userId || !['like', 'follow'].includes(String(action))) {
+      return res.status(400).json({ success: false, error: 'userId and valid action (like|follow) are required' });
+    }
+
+    const creator = await prisma.creator.findFirst({
+      where: {
+        OR: [{ id: creatorId }, { userId: creatorId }],
+      },
+    });
+
+    if (!creator) {
+      return res.status(404).json({ success: false, error: 'Creator not found' });
+    }
+
+    const isActive = Boolean(active);
+    const updateField = action === 'like' ? { liked: isActive } : { followed: isActive };
+
+    await prisma.creatorInteraction.upsert({
+      where: {
+        userId_creatorId: {
+          userId: String(userId),
+          creatorId: creator.id,
+        },
+      },
+      update: updateField,
+      create: {
+        userId: String(userId),
+        creatorId: creator.id,
+        liked: action === 'like' ? isActive : false,
+        followed: action === 'follow' ? isActive : false,
+      },
+    });
+
+    const [likesCount, followersCount] = await Promise.all([
+      prisma.creatorInteraction.count({ where: { creatorId: creator.id, liked: true } }),
+      prisma.creatorInteraction.count({ where: { creatorId: creator.id, followed: true } }),
+    ]);
+
+    await prisma.creator.update({
+      where: { id: creator.id },
+      data: {
+        likesCount,
+        followers: String(followersCount),
+      },
+    });
+
+    return res.json({
+      success: true,
+      likesCount,
+      followers: String(followersCount),
     });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: error.message });
