@@ -281,12 +281,22 @@ callRouter.get('/incoming', async (req, res) => {
 
     const call = await prisma.callSession.findFirst({
       where: {
-        creatorId: { in: candidateIds },
         status: { in: ['INITIATED', 'RINGING'] },
         createdAt: { gte: cutoff },
+        OR: [
+          {
+            creatorId: { in: candidateIds },
+            NOT: { agoraChannel: { startsWith: 'invite_' } },
+          },
+          {
+            callerId: searchId,
+            agoraChannel: { startsWith: 'invite_' },
+          },
+        ],
       },
       include: {
         caller: { include: { profile: true } },
+        creator: { include: { user: { include: { profile: true } } } },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -295,6 +305,25 @@ callRouter.get('/incoming', async (req, res) => {
       return res.json({ success: true, incomingCall: null });
     }
 
+    const isCreatorInvite = call.agoraChannel.startsWith('invite_');
+    const remotePerson = isCreatorInvite
+      ? {
+          id: call.creator.userId,
+          name: call.creator.user.profile?.name || 'LinkUp Creator',
+          photoUrl:
+            call.creator.user.profile?.avatarUrl ||
+            call.creator.user.profile?.galleryPhotos?.[0] ||
+            '',
+        }
+      : {
+          id: call.callerId,
+          name: call.caller.profile?.name || 'LinkUp User',
+          photoUrl:
+            call.caller.profile?.avatarUrl ||
+            call.caller.profile?.galleryPhotos?.[0] ||
+            '',
+        };
+
     return res.json({
       success: true,
       incomingCall: {
@@ -302,12 +331,9 @@ callRouter.get('/incoming', async (req, res) => {
         callType: call.callType,
         ratePerMin: call.ratePerMin,
         agoraChannel: call.agoraChannel,
+        isCreatorInvite,
         createdAt: call.createdAt,
-        caller: {
-          id: call.callerId,
-          name: call.caller.profile?.name || 'LinkUp User',
-          photoUrl: call.caller.profile?.avatarUrl || '',
-        },
+        caller: remotePerson,
       },
     });
   } catch (error: any) {

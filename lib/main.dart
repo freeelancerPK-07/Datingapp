@@ -1,8 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:version1/firebase_options.dart';
 import 'package:version1/screens/splash_screen.dart';
 import 'package:version1/services/app_state.dart';
+import 'package:version1/services/call_notification_service.dart';
 import 'package:version1/services/navigation_service.dart';
 import 'package:version1/widgets/incoming_call_overlay.dart';
 
@@ -12,6 +15,10 @@ void main() async {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
+    if (!kIsWeb) {
+      FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+      await CallNotificationService.instance.init();
+    }
   } catch (e) {
     debugPrint('Firebase init error: $e');
   }

@@ -298,6 +298,71 @@ class ApiService {
     }
   }
 
+  Future<Map<String, dynamic>> inviteUserToCall({
+    required String creatorUserId,
+    required String targetUserId,
+    String callType = 'VIDEO',
+  }) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/calls/invite-user'),
+        headers: _headers,
+        body: jsonEncode({
+          'creatorUserId': creatorUserId,
+          'targetUserId': targetUserId,
+          'callType': callType,
+        }),
+      );
+      return jsonDecode(res.body);
+    } catch (e) {
+      debugPrint('[ApiService] Invite user to call error: $e');
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  Future<bool> updateFcmToken({
+    required String userId,
+    required String fcmToken,
+  }) async {
+    try {
+      final res = await http.put(
+        Uri.parse('$baseUrl/profile/fcm-token'),
+        headers: _headers,
+        body: jsonEncode({
+          'userId': userId,
+          'fcmToken': fcmToken,
+        }),
+      );
+      return res.statusCode == 200;
+    } catch (e) {
+      debugPrint('[ApiService] Update FCM token error: $e');
+      return false;
+    }
+  }
+
+  Future<Map<String, dynamic>> interactWithCreator({
+    required String creatorId,
+    required String userId,
+    required String action,
+    required bool active,
+  }) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/creators/$creatorId/interact'),
+        headers: _headers,
+        body: jsonEncode({
+          'userId': userId,
+          'action': action,
+          'active': active,
+        }),
+      );
+      return jsonDecode(res.body);
+    } catch (e) {
+      debugPrint('[ApiService] Creator interact error: $e');
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
   Future<Map<String, dynamic>> acceptCall(String callId) async {
     try {
       final res = await http.post(

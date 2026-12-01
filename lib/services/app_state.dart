@@ -9,6 +9,7 @@ import 'package:version1/models/creator_model.dart';
 import 'package:version1/models/user_profile_model.dart';
 import 'package:version1/models/wallet_model.dart';
 import 'package:version1/services/api_service.dart';
+import 'package:version1/services/call_notification_service.dart';
 
 class CallCheckResult {
   final bool isAllowed;
@@ -72,6 +73,13 @@ class AppState extends ChangeNotifier {
     });
   }
 
+  void setIncomingCall(Map<String, dynamic> call) {
+    final callId = call['callId']?.toString() ?? '';
+    if (callId.isNotEmpty && _handledCallIds.contains(callId)) return;
+    _incomingCall = Map<String, dynamic>.from(call);
+    notifyListeners();
+  }
+
   void dismissIncomingCall({String? callId}) {
     final id = callId ?? _incomingCall?['callId']?.toString();
     if (id != null && id.isNotEmpty) {
@@ -100,6 +108,7 @@ class AppState extends ChangeNotifier {
     _backendUserId = id;
     syncWalletFromBackend();
     startIncomingCallListener();
+    CallNotificationService.instance.registerTokenForUser(id);
   }
 
   Future<void> saveUserSession({
@@ -115,6 +124,7 @@ class AppState extends ChangeNotifier {
     setProfileCompleted(isProfileCompleted); 
     ApiService.instance.setAuthToken(token);
     startIncomingCallListener();
+    CallNotificationService.instance.registerTokenForUser(userId);
     if (name != null && name.isNotEmpty) _userName = name;
     if (phone != null && phone.isNotEmpty) _userPhone = phone;
     if (profile != null) restoreUserProfileFromDb(profile);
@@ -690,6 +700,7 @@ class AppState extends ChangeNotifier {
   }
 
   void toggleLikeCreator(String id) {
+    final bool nowLiked;
     if (_likedCreatorIds.contains(id)) {
       _likedCreatorIds.remove(id);
       final count = _creatorLikeCounts[id] ?? 1;
@@ -698,13 +709,25 @@ class AppState extends ChangeNotifier {
           item['userId'] == (backendUserId ?? 'user_me') &&
           item['action'] == 'like' &&
           item['creatorId'] == id);
+      nowLiked = false;
     } else {
       _likedCreatorIds.add(id);
       final count = _creatorLikeCounts[id] ?? 0;
       _creatorLikeCounts[id] = count + 1;
       addFanActivity(creatorId: id, action: 'like');
+      nowLiked = true;
     }
     notifyListeners();
+
+    final uid = _backendUserId;
+    if (uid != null && uid.isNotEmpty) {
+      ApiService.instance.interactWithCreator(
+        creatorId: id,
+        userId: uid,
+        action: 'like',
+        active: nowLiked,
+      );
+    }
   }
 
   int getCreatorFollowerCount(String id, {int initialCount = 0}) {
@@ -717,6 +740,7 @@ class AppState extends ChangeNotifier {
   }
 
   void toggleFollowCreator(String id) {
+    final bool nowFollowed;
     if (_followedCreatorIds.contains(id)) {
       _followedCreatorIds.remove(id);
       final count = _creatorFollowerCounts[id] ?? 1;
@@ -725,13 +749,25 @@ class AppState extends ChangeNotifier {
           item['userId'] == (backendUserId ?? 'user_me') &&
           item['action'] == 'follow' &&
           item['creatorId'] == id);
+      nowFollowed = false;
     } else {
       _followedCreatorIds.add(id);
       final count = _creatorFollowerCounts[id] ?? 0;
       _creatorFollowerCounts[id] = count + 1;
       addFanActivity(creatorId: id, action: 'follow');
+      nowFollowed = true;
     }
     notifyListeners();
+
+    final uid = _backendUserId;
+    if (uid != null && uid.isNotEmpty) {
+      ApiService.instance.interactWithCreator(
+        creatorId: id,
+        userId: uid,
+        action: 'follow',
+        active: nowFollowed,
+      );
+    }
   }
 
   void toggleSaveCreator(String id) {
