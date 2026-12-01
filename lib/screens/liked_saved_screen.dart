@@ -252,6 +252,18 @@ class _LikedSavedScreenState extends State<LikedSavedScreen>
       );
     }
 
+    if (!isLikedTab) {
+      return ListView.separated(
+        padding: const EdgeInsets.all(16),
+        physics: const BouncingScrollPhysics(),
+        itemCount: creators.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 10),
+        itemBuilder: (context, index) {
+          return _buildFollowingRowCard(creators[index]);
+        },
+      );
+    }
+
     return GridView.builder(
       padding: const EdgeInsets.all(16),
       physics: const BouncingScrollPhysics(),
@@ -266,6 +278,142 @@ class _LikedSavedScreenState extends State<LikedSavedScreen>
         final creator = creators[index];
         return _buildCreatorGridCard(creator, isLikedTab);
       },
+    );
+  }
+
+  Widget _buildFollowingRowCard(CreatorModel creator) {
+    final appState = AppState.instance;
+    final photo = CreatorModel.sanitizeImageUrl(
+      creator.photoUrl.isNotEmpty
+          ? creator.photoUrl
+          : (creator.galleryPhotos.isNotEmpty ? creator.galleryPhotos.first : ''),
+    );
+
+    return InkWell(
+      onTap: () => _openCreatorProfile(creator),
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0xFFE5E7EB)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.03),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            Stack(
+              children: [
+                Container(
+                  width: 54,
+                  height: 54,
+                  padding: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: creator.isOnline ? LinkUpTheme.primaryTeal : const Color(0xFFCBD5E1),
+                      width: 2,
+                    ),
+                  ),
+                  child: ClipOval(
+                    child: photo.isNotEmpty
+                        ? Image.network(
+                            photo,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => Container(
+                              color: const Color(0xFFE5F7F4),
+                              alignment: Alignment.center,
+                              child: const Icon(Icons.person, color: LinkUpTheme.primaryTeal, size: 26),
+                            ),
+                          )
+                        : Container(
+                            color: const Color(0xFFE5F7F4),
+                            alignment: Alignment.center,
+                            child: const Icon(Icons.person, color: LinkUpTheme.primaryTeal, size: 26),
+                          ),
+                  ),
+                ),
+                if (creator.isOnline)
+                  Positioned(
+                    bottom: 1,
+                    right: 1,
+                    child: Container(
+                      width: 13,
+                      height: 13,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF10B981),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 2),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          '${creator.name}, ${creator.age}',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                            color: LinkUpTheme.darkSlate,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(Icons.verified_rounded, color: Color(0xFF007A78), size: 15),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${creator.profession}  |  ${creator.diamondsPerMin} Coins/m',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF6B7280),
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            GestureDetector(
+              onTap: () => appState.toggleFollowCreator(creator.id),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                decoration: BoxDecoration(
+                  color: LinkUpTheme.primaryTeal,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Text(
+                  'Following',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
