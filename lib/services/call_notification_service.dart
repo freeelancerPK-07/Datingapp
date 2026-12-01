@@ -126,7 +126,7 @@ class CallNotificationService {
       android: const AndroidParams(
         isCustomNotification: true,
         isShowLogo: false,
-        ringtonePath: 'system_ringtone_default',
+        ringtonePath: 'ringtone_default',
         backgroundColor: '#0F2B32',
         actionColor: '#007A78',
         textColor: '#FFFFFF',

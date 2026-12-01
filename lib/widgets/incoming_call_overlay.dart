@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:ui';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_ringtone_player/flutter_ringtone_player.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/models/creator_model.dart';
 import 'package:version1/screens/active_call_screen.dart';
@@ -21,6 +23,7 @@ class _IncomingCallOverlayState extends State<IncomingCallOverlay>
     with SingleTickerProviderStateMixin {
   late AnimationController _rippleController;
   Timer? _hapticTimer;
+  final FlutterRingtonePlayer _ringtonePlayer = FlutterRingtonePlayer();
   bool _isResponding = false;
   bool _isAccepting = false;
 
@@ -31,6 +34,8 @@ class _IncomingCallOverlayState extends State<IncomingCallOverlay>
       vsync: this,
       duration: const Duration(milliseconds: 2200),
     )..repeat();
+
+    _startRingtone();
 
     // Subtle real-time ringing haptic pulse on hardware devices
     try {
@@ -44,8 +49,31 @@ class _IncomingCallOverlayState extends State<IncomingCallOverlay>
     });
   }
 
+  void _startRingtone() {
+    if (kIsWeb) return;
+    try {
+      _ringtonePlayer.play(
+        fromAsset: 'assets/audio/ringtone.wav',
+        ios: IosSounds.electronic,
+        looping: true,
+        volume: 0.9,
+        asAlarm: false,
+      );
+    } catch (e) {
+      debugPrint('[IncomingCallOverlay] Ringtone play error: $e');
+    }
+  }
+
+  void _stopRingtone() {
+    if (kIsWeb) return;
+    try {
+      _ringtonePlayer.stop();
+    } catch (_) {}
+  }
+
   @override
   void dispose() {
+    _stopRingtone();
     _hapticTimer?.cancel();
     _rippleController.dispose();
     super.dispose();
@@ -55,6 +83,7 @@ class _IncomingCallOverlayState extends State<IncomingCallOverlay>
     if (_isResponding) return;
     final callId = call['callId']?.toString() ?? '';
     if (callId.isEmpty) {
+      _stopRingtone();
       AppState.instance.dismissIncomingCall();
       return;
     }
@@ -63,6 +92,7 @@ class _IncomingCallOverlayState extends State<IncomingCallOverlay>
       _isResponding = true;
       _isAccepting = true;
     });
+    _stopRingtone();
     _hapticTimer?.cancel();
 
     final caller = call['caller'] as Map<String, dynamic>? ?? {};
@@ -132,6 +162,7 @@ class _IncomingCallOverlayState extends State<IncomingCallOverlay>
       _isResponding = true;
       _isAccepting = false;
     });
+    _stopRingtone();
     _hapticTimer?.cancel();
 
     AppState.instance.dismissIncomingCall(callId: callId);
