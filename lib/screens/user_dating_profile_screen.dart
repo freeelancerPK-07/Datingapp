@@ -1,0 +1,891 @@
+import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:version1/constants/svg_assets.dart';
+import 'package:version1/models/creator_model.dart';
+import 'package:version1/screens/active_call_screen.dart';
+import 'package:version1/services/api_service.dart';
+import 'package:version1/services/app_state.dart';
+
+class UserDatingProfileScreen extends StatefulWidget {
+  final Map<String, dynamic> fan;
+  final int videoRatePerMin;
+
+  const UserDatingProfileScreen({
+    super.key,
+    required this.fan,
+    this.videoRatePerMin = 500,
+  });
+
+  @override
+  State<UserDatingProfileScreen> createState() => _UserDatingProfileScreenState();
+}
+
+class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
+  late final PageController _pageController;
+  int _currentPhotoIndex = 0;
+  bool _isInviting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController();
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  List<String> _extractPhotos() {
+    final rawAvatar = CreatorModel.sanitizeImageUrl(widget.fan['avatar']?.toString() ?? '');
+    final List<String> photos = [];
+    if (widget.fan['galleryPhotos'] is List) {
+      for (final p in (widget.fan['galleryPhotos'] as List)) {
+        final clean = CreatorModel.sanitizeImageUrl(p.toString());
+        if (clean.isNotEmpty && !photos.contains(clean)) {
+          photos.add(clean);
+        }
+      }
+    }
+    if (rawAvatar.isNotEmpty && !photos.contains(rawAvatar)) {
+      photos.insert(0, rawAvatar);
+    }
+    return photos.take(6).toList();
+  }
+
+  List<String> _extractInterests() {
+    if (widget.fan['interests'] is List) {
+      return (widget.fan['interests'] as List)
+          .map((e) => e.toString().trim())
+          .where((s) => s.isNotEmpty)
+          .toList();
+    }
+    return [];
+  }
+
+  List<String> _extractLanguages() {
+    if (widget.fan['languages'] is List) {
+      return (widget.fan['languages'] as List)
+          .map((e) => e.toString().trim())
+          .where((s) => s.isNotEmpty)
+          .toList();
+    }
+    return [];
+  }
+
+  List<Map<String, String>> _extractPrompts() {
+    final List<Map<String, String>> result = [];
+    final raw = widget.fan['prompts'];
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is Map) {
+          final q = item['question']?.toString().trim() ?? '';
+          final a = item['answer']?.toString().trim() ?? '';
+          if (q.isNotEmpty && a.isNotEmpty) {
+            result.add({'question': q, 'answer': a});
+          }
+        }
+      }
+    }
+    return result;
+  }
+
+  IconData _iconForInterest(String interest) {
+    final lower = interest.toLowerCase();
+    if (lower.contains('music') || lower.contains('sing')) return Icons.music_note_rounded;
+    if (lower.contains('travel') || lower.contains('trip')) return Icons.flight_takeoff_rounded;
+    if (lower.contains('movie') || lower.contains('film') || lower.contains('cinema')) return Icons.movie_outlined;
+    if (lower.contains('fit') || lower.contains('gym') || lower.contains('workout')) return Icons.fitness_center_rounded;
+    if (lower.contains('coffee') || lower.contains('cafe')) return Icons.local_cafe_rounded;
+    if (lower.contains('gam')) return Icons.sports_esports_rounded;
+    if (lower.contains('photo') || lower.contains('cam')) return Icons.camera_alt_outlined;
+    if (lower.contains('food') || lower.contains('cook')) return Icons.restaurant_rounded;
+    if (lower.contains('art') || lower.contains('paint') || lower.contains('design')) return Icons.palette_outlined;
+    if (lower.contains('book') || lower.contains('read')) return Icons.menu_book_rounded;
+    if (lower.contains('bike') || lower.contains('ride') || lower.contains('car')) return Icons.directions_bike_rounded;
+    if (lower.contains('tech') || lower.contains('code')) return Icons.devices_rounded;
+    if (lower.contains('fashion') || lower.contains('style')) return Icons.checkroom_rounded;
+    if (lower.contains('sport') || lower.contains('cricket') || lower.contains('football')) return Icons.sports_soccer_rounded;
+    return Icons.interests_rounded;
+  }
+
+  Future<void> _inviteToVideoCall() async {
+    if (_isInviting) return;
+    final creatorUserId = AppState.instance.backendUserId;
+    final targetUserId = widget.fan['userId']?.toString() ?? widget.fan['id']?.toString() ?? '';
+    final targetName = widget.fan['name']?.toString() ?? 'LinkUp Member';
+
+    if (creatorUserId == null || creatorUserId.isEmpty || targetUserId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Unable to send video call invite right now.',
+            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+          ),
+          backgroundColor: const Color(0xFFEF4444),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _isInviting = true);
+
+    final res = await ApiService.instance.inviteUserToCall(
+      creatorUserId: creatorUserId,
+      targetUserId: targetUserId,
+      callType: 'VIDEO',
+    );
+
+    if (!mounted) return;
+    setState(() => _isInviting = false);
+
+    if (res['success'] == true && res['callId'] != null) {
+      final photos = _extractPhotos();
+      final targetAsCreator = CreatorModel(
+        id: targetUserId,
+        name: targetName,
+        age: (widget.fan['age'] is int)
+            ? widget.fan['age'] as int
+            : int.tryParse('${widget.fan['age'] ?? 22}') ?? 22,
+        photoUrl: photos.isNotEmpty ? photos.first : '',
+        diamondsPerMin: (res['ratePerMin'] is int)
+            ? res['ratePerMin'] as int
+            : widget.videoRatePerMin,
+      );
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Ringing $targetName for a 1-on-1 Video Call...',
+            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+          ),
+          backgroundColor: LinkUpTheme.primaryTeal,
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ActiveCallScreen(
+            creator: targetAsCreator,
+            isVideoCall: true,
+            callId: res['callId'].toString(),
+            isCaller: false,
+          ),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            res['error']?.toString() ?? 'Failed to invite $targetName to call.',
+            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+          ),
+          backgroundColor: const Color(0xFFEF4444),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  void _showSafetyMenu() {
+    final name = widget.fan['name']?.toString() ?? 'Member';
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.block_rounded, color: Color(0xFFEF4444)),
+              title: Text(
+                'Block $name',
+                style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700, color: const Color(0xFFEF4444)),
+              ),
+              onTap: () {
+                AppState.instance.blockUser(name);
+                Navigator.pop(ctx);
+                Navigator.pop(context);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('$name has been blocked.')),
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.flag_outlined, color: Color(0xFF64748B)),
+              title: Text(
+                'Report Profile',
+                style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700, color: LinkUpTheme.darkSlate),
+              ),
+              onTap: () {
+                Navigator.pop(ctx);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Profile reported for review.')),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final photos = _extractPhotos();
+    final interests = _extractInterests();
+    final languages = _extractLanguages();
+    final prompts = _extractPrompts();
+
+    final name = widget.fan['name']?.toString() ?? 'LinkUp Member';
+    final age = widget.fan['age']?.toString() ?? '22';
+    final city = widget.fan['city']?.toString() ?? 'Chennai';
+    final state = widget.fan['state']?.toString() ?? '';
+    final locationLabel = state.isNotEmpty ? '$city, $state' : city;
+    final bio = widget.fan['bio']?.toString() ?? '';
+    final work = widget.fan['work']?.toString() ?? '';
+    final lookingFor = widget.fan['lookingFor']?.toString() ?? 'Video Hangouts';
+    final activityType = widget.fan['type']?.toString() ?? 'Interacted with your profile';
+    final activityTime = widget.fan['time']?.toString() ?? 'Recently';
+    final isFollow = (widget.fan['action']?.toString() ?? '') == 'follow' ||
+        activityType.toLowerCase().contains('follow');
+
+    final myInterests = AppState.instance.userProfile.interests
+        .map((e) => e.toLowerCase())
+        .toSet();
+    final mutualCount = interests.where((i) => myInterests.contains(i.toLowerCase())).length;
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFF8FAFC),
+      body: Stack(
+        children: [
+          CustomScrollView(
+            physics: const BouncingScrollPhysics(),
+            slivers: [
+              // 1. Top Full-Bleed Hero Banner with 6-Photo Swipe Carousel & Story Bars
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: 440,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (photos.isNotEmpty)
+                        PageView.builder(
+                          controller: _pageController,
+                          itemCount: photos.length,
+                          onPageChanged: (idx) => setState(() => _currentPhotoIndex = idx),
+                          itemBuilder: (context, idx) {
+                            return Image.network(
+                              photos[idx],
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => _buildHeroFallback(name),
+                            );
+                          },
+                        )
+                      else
+                        _buildHeroFallback(name),
+
+                      // Tap left / right zones for quick story-style photo switching
+                      if (photos.length > 1)
+                        Row(
+                          children: [
+                            Expanded(
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.translucent,
+                                onTap: () {
+                                  if (_currentPhotoIndex > 0) {
+                                    _pageController.previousPage(
+                                      duration: const Duration(milliseconds: 240),
+                                      curve: Curves.easeOut,
+                                    );
+                                  }
+                                },
+                              ),
+                            ),
+                            Expanded(
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.translucent,
+                                onTap: () {
+                                  if (_currentPhotoIndex < photos.length - 1) {
+                                    _pageController.nextPage(
+                                      duration: const Duration(milliseconds: 240),
+                                      curve: Curves.easeOut,
+                                    );
+                                  }
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+
+                      // Bottom dark gradient for readable overlay text
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: 180,
+                        child: IgnorePointer(
+                          child: Container(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Colors.transparent,
+                                  Colors.black.withValues(alpha: 0.78),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+
+                      // Story Progress Bars at Top
+                      if (photos.length > 1)
+                        Positioned(
+                          top: MediaQuery.of(context).padding.top + 8,
+                          left: 16,
+                          right: 16,
+                          child: Row(
+                            children: List.generate(photos.length, (idx) {
+                              final active = idx == _currentPhotoIndex;
+                              return Expanded(
+                                child: Container(
+                                  height: 3.5,
+                                  margin: EdgeInsets.only(right: idx == photos.length - 1 ? 0 : 5),
+                                  decoration: BoxDecoration(
+                                    color: active
+                                        ? Colors.white
+                                        : Colors.white.withValues(alpha: 0.35),
+                                    borderRadius: BorderRadius.circular(2),
+                                  ),
+                                ),
+                              );
+                            }),
+                          ),
+                        ),
+
+                      // Top Navigation Bar (Back + Safety Menu)
+                      Positioned(
+                        top: MediaQuery.of(context).padding.top + 20,
+                        left: 14,
+                        right: 14,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            _circleGlassButton(
+                              icon: Icons.arrow_back_ios_new_rounded,
+                              onTap: () => Navigator.pop(context),
+                            ),
+                            Row(
+                              children: [
+                                if (photos.isNotEmpty)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                    margin: const EdgeInsets.only(right: 8),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(alpha: 0.45),
+                                      borderRadius: BorderRadius.circular(20),
+                                    ),
+                                    child: Text(
+                                      '${_currentPhotoIndex + 1} / ${photos.length}',
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                _circleGlassButton(
+                                  icon: Icons.more_horiz_rounded,
+                                  onTap: _showSafetyMenu,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      // Bottom Hero Overlay: Active badge, Name, Age, Location
+                      Positioned(
+                        left: 20,
+                        right: 20,
+                        bottom: 20,
+                        child: IgnorePointer(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.5),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 8,
+                                      height: 8,
+                                      decoration: const BoxDecoration(
+                                        color: Color(0xFF10B981),
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      'Active Member',
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      '$name, $age',
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 26,
+                                        fontWeight: FontWeight.w900,
+                                        color: Colors.white,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  const Icon(Icons.verified_rounded, color: Color(0xFF38BDF8), size: 22),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Row(
+                                children: [
+                                  const Icon(Icons.location_on_rounded, color: Colors.white70, size: 15),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    locationLabel,
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.white.withValues(alpha: 0.9),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              // 2. Profile Body Details
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(18, 18, 18, 110),
+                sliver: SliverList(
+                  delegate: SliverChildListDelegate([
+                    // Activity & Looking For Badges Row
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: isFollow
+                                ? LinkUpTheme.primaryTeal.withValues(alpha: 0.1)
+                                : const Color(0xFFEC4899).withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                isFollow ? Icons.person_add_rounded : Icons.favorite_rounded,
+                                size: 14,
+                                color: isFollow ? LinkUpTheme.primaryTeal : const Color(0xFFEC4899),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                '$activityType ($activityTime)',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: isFollow ? LinkUpTheme.primaryTeal : const Color(0xFFEC4899),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE0F2FE),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.videocam_outlined, size: 14, color: Color(0xFF0369A1)),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Looking for: $lookingFor',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: const Color(0xFF0369A1),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 18),
+
+                    // About Section
+                    if (bio.isNotEmpty) ...[
+                      _sectionTitle('About'),
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: _cardDecoration(),
+                        child: Text(
+                          bio,
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 14,
+                            height: 1.5,
+                            color: const Color(0xFF334155),
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                    ],
+
+                    // Icebreaker Prompts (Hinge Style)
+                    if (prompts.isNotEmpty) ...[
+                      _sectionTitle('Prompts'),
+                      const SizedBox(height: 8),
+                      ...prompts.map((p) => Container(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.all(16),
+                            decoration: _cardDecoration(),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  p['question'] ?? '',
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: LinkUpTheme.primaryTeal,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  p['answer'] ?? '',
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
+                                    color: LinkUpTheme.darkSlate,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )),
+                      const SizedBox(height: 8),
+                    ],
+
+                    // Rich Interests Section with Mutual Highlight
+                    if (interests.isNotEmpty) ...[
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          _sectionTitle('Interests (${interests.length})'),
+                          if (mutualCount > 0)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: LinkUpTheme.primaryTeal.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                '$mutualCount Mutual',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: LinkUpTheme.primaryTeal,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: interests.map((item) {
+                          final isMutual = myInterests.contains(item.toLowerCase());
+                          return Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: isMutual ? LinkUpTheme.primaryTeal.withValues(alpha: 0.1) : Colors.white,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: isMutual ? LinkUpTheme.primaryTeal : const Color(0xFFE2E8F0),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  _iconForInterest(item),
+                                  size: 15,
+                                  color: isMutual ? LinkUpTheme.primaryTeal : const Color(0xFF475569),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  item,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: isMutual ? LinkUpTheme.primaryTeal : LinkUpTheme.darkSlate,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 18),
+                    ],
+
+                    // Lifestyle & Basics Card
+                    if (work.isNotEmpty || languages.isNotEmpty) ...[
+                      _sectionTitle('Basics & Languages'),
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: _cardDecoration(),
+                        child: Column(
+                          children: [
+                            if (work.isNotEmpty)
+                              _infoRow(Icons.work_outline_rounded, 'Work', work),
+                            if (work.isNotEmpty && languages.isNotEmpty)
+                              const Divider(height: 18, color: Color(0xFFF1F5F9)),
+                            if (languages.isNotEmpty)
+                              _infoRow(Icons.translate_rounded, 'Speaks', languages.join(', ')),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                    ],
+
+                    // Photo Gallery Grid (All up to 6 uploaded photos)
+                    if (photos.length > 1) ...[
+                      _sectionTitle('Photos (${photos.length})'),
+                      const SizedBox(height: 10),
+                      GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: photos.length,
+                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 3,
+                          crossAxisSpacing: 8,
+                          mainAxisSpacing: 8,
+                        ),
+                        itemBuilder: (context, idx) {
+                          final selected = idx == _currentPhotoIndex;
+                          return GestureDetector(
+                            onTap: () {
+                              _pageController.animateToPage(
+                                idx,
+                                duration: const Duration(milliseconds: 280),
+                                curve: Curves.easeOut,
+                              );
+                            },
+                            child: Container(
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: selected ? LinkUpTheme.primaryTeal : Colors.transparent,
+                                  width: 2.5,
+                                ),
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: Image.network(
+                                  photos[idx],
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, _, _) => Container(
+                                    color: const Color(0xFFE2E8F0),
+                                    child: const Icon(Icons.image_outlined, color: Colors.grey),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ]),
+                ),
+              ),
+            ],
+          ),
+
+          // 3. Bottom Sticky Video-Call-Only Action Bar
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Container(
+              padding: EdgeInsets.fromLTRB(
+                18,
+                12,
+                18,
+                12 + MediaQuery.of(context).padding.bottom,
+              ),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.96),
+                border: const Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.06),
+                    blurRadius: 14,
+                    offset: const Offset(0, -4),
+                  ),
+                ],
+              ),
+              child: SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: ElevatedButton.icon(
+                  onPressed: _isInviting ? null : _inviteToVideoCall,
+                  icon: _isInviting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                        )
+                      : const Icon(Icons.videocam_rounded, color: Colors.white, size: 22),
+                  label: Text(
+                    _isInviting ? 'Sending Video Call Invite...' : 'Invite to Video Call',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: LinkUpTheme.primaryTeal,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _circleGlassButton({required IconData icon, required VoidCallback onTap}) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.42),
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
+        ),
+        child: Icon(icon, color: Colors.white, size: 18),
+      ),
+    );
+  }
+
+  Widget _sectionTitle(String title) {
+    return Text(
+      title,
+      style: GoogleFonts.plusJakartaSans(
+        fontSize: 15,
+        fontWeight: FontWeight.w800,
+        color: LinkUpTheme.darkSlate,
+      ),
+    );
+  }
+
+  BoxDecoration _cardDecoration() {
+    return BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: const Color(0xFFE2E8F0)),
+    );
+  }
+
+  Widget _infoRow(IconData icon, String label, String value) {
+    return Row(
+      children: [
+        Icon(icon, size: 18, color: LinkUpTheme.primaryTeal),
+        const SizedBox(width: 10),
+        Text(
+          label,
+          style: GoogleFonts.plusJakartaSans(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: const Color(0xFF64748B),
+          ),
+        ),
+        const Spacer(),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: LinkUpTheme.darkSlate,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHeroFallback(String name) {
+    final initial = name.isNotEmpty ? name[0].toUpperCase() : 'M';
+    return Container(
+      decoration: const BoxDecoration(gradient: LinkUpTheme.primaryGradient),
+      alignment: Alignment.center,
+      child: Text(
+        initial,
+        style: GoogleFonts.plusJakartaSans(
+          fontSize: 64,
+          fontWeight: FontWeight.w900,
+          color: Colors.white,
+        ),
+      ),
+    );
+  }
+}
