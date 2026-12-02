@@ -419,7 +419,12 @@ class ApiService {
         Uri.parse('$baseUrl/calls/$callId/accept'),
         headers: _headers,
       );
-      return jsonDecode(res.body);
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic>) {
+        decoded['statusCode'] = res.statusCode;
+        return decoded;
+      }
+      return {'success': false, 'statusCode': res.statusCode};
     } catch (e) {
       debugPrint('[ApiService] Accept call error: $e');
       return {'success': false, 'error': e.toString()};
@@ -699,6 +704,136 @@ class ApiService {
     } catch (e) {
       debugPrint('[ApiService] Upload image error: $e');
       return null;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 6. Economy Config, Razorpay Payments, Withdrawals, Boost & Happy Hour
+  // ---------------------------------------------------------------------------
+  Future<Map<String, dynamic>> fetchAppConfig() async {
+    try {
+      final res = await http.get(
+        Uri.parse('$baseUrl/config'),
+        headers: _headers,
+      ).timeout(const Duration(seconds: 6));
+      if (res.statusCode == 200) {
+        return jsonDecode(res.body) as Map<String, dynamic>;
+      }
+      return {'success': false, 'error': 'Status ${res.statusCode}'};
+    } catch (e) {
+      debugPrint('[ApiService] fetchAppConfig error: $e');
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>> createPaymentOrder({
+    String? packId,
+    String? plan,
+  }) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/payments/orders'),
+        headers: _headers,
+        body: jsonEncode({
+          'packId': ?packId,
+          'plan': ?plan,
+        }),
+      );
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (e) {
+      debugPrint('[ApiService] createPaymentOrder error: $e');
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>> verifyPayment({
+    required String razorpayOrderId,
+    required String razorpayPaymentId,
+    required String razorpaySignature,
+  }) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/payments/verify'),
+        headers: _headers,
+        body: jsonEncode({
+          'razorpay_order_id': razorpayOrderId,
+          'razorpay_payment_id': razorpayPaymentId,
+          'razorpay_signature': razorpaySignature,
+        }),
+      );
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (e) {
+      debugPrint('[ApiService] verifyPayment error: $e');
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>> requestWithdrawal({
+    required int coins,
+    required String upiId,
+  }) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/creators/withdraw'),
+        headers: _headers,
+        body: jsonEncode({'coins': coins, 'upiId': upiId}),
+      );
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (e) {
+      debugPrint('[ApiService] requestWithdrawal error: $e');
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>> fetchWithdrawals() async {
+    try {
+      final res = await http.get(
+        Uri.parse('$baseUrl/creators/withdrawals'),
+        headers: _headers,
+      );
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (e) {
+      debugPrint('[ApiService] fetchWithdrawals error: $e');
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>> toggleCreatorBoost() async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/creators/boost'),
+        headers: _headers,
+      );
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (e) {
+      debugPrint('[ApiService] toggleCreatorBoost error: $e');
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>> toggleCreatorHappyHour() async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/creators/happy-hour'),
+        headers: _headers,
+      );
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (e) {
+      debugPrint('[ApiService] toggleCreatorHappyHour error: $e');
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>> fetchCreatorMeStatus() async {
+    try {
+      final res = await http.get(
+        Uri.parse('$baseUrl/creators/me/status'),
+        headers: _headers,
+      );
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (e) {
+      debugPrint('[ApiService] fetchCreatorMeStatus error: $e');
+      return {'success': false, 'error': e.toString()};
     }
   }
 }

@@ -113,6 +113,12 @@ class _HomeScreenState extends State<HomeScreen> {
       'videoCallPrice': c.videoCallPrice,
       'voiceCallPrice': c.voiceCallPrice,
       'photoPrice': c.photoPrice,
+      'effectiveRatePerMin': c.effectiveRatePerMin,
+      'originalRatePerMin': c.originalRatePerMin,
+      'isHappyHour': c.isHappyHour,
+      'happyHourEndsAt': c.happyHourEndsAt?.toIso8601String(),
+      'isBoosted': c.isBoosted,
+      'boostUntil': c.boostUntil?.toIso8601String(),
     };
   }
 
@@ -276,6 +282,18 @@ class _HomeScreenState extends State<HomeScreen> {
       videoCallPrice: (c['videoCallPrice'] as num?)?.toInt() ?? (c['diamondsPerMin'] as num?)?.toInt() ?? 50,
       voiceCallPrice: (c['voiceCallPrice'] as num?)?.toInt() ?? 300,
       photoPrice: (c['photoPrice'] as num?)?.toInt() ?? 200,
+      effectiveRatePerMin: (c['effectiveRatePerMin'] as num?)?.toInt() ??
+          (c['videoCallPrice'] as num?)?.toInt() ??
+          (c['diamondsPerMin'] as num?)?.toInt() ??
+          50,
+      originalRatePerMin: (c['originalRatePerMin'] as num?)?.toInt() ??
+          (c['videoCallPrice'] as num?)?.toInt() ??
+          (c['diamondsPerMin'] as num?)?.toInt() ??
+          50,
+      isHappyHour: c['isHappyHour'] == true,
+      happyHourEndsAt: c['happyHourEndsAt'] != null ? DateTime.tryParse(c['happyHourEndsAt'].toString()) : null,
+      isBoosted: c['isBoosted'] == true,
+      boostUntil: c['boostUntil'] != null ? DateTime.tryParse(c['boostUntil'].toString()) : null,
     );
   }
 

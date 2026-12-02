@@ -82,7 +82,9 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
         ? photos
         : ['https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=800&auto=format&fit=crop&q=80'];
 
-    final ratePerMin = widget.creator.diamondsPerMin > 0 ? widget.creator.diamondsPerMin : 50;
+    final ratePerMin = widget.creator.effectiveRatePerMin > 0
+        ? widget.creator.effectiveRatePerMin
+        : (widget.creator.diamondsPerMin > 0 ? widget.creator.diamondsPerMin : 50);
 
     _services = [
       ServiceOption(
@@ -1214,16 +1216,41 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
                   const CoinIcon(size: 14),
                   const SizedBox(width: 4),
                   Flexible(
-                    child: Text(
-                      'Book • 500 Coins',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
-                        letterSpacing: 0.2,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    child: widget.creator.isHappyHour &&
+                            widget.creator.originalRatePerMin > widget.creator.effectiveRatePerMin
+                        ? Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Book • ${widget.creator.effectiveRatePerMin}/m ',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              Text(
+                                '${widget.creator.originalRatePerMin}',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.white70,
+                                  decoration: TextDecoration.lineThrough,
+                                ),
+                              ),
+                            ],
+                          )
+                        : Text(
+                            'Book • ${widget.creator.effectiveRatePerMin} Coins/min',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                              letterSpacing: 0.2,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
                   ),
                 ],
               ),

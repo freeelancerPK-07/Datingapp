@@ -24,6 +24,12 @@ class CreatorModel {
   final int videoGreetingPrice;
   final int voiceCallPrice;
   final int videoCallPrice;
+  final int effectiveRatePerMin;
+  final int originalRatePerMin;
+  final bool isHappyHour;
+  final DateTime? happyHourEndsAt;
+  final bool isBoosted;
+  final DateTime? boostUntil;
 
   const CreatorModel({
     required this.id,
@@ -51,6 +57,12 @@ class CreatorModel {
     this.videoGreetingPrice = 400,
     this.voiceCallPrice = 300,
     this.videoCallPrice = 500,
+    this.effectiveRatePerMin = 50,
+    this.originalRatePerMin = 50,
+    this.isHappyHour = false,
+    this.happyHourEndsAt,
+    this.isBoosted = false,
+    this.boostUntil,
   });
 
   static String sanitizeImageUrl(String url) {
@@ -117,6 +129,22 @@ class CreatorModel {
       videoGreetingPrice: json['videoGreetingPrice'] ?? 400,
       voiceCallPrice: json['voiceCallPrice'] ?? 300,
       videoCallPrice: json['videoCallPrice'] ?? 500,
+      effectiveRatePerMin: (json['effectiveRatePerMin'] as num?)?.toInt() ??
+          (json['videoCallPrice'] as num?)?.toInt() ??
+          (json['diamondsPerMin'] as num?)?.toInt() ??
+          50,
+      originalRatePerMin: (json['originalRatePerMin'] as num?)?.toInt() ??
+          (json['videoCallPrice'] as num?)?.toInt() ??
+          (json['diamondsPerMin'] as num?)?.toInt() ??
+          50,
+      isHappyHour: json['isHappyHour'] == true,
+      happyHourEndsAt: json['happyHourEndsAt'] != null
+          ? DateTime.tryParse(json['happyHourEndsAt'].toString())
+          : null,
+      isBoosted: json['isBoosted'] == true,
+      boostUntil: json['boostUntil'] != null
+          ? DateTime.tryParse(json['boostUntil'].toString())
+          : null,
     );
   }
 }

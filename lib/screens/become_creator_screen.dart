@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/constants/svg_assets.dart';
 import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
+import 'package:version1/services/razorpay_service.dart';
 import 'package:version1/widgets/app_image.dart';
 
 class BecomeCreatorScreen extends StatefulWidget {
@@ -338,6 +339,31 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
     }
 
     final userId = await _resolveUserId();
+
+    final planKey = _selectedPlan == 'MONTHLY_299' ? 'MONTHLY' : 'YEARLY';
+    final planInr = planKey == 'MONTHLY'
+        ? AppState.instance.creatorFeeMonthlyInr
+        : AppState.instance.creatorFeeYearlyInr;
+    final payRes = await RazorpayService.startPayment(
+      plan: planKey,
+      description: 'LinkUp Creator Subscription (₹$planInr)',
+    );
+    if (!payRes.success) {
+      if (mounted) {
+        setState(() => _isSubmitting = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              payRes.message ?? 'Creator subscription payment cancelled',
+              style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+            ),
+            backgroundColor: const Color(0xFFDC2626),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return;
+    }
 
     final res = await ApiService.instance.applyForCreator(
       userId: userId,
@@ -853,7 +879,7 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
           _buildPlanOption(
             id: 'MONTHLY_299',
             title: 'Monthly Creator Pass',
-            price: '₹299 / month',
+            price: '₹${AppState.instance.creatorFeeMonthlyInr} / month',
             subtitle: 'Direct onboarding & 70% caller earnings split',
             badge: 'POPULAR',
           ),
@@ -861,7 +887,7 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
           _buildPlanOption(
             id: 'YEARLY_2499',
             title: 'Annual VIP Creator',
-            price: '₹2,499 / year',
+            price: '₹${AppState.instance.creatorFeeYearlyInr} / year',
             subtitle: 'Priority verification queue + VIP verified badge on feed',
             badge: 'SAVE 30%',
           ),
@@ -1365,8 +1391,8 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
                     )
                   : Text(
                       _selectedPlan == 'MONTHLY_299'
-                          ? 'Submit for Admin Verification (₹299)'
-                          : 'Submit for Admin Verification (₹2,499)',
+                          ? 'Submit for Admin Verification (₹${AppState.instance.creatorFeeMonthlyInr})'
+                          : 'Submit for Admin Verification (₹${AppState.instance.creatorFeeYearlyInr})',
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 15,
                         fontWeight: FontWeight.w800,

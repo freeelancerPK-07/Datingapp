@@ -184,9 +184,14 @@ class CallNotificationService {
         final res = await ApiService.instance.acceptCall(callId);
         if (res['success'] != true) return;
 
+        final startedAt = res['startedAt'] != null ? DateTime.tryParse(res['startedAt'].toString()) : null;
+        final endsAt = res['endsAt'] != null ? DateTime.tryParse(res['endsAt'].toString()) : null;
+        final serverNow = res['serverNow'] != null ? DateTime.tryParse(res['serverNow'].toString()) : null;
+        final remainingSeconds = (res['remainingSeconds'] as num?)?.toInt();
+
         final callerName = extra['callerName']?.toString() ?? callKitParams.nameCaller ?? 'LinkUp Member';
         final callerAvatar = CreatorModel.sanitizeImageUrl(extra['callerAvatar']?.toString() ?? callKitParams.avatar ?? '');
-        final ratePerMin = int.tryParse('${extra['ratePerMin'] ?? 500}') ?? 500;
+        final ratePerMin = int.tryParse('${extra['ratePerMin'] ?? 50}') ?? 50;
         final isVideo = (extra['callType']?.toString() ?? 'VIDEO') == 'VIDEO';
 
         final remoteCreator = CreatorModel(
@@ -206,6 +211,10 @@ class CallNotificationService {
                 isVideoCall: isVideo,
                 callId: callId,
                 isCaller: false,
+                initialDurationSeconds: remainingSeconds,
+                startedAt: startedAt,
+                endsAt: endsAt,
+                serverNow: serverNow,
               ),
             ),
           );

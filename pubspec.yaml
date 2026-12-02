@@ -48,6 +48,8 @@ dependencies:
   flutter_callkit_incoming: ^3.1.6
   flutter_ringtone_player: ^4.0.0+4
   sendotp_flutter_sdk: ^0.0.2
+  razorpay_flutter: ^1.4.7
+  socket_io_client: ^3.1.6
 
 dev_dependencies:
   flutter_test:

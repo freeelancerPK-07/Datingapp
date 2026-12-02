@@ -7,6 +7,7 @@ import 'package:flutter_ringtone_player/flutter_ringtone_player.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/models/creator_model.dart';
 import 'package:version1/screens/active_call_screen.dart';
+import 'package:version1/screens/wallet_screen.dart';
 import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
 import 'package:version1/services/navigation_service.dart';
@@ -103,6 +104,79 @@ class _IncomingCallOverlayState extends State<IncomingCallOverlay>
       if (!mounted) return;
 
       if (res['success'] != true) {
+        if (res['statusCode'] == 402 || res['code'] == 'INSUFFICIENT_COINS') {
+          if (mounted) {
+            setState(() {
+              _isResponding = false;
+              _isAccepting = false;
+            });
+          }
+          final ctx = rootNavigatorKey.currentContext;
+          if (ctx != null && ctx.mounted) {
+            final requiredCoins = (res['requiredCoins'] as num?)?.toInt() ?? 0;
+            final balance = (res['balance'] as num?)?.toInt() ?? 0;
+            final shouldRecharge = await showModalBottomSheet<bool>(
+              context: ctx,
+              backgroundColor: Colors.white,
+              shape: const RoundedRectangleBorder(
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+              ),
+              builder: (sheetCtx) => Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Recharge Coins to Join Call',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: const Color(0xFF0F172A),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'You need at least $requiredCoins coins to join this call (current balance: $balance coins).',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 14,
+                        color: const Color(0xFF475569),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    ElevatedButton(
+                      onPressed: () => Navigator.of(sheetCtx).pop(true),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF0F172A),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                      child: const Text('Recharge Coins'),
+                    ),
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: () => Navigator.of(sheetCtx).pop(false),
+                      child: const Text('Decline Call'),
+                    ),
+                  ],
+                ),
+              ),
+            );
+            if (shouldRecharge == true && rootNavigatorKey.currentState != null) {
+              await rootNavigatorKey.currentState!.push(
+                MaterialPageRoute(builder: (_) => const WalletScreen()),
+              );
+              if (mounted) {
+                await _handleAccept(call);
+              }
+              return;
+            }
+          }
+          AppState.instance.dismissIncomingCall(callId: callId);
+          return;
+        }
+
         AppState.instance.dismissIncomingCall(callId: callId);
         final ctx = rootNavigatorKey.currentContext;
         if (ctx != null && ctx.mounted) {
@@ -120,6 +194,11 @@ class _IncomingCallOverlayState extends State<IncomingCallOverlay>
         return;
       }
 
+      final startedAt = res['startedAt'] != null ? DateTime.tryParse(res['startedAt'].toString()) : null;
+      final endsAt = res['endsAt'] != null ? DateTime.tryParse(res['endsAt'].toString()) : null;
+      final serverNow = res['serverNow'] != null ? DateTime.tryParse(res['serverNow'].toString()) : null;
+      final remainingSeconds = (res['remainingSeconds'] as num?)?.toInt();
+
       final callerAsCreator = CreatorModel(
         id: caller['id']?.toString() ?? 'caller',
         name: caller['name']?.toString() ?? 'LinkUp User',
@@ -127,7 +206,7 @@ class _IncomingCallOverlayState extends State<IncomingCallOverlay>
         photoUrl: caller['photoUrl']?.toString() ?? '',
         diamondsPerMin: (call['ratePerMin'] is int)
             ? call['ratePerMin'] as int
-            : int.tryParse('${call['ratePerMin']}') ?? 500,
+            : int.tryParse('${call['ratePerMin']}') ?? 50,
       );
 
       final navState = rootNavigatorKey.currentState;
@@ -141,6 +220,10 @@ class _IncomingCallOverlayState extends State<IncomingCallOverlay>
               isVideoCall: isVideo,
               callId: callId,
               isCaller: false,
+              initialDurationSeconds: remainingSeconds,
+              startedAt: startedAt,
+              endsAt: endsAt,
+              serverNow: serverNow,
             ),
           ),
         );

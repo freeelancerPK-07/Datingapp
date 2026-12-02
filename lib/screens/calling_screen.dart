@@ -30,10 +30,13 @@ class _CallingScreenState extends State<CallingScreen>
   late AnimationController _pulseController;
   late Animation<double> _pulseAnimation;
   Timer? _statusPollTimer;
+  StreamSubscription<Map<String, dynamic>>? _acceptedSub;
+  StreamSubscription<Map<String, dynamic>>? _endedSub;
   String? _activeCallId;
   String _statusText = 'Connecting...';
   bool _isMuted = false;
   bool _isSpeaker = true;
+  bool _hasNavigated = false;
 
   @override
   void initState() {
@@ -103,36 +106,85 @@ class _CallingScreenState extends State<CallingScreen>
     }
   }
 
+  void _navigateToActiveCall(Map<String, dynamic> data) {
+    if (_hasNavigated || !mounted || _activeCallId == null) return;
+    _hasNavigated = true;
+    _statusPollTimer?.cancel();
+    _acceptedSub?.cancel();
+    _endedSub?.cancel();
+
+    final startedAt = data['startedAt'] != null ? DateTime.tryParse(data['startedAt'].toString()) : null;
+    final endsAt = data['endsAt'] != null ? DateTime.tryParse(data['endsAt'].toString()) : null;
+    final serverNow = data['serverNow'] != null ? DateTime.tryParse(data['serverNow'].toString()) : null;
+    final remaining = (data['remainingSeconds'] as num?)?.toInt();
+
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ActiveCallScreen(
+          creator: widget.creator,
+          isVideoCall: widget.isVideoCall,
+          callId: _activeCallId!,
+          isCaller: true,
+          initialDurationSeconds: remaining,
+          startedAt: startedAt,
+          endsAt: endsAt,
+          serverNow: serverNow,
+        ),
+      ),
+    );
+  }
+
   void _startStatusPolling() {
     if (_activeCallId == null) return;
+    AppState.instance.joinCallRoom(_activeCallId!);
+
+    _acceptedSub?.cancel();
+    _acceptedSub = AppState.instance.onCallAccepted.listen((data) {
+      if (data['callId']?.toString() == _activeCallId) {
+        _navigateToActiveCall(data);
+      }
+    });
+
+    _endedSub?.cancel();
+    _endedSub = AppState.instance.onCallEnded.listen((data) {
+      if (_hasNavigated || !mounted) return;
+      if (data['callId']?.toString() == _activeCallId) {
+        _hasNavigated = true;
+        _statusPollTimer?.cancel();
+        setState(() => _statusText = 'Call Declined');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${widget.creator.name} declined or missed the call.',
+              style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+            ),
+            backgroundColor: const Color(0xFFEF4444),
+            duration: const Duration(seconds: 3),
+          ),
+        );
+        Navigator.pop(context);
+      }
+    });
+
     _statusPollTimer?.cancel();
-    _statusPollTimer = Timer.periodic(const Duration(milliseconds: 350), (timer) async {
-      if (!mounted || _activeCallId == null) {
+    _statusPollTimer = Timer.periodic(const Duration(milliseconds: 600), (timer) async {
+      if (!mounted || _activeCallId == null || _hasNavigated) {
         timer.cancel();
         return;
       }
       try {
         final res = await ApiService.instance.getCallStatus(_activeCallId!);
         if (res['success'] == true && res['data'] != null) {
-          final status = res['data']['status'] as String?;
-          if (status == 'CONNECTED') {
+          final data = Map<String, dynamic>.from(res['data'] as Map);
+          final status = data['status'] as String?;
+          if (status == 'CONNECTED' || status == 'ACTIVE') {
             timer.cancel();
-            if (!mounted) return;
-            Navigator.pushReplacement(
-              context,
-              MaterialPageRoute(
-                builder: (_) => ActiveCallScreen(
-                  creator: widget.creator,
-                  isVideoCall: widget.isVideoCall,
-                  callId: _activeCallId!,
-                  isCaller: true,
-                  initialDurationSeconds: widget.durationMinutes * 60,
-                ),
-              ),
-            );
+            _navigateToActiveCall(data);
           } else if (status == 'REJECTED' || status == 'ENDED' || status == 'COMPLETED') {
             timer.cancel();
-            if (!mounted) return;
+            if (!mounted || _hasNavigated) return;
+            _hasNavigated = true;
             setState(() => _statusText = 'Call Declined');
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
@@ -155,6 +207,8 @@ class _CallingScreenState extends State<CallingScreen>
   void dispose() {
     _pulseController.dispose();
     _statusPollTimer?.cancel();
+    _acceptedSub?.cancel();
+    _endedSub?.cancel();
     super.dispose();
   }
 

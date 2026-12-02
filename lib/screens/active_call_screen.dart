@@ -16,17 +16,23 @@ enum NetworkQuality { strong, fair, weak }
 class ActiveCallScreen extends StatefulWidget {
   final CreatorModel creator;
   final bool isVideoCall;
-  final int initialDurationSeconds;
+  final int? initialDurationSeconds;
   final String? callId;
   final bool isCaller;
+  final DateTime? startedAt;
+  final DateTime? endsAt;
+  final DateTime? serverNow;
 
   const ActiveCallScreen({
     super.key,
     required this.creator,
     this.isVideoCall = true,
-    this.initialDurationSeconds = 600, // 10 minutes default
+    this.initialDurationSeconds,
     this.callId,
     this.isCaller = true,
+    this.startedAt,
+    this.endsAt,
+    this.serverNow,
   });
 
   @override
@@ -34,14 +40,20 @@ class ActiveCallScreen extends StatefulWidget {
 }
 
 class _ActiveCallScreenState extends State<ActiveCallScreen>
-    with TickerProviderStateMixin {
-  late int _secondsRemaining;
+    with TickerProviderStateMixin, WidgetsBindingObserver {
+  int _secondsRemaining = 0;
   int _elapsedSeconds = 0;
   int _diamondsUsed = 0;
-  late Timer _callCountdownTimer;
-  late Timer _diamondDeductionTimer;
+  Timer? _callCountdownTimer;
   Timer? _remoteStatusPollTimer;
+  StreamSubscription<Map<String, dynamic>>? _callEndedSub;
+  StreamSubscription<Map<String, dynamic>>? _lowBalanceSub;
   AgoraCallService? _agora;
+
+  DateTime? _startedAt;
+  DateTime? _endsAt;
+  Duration _clockOffset = Duration.zero;
+  bool _hasEnded = false;
 
   // Call Controls State
   bool _isMuted = false;
@@ -64,20 +76,21 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _isVideoEnabled = widget.isVideoCall;
-    _secondsRemaining = widget.initialDurationSeconds;
-    final bool hasEscrow = AppState.instance.lockedCoins > 0;
-    if (widget.isCaller) {
-      _diamondsUsed = widget.creator.diamondsPerMin; // First minute
-      if (!hasEscrow) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          AppState.instance.deductDiamonds(widget.creator.diamondsPerMin, widget.creator.name);
-        });
-      }
+    _startedAt = widget.startedAt?.toUtc() ?? DateTime.now().toUtc();
+    if (widget.serverNow != null) {
+      _clockOffset = widget.serverNow!.toUtc().difference(DateTime.now().toUtc());
     }
+    _endsAt = widget.endsAt?.toUtc() ??
+        (widget.initialDurationSeconds != null
+            ? _startedAt!.add(Duration(seconds: widget.initialDurationSeconds!))
+            : null);
+    _recomputeClock();
 
     // Initialize Agora live video/audio call engine
     if (widget.callId != null) {
+      AppState.instance.joinCallRoom(widget.callId!);
       _agora = AgoraCallService(
         callId: widget.callId!,
         isCaller: widget.isCaller,
@@ -87,83 +100,72 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
         if (mounted) setState(() {});
       });
       _agora!.initialize();
-    }
 
-    // Live remote status poll (every 2s): ensures when one party hangs up, both screens end cleanly
-    if (widget.callId != null) {
-      _remoteStatusPollTimer = Timer.periodic(const Duration(seconds: 2), (timer) async {
-        if (!mounted) {
+      // Immediate sync with server status
+      _syncServerStatus();
+
+      // Listen for Socket.IO call:ended
+      _callEndedSub = AppState.instance.onCallEnded.listen((data) {
+        if (!mounted || _hasEnded) return;
+        if (data['callId']?.toString() == widget.callId) {
+          final reason = data['endReason']?.toString() ?? 'COMPLETED';
+          if (data['totalCoins'] != null) {
+            _diamondsUsed = (data['totalCoins'] as num).toInt();
+          }
+          if (data['durationSeconds'] != null) {
+            _elapsedSeconds = (data['durationSeconds'] as num).toInt();
+          }
+          AppState.instance.syncWalletFromBackend();
+          _handleEndCall(
+            fromRemote: true,
+            isAutoEnd: reason == 'BALANCE_EXHAUSTED',
+            isTimeout: reason == 'MAX_DURATION',
+          );
+        }
+      });
+
+      // Listen for Socket.IO call:low_balance
+      _lowBalanceSub = AppState.instance.onCallLowBalance.listen((data) {
+        if (!mounted || _hasEnded) return;
+        if (data['callId']?.toString() == widget.callId) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Low coin balance: less than 2 minutes remaining.',
+                style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+              ),
+              backgroundColor: const Color(0xFFD97706),
+              duration: const Duration(seconds: 4),
+            ),
+          );
+        }
+      });
+
+      // 5s fallback status poll
+      _remoteStatusPollTimer = Timer.periodic(const Duration(seconds: 5), (timer) async {
+        if (!mounted || _hasEnded) {
           timer.cancel();
           return;
         }
-        try {
-          final res = await ApiService.instance.getCallStatus(widget.callId!);
-          if (res['success'] == true && res['data'] != null) {
-            final st = res['data']['status'] as String?;
-            if (st == 'COMPLETED' || st == 'ENDED' || st == 'REJECTED') {
-              timer.cancel();
-              _handleEndCall(fromRemote: true);
-            }
-          }
-        } catch (_) {}
+        await _syncServerStatus();
       });
     }
 
-    // Countdown and Elapsed Timer
+    // Server-authoritative 1s UI clock
     _callCountdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) {
+      if (!mounted || _hasEnded) {
         timer.cancel();
         return;
       }
-      _elapsedSeconds++;
-
-      if (_secondsRemaining <= 1) {
-        timer.cancel();
-        _handleEndCall(isTimeout: true);
-      } else {
-        setState(() {
-          _secondsRemaining--;
-
-          // Fluctuate network ping for realistic heartbeat check
-          if (_secondsRemaining % 20 == 0) {
-            _pingMs = 38 + (_secondsRemaining % 15);
-            _networkQuality = _pingMs > 50 ? NetworkQuality.fair : NetworkQuality.strong;
-          }
-        });
-      }
-    });
-
-    // Diamond deduction every 60 seconds (Live per-minute deduction for caller)
-    _diamondDeductionTimer = Timer.periodic(const Duration(seconds: 60), (timer) {
-      if (!mounted) {
-        timer.cancel();
-        return;
-      }
-      if (widget.isCaller) {
-        final appState = AppState.instance;
-        final bool hasEscrow = appState.lockedCoins > 0;
-
-        if (hasEscrow) {
-          // In escrow booking mode, usage is tracked against the reserved amount
-          setState(() {
-            _diamondsUsed += widget.creator.diamondsPerMin;
-          });
-        } else {
-          // In pay-as-you-go mode, check available balance
-          if (appState.diamondBalance < widget.creator.diamondsPerMin) {
-            timer.cancel();
-            _handleEndCall(isAutoEnd: true);
-          } else {
-            appState.deductDiamonds(widget.creator.diamondsPerMin, widget.creator.name);
-            setState(() {
-              _diamondsUsed += widget.creator.diamondsPerMin;
-            });
-          }
+      _recomputeClock();
+      setState(() {
+        if (_secondsRemaining % 20 == 0) {
+          _pingMs = 38 + (_secondsRemaining % 15);
+          _networkQuality = _pingMs > 50 ? NetworkQuality.fair : NetworkQuality.strong;
         }
-      } else {
-        setState(() {
-          _diamondsUsed += widget.creator.diamondsPerMin;
-        });
+      });
+      if (_endsAt != null && _secondsRemaining <= 0) {
+        _syncServerStatus();
       }
     });
 
@@ -182,12 +184,79 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
     );
   }
 
+  void _recomputeClock() {
+    final serverNowEst = DateTime.now().toUtc().add(_clockOffset);
+    if (_startedAt != null) {
+      _elapsedSeconds = serverNowEst.difference(_startedAt!).inSeconds.clamp(0, 86400);
+    } else {
+      _elapsedSeconds++;
+    }
+    if (_endsAt != null) {
+      _secondsRemaining = _endsAt!.difference(serverNowEst).inSeconds.clamp(0, 86400);
+    }
+    final rate = widget.creator.effectiveRatePerMin > 0
+        ? widget.creator.effectiveRatePerMin
+        : widget.creator.diamondsPerMin;
+    if (_elapsedSeconds > 0 && rate > 0) {
+      final minsBilled = ((_elapsedSeconds - 1) ~/ 60) + 1;
+      _diamondsUsed = minsBilled * rate;
+    }
+  }
+
+  Future<void> _syncServerStatus() async {
+    if (widget.callId == null || _hasEnded) return;
+    try {
+      final res = await ApiService.instance.getCallStatus(widget.callId!);
+      if (!mounted || _hasEnded) return;
+      if (res['success'] == true && res['data'] != null) {
+        final d = res['data'] as Map<String, dynamic>;
+        if (d['serverNow'] != null) {
+          final sn = DateTime.tryParse(d['serverNow'].toString())?.toUtc();
+          if (sn != null) _clockOffset = sn.difference(DateTime.now().toUtc());
+        }
+        if (d['startedAt'] != null) {
+          final sa = DateTime.tryParse(d['startedAt'].toString())?.toUtc();
+          if (sa != null) _startedAt = sa;
+        }
+        if (d['endsAt'] != null) {
+          final ea = DateTime.tryParse(d['endsAt'].toString())?.toUtc();
+          if (ea != null) _endsAt = ea;
+        }
+        if (d['totalCoins'] != null) {
+          _diamondsUsed = (d['totalCoins'] as num).toInt();
+        }
+        _recomputeClock();
+        if (mounted) setState(() {});
+
+        final st = d['status'] as String?;
+        if (st == 'COMPLETED' || st == 'ENDED' || st == 'REJECTED') {
+          final reason = d['endReason']?.toString() ?? 'COMPLETED';
+          AppState.instance.syncWalletFromBackend();
+          _handleEndCall(
+            fromRemote: true,
+            isAutoEnd: reason == 'BALANCE_EXHAUSTED',
+            isTimeout: reason == 'MAX_DURATION',
+          );
+        }
+      }
+    } catch (_) {}
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _syncServerStatus();
+    }
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _agora?.dispose();
     _remoteStatusPollTimer?.cancel();
-    _callCountdownTimer.cancel();
-    _diamondDeductionTimer.cancel();
+    _callCountdownTimer?.cancel();
+    _callEndedSub?.cancel();
+    _lowBalanceSub?.cancel();
     _pulseController.dispose();
     super.dispose();
   }
@@ -199,17 +268,20 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
   }
 
   void _handleEndCall({bool isTimeout = false, bool isAutoEnd = false, bool fromRemote = false}) {
+    if (_hasEnded) return;
+    _hasEnded = true;
     _remoteStatusPollTimer?.cancel();
-    _callCountdownTimer.cancel();
-    _diamondDeductionTimer.cancel();
+    _callCountdownTimer?.cancel();
+    _callEndedSub?.cancel();
+    _lowBalanceSub?.cancel();
 
     // Notify backend
     if (!fromRemote && widget.callId != null) {
       ApiService.instance.endCall(
         callId: widget.callId!,
         durationSeconds: _elapsedSeconds,
-        reason: isAutoEnd ? 'INSUFFICIENT_BALANCE' : (isTimeout ? 'CALL_TIMEOUT' : 'USER_HANGUP'),
-      );
+        reason: isAutoEnd ? 'BALANCE_EXHAUSTED' : (isTimeout ? 'MAX_DURATION' : 'COMPLETED'),
+      ).then((_) => AppState.instance.syncWalletFromBackend());
     }
 
     // Persist completed call record to AppState Call History
@@ -230,11 +302,11 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
     );
 
     if (isTimeout && mounted) {
-      final scheduledMins = (widget.initialDurationSeconds / 60).round();
+      final scheduledMins = ((widget.initialDurationSeconds ?? _elapsedSeconds) / 60).round();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            '⏰ $scheduledMins-minute session completed. Call ended automatically.',
+            '$scheduledMins-minute session completed. Call ended automatically.',
             style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
           ),
           backgroundColor: const Color(0xFF007A78),
@@ -282,7 +354,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
         remainingBalance: AppState.instance.diamondBalance,
         isVideoCall: widget.isVideoCall,
         isTimeout: isTimeout,
-        initialDurationSeconds: widget.initialDurationSeconds,
+        initialDurationSeconds: widget.initialDurationSeconds ?? _elapsedSeconds,
         onDone: () {
           Navigator.of(ctx).pop();
           Navigator.of(context).pop();

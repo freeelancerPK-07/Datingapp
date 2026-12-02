@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/constants/svg_assets.dart';
@@ -30,7 +31,12 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
 
   // Boost Profile & Happy Hour state
   bool _isBoostActive = false;
+  int _boostRemainingSeconds = 0;
   bool _isHappyHourEnabled = false;
+  int _happyHourRemainingSeconds = 0;
+  int? _effectiveRatePerMin;
+  Timer? _promoTimer;
+  List<Map<String, dynamic>> _withdrawals = [];
 
   // Track invited users in current session
   final Set<String> _invitedUserIds = {};
@@ -54,11 +60,42 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
   @override
   void dispose() {
     AppState.instance.removeListener(_onAppStateChanged);
+    _promoTimer?.cancel();
     _tabController.dispose();
     _videoPriceController.dispose();
     _voicePriceController.dispose();
     _photoPriceController.dispose();
     super.dispose();
+  }
+
+  void _startPromoCountdown() {
+    _promoTimer?.cancel();
+    if (_boostRemainingSeconds <= 0 && _happyHourRemainingSeconds <= 0) return;
+    _promoTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      setState(() {
+        if (_boostRemainingSeconds > 0) {
+          _boostRemainingSeconds--;
+          if (_boostRemainingSeconds == 0) _isBoostActive = false;
+        }
+        if (_happyHourRemainingSeconds > 0) {
+          _happyHourRemainingSeconds--;
+          if (_happyHourRemainingSeconds == 0) _isHappyHourEnabled = false;
+        }
+        if (_boostRemainingSeconds <= 0 && _happyHourRemainingSeconds <= 0) {
+          t.cancel();
+        }
+      });
+    });
+  }
+
+  String _formatCountdown(int secs) {
+    final m = (secs ~/ 60).toString().padLeft(2, '0');
+    final s = (secs % 60).toString().padLeft(2, '0');
+    return '$m:$s';
   }
 
   Future<void> _loadStudioStats() async {
@@ -71,8 +108,16 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
       return;
     }
 
-    final res = await ApiService.instance.fetchCreatorStudioStats(userId);
+    final results = await Future.wait([
+      ApiService.instance.fetchCreatorStudioStats(userId),
+      ApiService.instance.fetchCreatorMeStatus(),
+      ApiService.instance.fetchWithdrawals(),
+    ]);
     if (!mounted) return;
+
+    final res = results[0];
+    final statusRes = results[1];
+    final withdrawRes = results[2];
 
     if (res['success'] == true && res['data'] != null) {
       final data = res['data'] as Map<String, dynamic>;
@@ -81,15 +126,34 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
         _studioData = data;
         _isOnline = data['isOnline'] == true;
         if (rates != null) {
-          _videoPriceController.text = rates['videoCallPrice']?.toString() ?? '500';
-          _voicePriceController.text = rates['voiceCallPrice']?.toString() ?? '300';
+          _videoPriceController.text = rates['videoCallPrice']?.toString() ?? '50';
+          _voicePriceController.text = rates['voiceCallPrice']?.toString() ?? '50';
           _photoPriceController.text = rates['photoPrice']?.toString() ?? '200';
         }
-        _isLoading = false;
       });
-    } else {
-      setState(() => _isLoading = false);
     }
+
+    if (statusRes['success'] == true) {
+      setState(() {
+        _isBoostActive = statusRes['isBoosted'] == true;
+        _boostRemainingSeconds = (statusRes['boostRemainingSeconds'] as num?)?.toInt() ?? 0;
+        _isHappyHourEnabled = statusRes['isHappyHour'] == true;
+        _happyHourRemainingSeconds = (statusRes['happyHourRemainingSeconds'] as num?)?.toInt() ?? 0;
+        _effectiveRatePerMin = (statusRes['effectiveRatePerMin'] as num?)?.toInt();
+      });
+      _startPromoCountdown();
+    }
+
+    if (withdrawRes['success'] == true && withdrawRes['withdrawals'] is List) {
+      setState(() {
+        _withdrawals = (withdrawRes['withdrawals'] as List)
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      });
+    }
+
+    if (mounted) setState(() => _isLoading = false);
   }
 
   Future<void> _toggleOnlineStatus(bool value) async {
@@ -121,38 +185,62 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
     }
   }
 
-  void _toggleBoost() {
-    setState(() => _isBoostActive = !_isBoostActive);
+  Future<void> _toggleBoost() async {
+    final res = await ApiService.instance.toggleCreatorBoost();
+    if (!mounted) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            const Icon(Icons.bolt_rounded, color: Colors.amber, size: 20),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                _isBoostActive
-                    ? 'Profile Boosted. You are featured at the top of Discover for 30 minutes.'
-                    : 'Profile Boost ended.',
-                style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+    if (res['success'] == true) {
+      setState(() {
+        _isBoostActive = res['isBoosted'] == true;
+        _boostRemainingSeconds = (res['remainingSeconds'] as num?)?.toInt() ?? 0;
+      });
+      _startPromoCountdown();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              const Icon(Icons.bolt_rounded, color: Colors.amber, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _isBoostActive
+                      ? 'Profile Boosted (${AppState.instance.boostDurationMinutes} min). Featured at top of Discover.'
+                      : 'Profile Boost ended.',
+                  style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
+          backgroundColor: _isBoostActive ? LinkUpTheme.darkSlate : const Color(0xFF4B5563),
+          behavior: SnackBarBehavior.floating,
         ),
-        backgroundColor: _isBoostActive ? LinkUpTheme.darkSlate : const Color(0xFF4B5563),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            res['error']?.toString() ?? 'Could not activate Boost.',
+            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+          ),
+          backgroundColor: const Color(0xFFDC2626),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   Future<void> _saveRates() async {
     final userId = AppState.instance.backendUserId;
     if (userId == null) return;
 
-    final videoPrice = int.tryParse(_videoPriceController.text.trim()) ?? 500;
-    final voicePrice = int.tryParse(_voicePriceController.text.trim()) ?? 300;
+    final minRate = AppState.instance.minCallRate;
+    final maxRate = AppState.instance.maxCallRate;
+    final videoPrice = (int.tryParse(_videoPriceController.text.trim()) ?? minRate).clamp(minRate, maxRate);
+    final voicePrice = (int.tryParse(_voicePriceController.text.trim()) ?? minRate).clamp(minRate, maxRate);
     final photoPrice = int.tryParse(_photoPriceController.text.trim()) ?? 200;
+
+    _videoPriceController.text = '$videoPrice';
+    _voicePriceController.text = '$voicePrice';
 
     setState(() => _isSavingRates = true);
 
@@ -699,6 +787,90 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
                     ),
                   ),
 
+                  if (_withdrawals.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Withdrawal History',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              color: LinkUpTheme.darkSlate,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          ..._withdrawals.take(10).map((w) {
+                            final status = w['status']?.toString() ?? 'PENDING';
+                            final coins = (w['coins'] as num?)?.toInt() ?? 0;
+                            final inr = w['amountInr']?.toString() ?? '0';
+                            final utr = w['utr']?.toString();
+                            final reason = w['rejectReason']?.toString();
+                            final statusColor = status == 'PAID'
+                                ? const Color(0xFF059669)
+                                : status == 'REJECTED'
+                                    ? const Color(0xFFDC2626)
+                                    : const Color(0xFFD97706);
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '$coins Coins (₹$inr)',
+                                          style: GoogleFonts.plusJakartaSans(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w800,
+                                            color: LinkUpTheme.darkSlate,
+                                          ),
+                                        ),
+                                        Text(
+                                          utr != null && utr.isNotEmpty
+                                              ? 'UTR: $utr'
+                                              : (reason != null && reason.isNotEmpty ? 'Reason: $reason' : (w['upiId']?.toString() ?? '')),
+                                          style: GoogleFonts.plusJakartaSans(
+                                            fontSize: 11,
+                                            color: const Color(0xFF64748B),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: statusColor.withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Text(
+                                      status,
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: statusColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }),
+                        ],
+                      ),
+                    ),
+                  ],
+
                   const SizedBox(height: 30),
                 ],
               ),
@@ -1085,7 +1257,17 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
           ),
           const SizedBox(height: 12),
           _buildRateRow('Video Call (Coins/min)', _videoPriceController, Icons.videocam_rounded),
-          const SizedBox(height: 10),
+          Slider(
+            value: (int.tryParse(_videoPriceController.text) ?? AppState.instance.minCallRate)
+                .clamp(AppState.instance.minCallRate, AppState.instance.maxCallRate)
+                .toDouble(),
+            min: AppState.instance.minCallRate.toDouble(),
+            max: AppState.instance.maxCallRate.toDouble(),
+            divisions: (AppState.instance.maxCallRate - AppState.instance.minCallRate).clamp(1, 200),
+            activeColor: LinkUpTheme.primaryTeal,
+            onChanged: (v) => setState(() => _videoPriceController.text = '${v.round()}'),
+          ),
+          const SizedBox(height: 6),
           _buildRateRow('Voice Call (Coins/min)', _voicePriceController, Icons.call_rounded),
           const SizedBox(height: 10),
           _buildRateRow('Photo Unlock (Coins)', _photoPriceController, Icons.lock_open_rounded),
@@ -1115,7 +1297,7 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Happy Hour Mode (20% OFF)',
+                        'Happy Hour Mode (${AppState.instance.happyHourDiscountPercent}% OFF)',
                         style: GoogleFonts.plusJakartaSans(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w800,
@@ -1124,8 +1306,8 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
                       ),
                       Text(
                         _isHappyHourEnabled
-                            ? 'Active: Video calls discounted to ${((int.tryParse(_videoPriceController.text) ?? 500) * 0.8).round()} Coins/min'
-                            : 'Offer 20% discount to attract more video calls.',
+                            ? 'Active (${_formatCountdown(_happyHourRemainingSeconds)}): ${_effectiveRatePerMin ?? (((int.tryParse(_videoPriceController.text) ?? 50) * (100 - AppState.instance.happyHourDiscountPercent)) / 100).round()} Coins/min'
+                            : 'Offer ${AppState.instance.happyHourDiscountPercent}% discount for ${AppState.instance.happyHourDurationMinutes} min.${_isBoostActive ? ' Boost: ${_formatCountdown(_boostRemainingSeconds)}' : ''}',
                         style: GoogleFonts.plusJakartaSans(
                           fontSize: 11,
                           color: const Color(0xFF64748B),
@@ -1137,20 +1319,40 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
                 Switch.adaptive(
                   value: _isHappyHourEnabled,
                   activeTrackColor: const Color(0xFFF59E0B),
-                  onChanged: (val) {
-                    setState(() => _isHappyHourEnabled = val);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          val
-                              ? 'Happy Hour activated. Call rate discounted by 20%.'
-                              : 'Happy Hour deactivated. Normal rates restored.',
-                          style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+                  onChanged: (val) async {
+                    final res = await ApiService.instance.toggleCreatorHappyHour();
+                    if (!mounted) return;
+                    if (res['success'] == true) {
+                      setState(() {
+                        _isHappyHourEnabled = res['isHappyHour'] == true;
+                        _happyHourRemainingSeconds = (res['remainingSeconds'] as num?)?.toInt() ?? 0;
+                        _effectiveRatePerMin = (res['effectiveRatePerMin'] as num?)?.toInt();
+                      });
+                      _startPromoCountdown();
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            _isHappyHourEnabled
+                                ? 'Happy Hour activated. Rate discounted to ${_effectiveRatePerMin ?? ''} Coins/min.'
+                                : 'Happy Hour deactivated. Normal rates restored.',
+                            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+                          ),
+                          backgroundColor: _isHappyHourEnabled ? const Color(0xFFD97706) : const Color(0xFF4B5563),
+                          behavior: SnackBarBehavior.floating,
                         ),
-                        backgroundColor: val ? const Color(0xFFD97706) : const Color(0xFF4B5563),
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
+                      );
+                    } else {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            res['error']?.toString() ?? 'Could not toggle Happy Hour.',
+                            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+                          ),
+                          backgroundColor: const Color(0xFFDC2626),
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                    }
                   },
                 ),
               ],
@@ -1424,8 +1626,8 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
                     Wrap(
                       spacing: 8,
                       children: [
-                        _buildWithdrawChip('200', () => setModalState(() => amountController.text = '200')),
-                        _buildWithdrawChip('500', () => setModalState(() => amountController.text = '500')),
+                        _buildWithdrawChip('${AppState.instance.minWithdrawInr}', () => setModalState(() => amountController.text = '${AppState.instance.minWithdrawInr}')),
+                        _buildWithdrawChip('1000', () => setModalState(() => amountController.text = '1000')),
                         _buildWithdrawChip('All ($inrEarned)', () => setModalState(() => amountController.text = inrEarned)),
                       ],
                     ),
@@ -1436,9 +1638,11 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
                       child: ElevatedButton(
                         onPressed: isSubmitting
                             ? null
-                            : () {
+                            : () async {
                                 final upi = upiController.text.trim();
-                                final amt = amountController.text.trim();
+                                final amtInr = double.tryParse(amountController.text.trim()) ?? 0;
+                                final rate = AppState.instance.withdrawRateInrPerCoin;
+                                final coins = rate > 0 ? (amtInr / rate).round() : 0;
                                 if (upi.isEmpty || !upi.contains('@')) {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(
@@ -1451,18 +1655,54 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
                                   );
                                   return;
                                 }
-                                setModalState(() => isSubmitting = true);
-                                Navigator.pop(ctx);
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      'Withdrawal request of INR $amt submitted to UPI $upi.',
-                                      style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+                                if (coins <= 0 || amtInr < AppState.instance.minWithdrawInr) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        'Minimum withdrawal is ₹${AppState.instance.minWithdrawInr}',
+                                        style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+                                      ),
+                                      backgroundColor: const Color(0xFFEF4444),
                                     ),
-                                    backgroundColor: const Color(0xFF059669),
-                                    behavior: SnackBarBehavior.floating,
-                                  ),
+                                  );
+                                  return;
+                                }
+                                setModalState(() => isSubmitting = true);
+                                final res = await ApiService.instance.requestWithdrawal(
+                                  coins: coins,
+                                  upiId: upi,
                                 );
+                                if (!mounted) return;
+                                if (res['success'] == true) {
+                                  if (ctx.mounted) Navigator.pop(ctx);
+                                  _loadStudioStats();
+                                  AppState.instance.syncWalletFromBackend();
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          'Withdrawal request of $coins Coins (₹${amtInr.toStringAsFixed(0)}) submitted to $upi.',
+                                          style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+                                        ),
+                                        backgroundColor: const Color(0xFF059669),
+                                        behavior: SnackBarBehavior.floating,
+                                      ),
+                                    );
+                                  }
+                                } else {
+                                  setModalState(() => isSubmitting = false);
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          res['error']?.toString() ?? 'Withdrawal failed.',
+                                          style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+                                        ),
+                                        backgroundColor: const Color(0xFFEF4444),
+                                      ),
+                                    );
+                                  }
+                                }
                               },
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFF10B981),

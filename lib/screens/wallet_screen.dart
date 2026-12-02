@@ -5,6 +5,7 @@ import 'package:version1/constants/svg_assets.dart';
 import 'package:version1/models/wallet_model.dart';
 import 'package:version1/screens/recharge_packages_sheet.dart';
 import 'package:version1/services/app_state.dart';
+import 'package:version1/services/razorpay_service.dart';
 import 'package:version1/widgets/coin_icon.dart';
 
 class WalletScreen extends StatefulWidget {
@@ -550,8 +551,127 @@ class _WalletScreenState extends State<WalletScreen> {
     );
   }
 
+  Future<void> _buyPack(BuildContext context, Map<String, dynamic> pack) async {
+    HapticFeedback.selectionClick();
+    final packId = pack['id']?.toString() ?? '';
+    final coins = (pack['coins'] as num?)?.toInt() ?? 0;
+    final priceInr = (pack['priceInr'] as num?)?.toInt() ?? 0;
+    if (packId.isEmpty) {
+      RechargePackagesSheet.show(context);
+      return;
+    }
+
+    final result = await RazorpayService.startPayment(
+      packId: packId,
+      description: '$coins LinkUp Coins (₹$priceInr)',
+    );
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          result.success
+              ? 'Added $coins Coins to your wallet!'
+              : (result.message ?? 'Payment not completed'),
+          style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+        ),
+        backgroundColor: result.success ? LinkUpTheme.primaryTeal : const Color(0xFFDC2626),
+      ),
+    );
+  }
+
+  void _showAllPacksSheet(BuildContext context, List<Map<String, dynamic>> packs) {
+    if (packs.isEmpty) {
+      RechargePackagesSheet.show(context);
+      return;
+    }
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'All Coin Packs',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: LinkUpTheme.darkSlate,
+                ),
+              ),
+              const SizedBox(height: 12),
+              ...packs.map((p) {
+                final coins = (p['coins'] as num?)?.toInt() ?? 0;
+                final priceInr = (p['priceInr'] as num?)?.toInt() ?? 0;
+                final bonus = (p['bonusLabel']?.toString() ?? '').trim();
+                final name = p['name']?.toString() ?? '$coins Coins';
+                return ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                  leading: const CoinIcon(size: 24),
+                  title: Row(
+                    children: [
+                      Text(
+                        '$coins Coins',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontWeight: FontWeight.w800,
+                          color: LinkUpTheme.darkSlate,
+                        ),
+                      ),
+                      if (bonus.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEF3C7),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            bonus,
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: const Color(0xFFB45309),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  subtitle: Text(name, style: GoogleFonts.plusJakartaSans(fontSize: 12)),
+                  trailing: ElevatedButton(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _buyPack(context, p);
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: LinkUpTheme.primaryTeal,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    child: Text('₹$priceInr', style: const TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                );
+              }),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   // 4. Quick Recharge Coins Strip
   Widget _buildQuickRechargeStrip(BuildContext context) {
+    final allPacks = AppState.instance.coinPacks;
+    final homePacks = allPacks.where((p) => p['showOnHome'] == true).toList();
+    final displayPacks = (homePacks.isNotEmpty ? homePacks : allPacks).take(3).toList();
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -567,9 +687,9 @@ class _WalletScreenState extends State<WalletScreen> {
               ),
             ),
             GestureDetector(
-              onTap: () => RechargePackagesSheet.show(context),
+              onTap: () => _showAllPacksSheet(context, allPacks),
               child: Text(
-                'View All (6) →',
+                'More (${allPacks.length}) →',
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
@@ -580,24 +700,48 @@ class _WalletScreenState extends State<WalletScreen> {
           ],
         ),
         const SizedBox(height: 10),
-        Row(
-          children: [
-            _buildQuickCoinChip(context, 200, '₹199', null),
-            const SizedBox(width: 8),
-            _buildQuickCoinChip(context, 400, '₹399', 'Popular'),
-            const SizedBox(width: 8),
-            _buildQuickCoinChip(context, 600, '₹599', 'Best Value'),
-          ],
-        ),
+        if (displayPacks.isNotEmpty)
+          Row(
+            children: [
+              for (int i = 0; i < displayPacks.length; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                _buildQuickCoinChip(
+                  context,
+                  (displayPacks[i]['coins'] as num?)?.toInt() ?? 0,
+                  '₹${(displayPacks[i]['priceInr'] as num?)?.toInt() ?? 0}',
+                  (displayPacks[i]['bonusLabel']?.toString() ?? '').trim().isNotEmpty
+                      ? displayPacks[i]['bonusLabel'].toString()
+                      : null,
+                  onTap: () => _buyPack(context, displayPacks[i]),
+                ),
+              ],
+            ],
+          )
+        else
+          Row(
+            children: [
+              _buildQuickCoinChip(context, 105, '₹99', '5%'),
+              const SizedBox(width: 8),
+              _buildQuickCoinChip(context, 215, '₹199', '8%'),
+              const SizedBox(width: 8),
+              _buildQuickCoinChip(context, 550, '₹499', '10%'),
+            ],
+          ),
       ],
     );
   }
 
-  Widget _buildQuickCoinChip(BuildContext context, int coins, String price, String? tag) {
+  Widget _buildQuickCoinChip(
+    BuildContext context,
+    int coins,
+    String price,
+    String? tag, {
+    VoidCallback? onTap,
+  }) {
     return Expanded(
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
-        onTap: () => RechargePackagesSheet.show(context),
+        onTap: onTap ?? () => RechargePackagesSheet.show(context),
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
           decoration: BoxDecoration(

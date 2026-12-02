@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'package:version1/models/admin_settings_model.dart';
 import 'package:version1/models/call_record_model.dart';
 import 'package:version1/models/creator_model.dart';
@@ -27,6 +29,7 @@ class AppState extends ChangeNotifier {
   static final AppState instance = AppState._internal();
   factory AppState() => instance;
   AppState._internal() {
+    loadAppConfig();
     syncCreatorsFromBackend();
     startIncomingCallListener();
   }
@@ -39,6 +42,155 @@ class AppState extends ChangeNotifier {
 
   String? _backendUserId;
   String? get backendUserId => _backendUserId;
+
+  // Socket.IO & Call Event Streams
+  io.Socket? _socket;
+  final StreamController<Map<String, dynamic>> _callEndedController =
+      StreamController<Map<String, dynamic>>.broadcast();
+  final StreamController<Map<String, dynamic>> _callAcceptedController =
+      StreamController<Map<String, dynamic>>.broadcast();
+  final StreamController<Map<String, dynamic>> _callLowBalanceController =
+      StreamController<Map<String, dynamic>>.broadcast();
+
+  Stream<Map<String, dynamic>> get onCallEnded => _callEndedController.stream;
+  Stream<Map<String, dynamic>> get onCallAccepted => _callAcceptedController.stream;
+  Stream<Map<String, dynamic>> get onCallLowBalance => _callLowBalanceController.stream;
+
+  void _connectSocket(String userId) {
+    if (userId.isEmpty) return;
+    if (_socket != null && _socket!.connected) {
+      _socket!.emit('user:join', userId);
+      return;
+    }
+    _socket?.dispose();
+    final baseOrigin = ApiService.instance.baseUrl.replaceAll('/api/v1', '');
+    _socket = io.io(
+      baseOrigin,
+      io.OptionBuilder()
+          .setTransports(['websocket'])
+          .enableAutoConnect()
+          .build(),
+    );
+    _socket!.onConnect((_) {
+      _socket!.emit('user:join', userId);
+    });
+    _socket!.on('wallet:update', (data) {
+      if (data is Map && data['balance'] != null) {
+        final bal = (data['balance'] as num?)?.toInt();
+        if (bal != null) {
+          _availableCoins = bal;
+          notifyListeners();
+        }
+      }
+    });
+    _socket!.on('call:ended', (data) {
+      if (data is Map) {
+        _callEndedController.add(Map<String, dynamic>.from(data));
+      }
+    });
+    _socket!.on('call:accepted', (data) {
+      if (data is Map) {
+        _callAcceptedController.add(Map<String, dynamic>.from(data));
+      }
+    });
+    _socket!.on('call:low_balance', (data) {
+      if (data is Map) {
+        _callLowBalanceController.add(Map<String, dynamic>.from(data));
+      }
+    });
+    _socket!.connect();
+  }
+
+  void joinCallRoom(String callId) {
+    if (callId.isEmpty) return;
+    _socket?.emit('call:join', callId);
+  }
+
+  // Server Economy Config & Coin Packs (cached locally)
+  List<Map<String, dynamic>> _coinPacks = [];
+  Map<String, dynamic> _appConfig = {
+    'creatorSharePercent': 70,
+    'commissionPercent': 30,
+    'withdrawRateInrPerCoin': 1.0,
+    'minWithdrawInr': 500,
+    'minCallRate': 10,
+    'maxCallRate': 100,
+    'minBalanceMinutes': 2,
+    'maxCallDurationMinutes': 60,
+    'inviteExpirySeconds': 120,
+    'creatorFeeMonthlyInr': 299,
+    'creatorFeeYearlyInr': 2499,
+    'boostDurationMinutes': 30,
+    'boostCooldownHours': 6,
+    'boostMaxPerDay': 3,
+    'boostCostCoins': 0,
+    'happyHourDiscountPercent': 20,
+    'happyHourDurationMinutes': 60,
+    'happyHourMaxPerDay': 2,
+  };
+
+  List<Map<String, dynamic>> get coinPacks => List.unmodifiable(_coinPacks);
+  Map<String, dynamic> get appConfig => Map.unmodifiable(_appConfig);
+  double get withdrawRateInrPerCoin => (_appConfig['withdrawRateInrPerCoin'] as num?)?.toDouble() ?? 1.0;
+  int get minWithdrawInr => (_appConfig['minWithdrawInr'] as num?)?.toInt() ?? 500;
+  int get minCallRate => (_appConfig['minCallRate'] as num?)?.toInt() ?? 10;
+  int get maxCallRate => (_appConfig['maxCallRate'] as num?)?.toInt() ?? 100;
+  int get minBalanceMinutes => (_appConfig['minBalanceMinutes'] as num?)?.toInt() ?? 2;
+  int get maxCallDurationMinutes => (_appConfig['maxCallDurationMinutes'] as num?)?.toInt() ?? 60;
+  int get inviteExpirySeconds => (_appConfig['inviteExpirySeconds'] as num?)?.toInt() ?? 120;
+  int get creatorFeeMonthlyInr => (_appConfig['creatorFeeMonthlyInr'] as num?)?.toInt() ?? 299;
+  int get creatorFeeYearlyInr => (_appConfig['creatorFeeYearlyInr'] as num?)?.toInt() ?? 2499;
+  int get boostDurationMinutes => (_appConfig['boostDurationMinutes'] as num?)?.toInt() ?? 30;
+  int get boostCostCoins => (_appConfig['boostCostCoins'] as num?)?.toInt() ?? 0;
+  int get happyHourDiscountPercent => (_appConfig['happyHourDiscountPercent'] as num?)?.toInt() ?? 20;
+  int get happyHourDurationMinutes => (_appConfig['happyHourDurationMinutes'] as num?)?.toInt() ?? 60;
+
+  Future<void> loadAppConfig() async {
+    try {
+      final cached = await _storage.read(key: 'app_config_cache');
+      if (cached != null && cached.isNotEmpty) {
+        final decoded = jsonDecode(cached);
+        if (decoded is Map) {
+          if (decoded['packs'] is List) {
+            _coinPacks = (decoded['packs'] as List)
+                .whereType<Map>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList();
+          }
+          if (decoded['settings'] is Map) {
+            _appConfig = {
+              ..._appConfig,
+              ...Map<String, dynamic>.from(decoded['settings'] as Map),
+            };
+          }
+          notifyListeners();
+        }
+      }
+    } catch (_) {}
+
+    try {
+      final res = await ApiService.instance.fetchAppConfig();
+      if (res['success'] == true) {
+        if (res['packs'] is List) {
+          _coinPacks = (res['packs'] as List)
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        }
+        if (res['settings'] is Map) {
+          _appConfig = {
+            ..._appConfig,
+            ...Map<String, dynamic>.from(res['settings'] as Map),
+          };
+        }
+        await _storage.write(
+          key: 'app_config_cache',
+          value: jsonEncode({'packs': _coinPacks, 'settings': _appConfig}),
+        );
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
 
   // Real-time Incoming Call State
   Map<String, dynamic>? _incomingCall;
@@ -106,6 +258,7 @@ class AppState extends ChangeNotifier {
 
   void setBackendUserId(String id) {
     _backendUserId = id;
+    _connectSocket(id);
     syncWalletFromBackend();
     startIncomingCallListener();
     CallNotificationService.instance.registerTokenForUser(id);
@@ -123,6 +276,7 @@ class AppState extends ChangeNotifier {
     _backendUserId = userId;
     setProfileCompleted(isProfileCompleted); 
     ApiService.instance.setAuthToken(token);
+    _connectSocket(userId);
     startIncomingCallListener();
     CallNotificationService.instance.registerTokenForUser(userId);
     if (name != null && name.isNotEmpty) _userName = name;
@@ -208,6 +362,9 @@ class AppState extends ChangeNotifier {
 
   Future<void> logout() async {
     _incomingCallPollTimer?.cancel();
+    _socket?.disconnect();
+    _socket?.dispose();
+    _socket = null;
     _incomingCall = null;
     _handledCallIds.clear();
     _backendUserId = null;
