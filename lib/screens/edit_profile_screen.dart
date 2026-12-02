@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/constants/svg_assets.dart';
+import 'package:version1/screens/user_dating_profile_screen.dart';
 import 'package:version1/services/app_state.dart';
 import 'package:version1/widgets/app_image.dart';
 
@@ -32,6 +33,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   late List<String> _interests;
   late List<String> _languages;
   late List<Map<String, String>> _prompts;
+  bool _hideCity = false;
+  bool _hideOnlineStatus = false;
 
   // Available Prompts list for profile picker
   static const List<String> _availablePromptQuestions = [
@@ -112,6 +115,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _languages = List<String>.from(profile.languages);
 
     _prompts = profile.prompts.map((p) => Map<String, String>.from(p)).toList();
+    _hideCity = profile.hideCity;
+    _hideOnlineStatus = profile.hideOnlineStatus;
   }
 
   @override
@@ -419,6 +424,31 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       return;
     }
 
+    // Validate Bio (max 150) & no off-platform contact
+    final bioText = _bioController.text.trim();
+    if (bioText.length > 150) {
+      _showValidationError('Bio must be at most 150 characters.');
+      return;
+    }
+
+    final contactRegex = RegExp(
+      r'(\+?\d[\d\s\-().]{7,}\d)|([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})|(@[a-zA-Z0-9._]{2,30})',
+    );
+    if (contactRegex.hasMatch(bioText) || contactRegex.hasMatch(workText)) {
+      _showValidationError('Phone numbers, emails, UPI IDs, and social handles are not allowed in profile text.');
+      return;
+    }
+
+    if (_interests.isNotEmpty && (_interests.length < 3 || _interests.length > 8)) {
+      _showValidationError('Select 3 to 8 interests.');
+      return;
+    }
+
+    if (_languages.length > 5) {
+      _showValidationError('Maximum 5 languages allowed.');
+      return;
+    }
+
     // Validate Prompts: if a prompt question is picked, answer must not be empty (max 150 chars)
     final List<Map<String, String>> cleanedPrompts = [];
     for (int i = 0; i < _prompts.length; i++) {
@@ -432,6 +462,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         _showValidationError('Prompt #${i + 1} answer must be at most 150 characters.');
         return;
       }
+      if (contactRegex.hasMatch(a)) {
+        _showValidationError('Phone numbers, emails, UPI IDs, and social handles are not allowed in prompts.');
+        return;
+      }
       if (q.isNotEmpty && a.isNotEmpty) {
         cleanedPrompts.add({'question': q, 'answer': a});
       }
@@ -439,14 +473,17 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
     setState(() => _isSaving = true);
 
+    final parsedHeightCm = int.tryParse(RegExp(r'\d+').firstMatch(_heightController.text.trim())?.group(0) ?? '');
+
     AppState.instance.updateFullProfile(
       name: _nameController.text.trim(),
-      bio: _bioController.text.trim(),
+      bio: bioText,
       city: _cityController.text.trim(),
       dob: _dob,
       explicitAge: parsedAge,
       gender: _gender,
       height: _heightController.text.trim(),
+      heightCm: (parsedHeightCm != null && parsedHeightCm >= 100 && parsedHeightCm <= 250) ? parsedHeightCm : null,
       job: workText,
       work: workText,
       education: _educationController.text.trim(),
@@ -456,23 +493,28 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       interests: _interests,
       languages: _languages,
       prompts: cleanedPrompts,
+      hideCity: _hideCity,
+      hideOnlineStatus: _hideOnlineStatus,
     );
 
-    final synced = await AppState.instance.syncProfileToBackend();
+    final res = await AppState.instance.syncProfileWithResult();
     if (!mounted) return;
     setState(() => _isSaving = false);
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          synced ? 'Profile updated successfully.' : 'Saved locally. Backend sync failed.',
-          style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+    if (res['success'] == true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Profile updated successfully.',
+            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+          ),
+          backgroundColor: const Color(0xFF007A78),
         ),
-        backgroundColor: synced ? const Color(0xFF007A78) : const Color(0xFFD97706),
-      ),
-    );
-
-    Navigator.pop(context);
+      );
+      Navigator.pop(context);
+    } else {
+      _showValidationError(res['error']?.toString() ?? 'Could not save profile.');
+    }
   }
 
   void _showValidationError(String message) {
@@ -535,11 +577,121 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                 children: [
                   // ==========================================
+                  // 0. COMPLETENESS METER, UNPUBLISHED BANNER & PREVIEW
+                  // ==========================================
+                  Builder(
+                    builder: (context) {
+                      final filledPhotos = _photos.where((p) => p.isNotEmpty).length;
+                      final profile = AppState.instance.userProfile;
+                      return Column(
+                        children: [
+                          if (filledPhotos < 6)
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 12),
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFEF3C7),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: const Color(0xFFF59E0B)),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.info_outline_rounded, color: Color(0xFFB45309), size: 20),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Unpublished, add ${6 - filledPhotos} more photo${6 - filledPhotos == 1 ? '' : 's'} ($filledPhotos of 6 added)',
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: const Color(0xFF92400E),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 16),
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF8FAFC),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: const Color(0xFFE2E8F0)),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      'Completeness: ${profile.profileCompleteness}%',
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: const Color(0xFF0F2B32),
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: () {
+                                        Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) => UserDatingProfileScreen(
+                                              isPreview: true,
+                                              fan: {
+                                                'userId': AppState.instance.backendUserId ?? '',
+                                                'name': _nameController.text.trim(),
+                                                'age': int.tryParse(_ageController.text.trim()) ?? 22,
+                                                'avatar': _photos.firstWhere((e) => e.isNotEmpty, orElse: () => ''),
+                                                'galleryPhotos': _photos.where((e) => e.isNotEmpty).toList(),
+                                                'bio': _bioController.text.trim(),
+                                                'work': _jobController.text.trim(),
+                                                'education': _educationController.text.trim(),
+                                                'lookingFor': _lookingFor,
+                                                'prompts': _prompts,
+                                                'interests': _interests,
+                                                'languages': _languages,
+                                                'city': _hideCity ? '' : _cityController.text.trim(),
+                                              },
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                      style: TextButton.styleFrom(
+                                        padding: EdgeInsets.zero,
+                                        minimumSize: const Size(0, 24),
+                                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      child: const Text('Preview as others see'),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: LinearProgressIndicator(
+                                    value: (profile.profileCompleteness / 100).clamp(0.0, 1.0),
+                                    minHeight: 6,
+                                    backgroundColor: const Color(0xFFE2E8F0),
+                                    valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF007A78)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+
+                  // ==========================================
                   // 1. 6 PHOTOS GRID (MANDATORY 6 SLOTS)
                   // ==========================================
                   _buildSectionHeader(
-                    title: 'My Photos (6 Slots)',
-                    subtitle: 'Add 6 photos to complete your profile. First slot is your Main photo.',
+                    title: 'My Photos (${_photos.where((p) => p.isNotEmpty).length} of 6 added)',
+                    subtitle: 'Long-press & drag to reorder. Slot 1 is your Main photo.',
                   ),
                   const SizedBox(height: 12),
 
@@ -559,16 +711,44 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       final isMain = i == 0;
                       final hasPhoto = photoUrl.isNotEmpty;
 
-                      return GestureDetector(
+                      return DragTarget<int>(
+                        onAcceptWithDetails: (details) {
+                          final from = details.data;
+                          if (from == i) return;
+                          setState(() {
+                            final temp = _photos[i];
+                            _photos[i] = _photos[from];
+                            _photos[from] = temp;
+                          });
+                        },
+                        builder: (context, candidateData, rejectedData) => LongPressDraggable<int>(
+                          data: i,
+                          feedback: SizedBox(
+                            width: 96,
+                            height: 128,
+                            child: Material(
+                              color: Colors.transparent,
+                              child: hasPhoto
+                                  ? AppImage(
+                                      path: photoUrl,
+                                      fit: BoxFit.cover,
+                                      borderRadius: BorderRadius.circular(14),
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
+                          ),
+                          child: GestureDetector(
                         onTap: () => _openPhotoUploadSheet(i),
                         child: Container(
                           decoration: BoxDecoration(
                             color: hasPhoto ? Colors.black : const Color(0xFFF0FAF8),
                             borderRadius: BorderRadius.circular(16),
                             border: Border.all(
-                              color: isMain
-                                  ? const Color(0xFF007A78)
-                                  : (hasPhoto ? const Color(0xFFE5E7EB) : const Color(0xFFCEF1EB)),
+                              color: candidateData.isNotEmpty
+                                  ? const Color(0xFFF59E0B)
+                                  : (isMain
+                                      ? const Color(0xFF007A78)
+                                      : (hasPhoto ? const Color(0xFFE5E7EB) : const Color(0xFFCEF1EB))),
                               width: isMain ? 2.2 : 1.2,
                             ),
                           ),
@@ -658,6 +838,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                 ),
                             ],
                           ),
+                        ),
+                      ),
                         ),
                       );
                     },
@@ -1133,6 +1315,33 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         ),
                       );
                     }).toList(),
+                  ),
+
+                  const SizedBox(height: 20),
+                  _buildSectionHeader(
+                    title: 'Privacy',
+                    subtitle: 'Control what creators see on your profile',
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    activeTrackColor: const Color(0xFF007A78),
+                    title: Text(
+                      'Hide City',
+                      style: GoogleFonts.plusJakartaSans(fontSize: 14, fontWeight: FontWeight.w700),
+                    ),
+                    value: _hideCity,
+                    onChanged: (v) => setState(() => _hideCity = v),
+                  ),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    activeTrackColor: const Color(0xFF007A78),
+                    title: Text(
+                      'Hide Online Status',
+                      style: GoogleFonts.plusJakartaSans(fontSize: 14, fontWeight: FontWeight.w700),
+                    ),
+                    value: _hideOnlineStatus,
+                    onChanged: (v) => setState(() => _hideOnlineStatus = v),
                   ),
 
                   const SizedBox(height: 32),

@@ -6,8 +6,10 @@ import 'package:version1/constants/svg_assets.dart';
 import 'package:version1/models/creator_model.dart';
 import 'package:version1/screens/calling_screen.dart';
 import 'package:version1/screens/recharge_packages_sheet.dart';
+import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
 import 'package:version1/widgets/coin_icon.dart';
+import 'package:version1/widgets/profile_safety_widgets.dart';
 
 /// Service Option model for Platform Standard Pricing
 class ServiceOption {
@@ -57,6 +59,11 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
   bool _isFavorite = false;
 
   late final List<String> _gallery;
+  List<Map<String, dynamic>> _latestReviews = [];
+  int _totalCalls = 0;
+  String _availability = 'ONLINE';
+  String _lastActiveAgo = '';
+  String? _targetUserId;
 
   // Platform Standard Services with Duration Options (PRD Section Pricing)
   late final List<ServiceOption> _services;
@@ -65,6 +72,9 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
   void initState() {
     super.initState();
     _isFavorite = AppState.instance.isCreatorLiked(widget.creator.id);
+    _targetUserId = widget.creator.userId;
+    _availability = widget.creator.isOnline ? 'ONLINE' : 'OFFLINE';
+    _hydrateFromBackend();
     
     // Build real gallery from creator's uploaded primary photo + gallery photos (no dummy images)
     final List<String> photos = [];
@@ -107,6 +117,29 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
   void dispose() {
     _pageController.dispose();
     super.dispose();
+  }
+
+  Future<void> _hydrateFromBackend() async {
+    final lookupId = (widget.creator.userId != null && widget.creator.userId!.isNotEmpty)
+        ? widget.creator.userId!
+        : widget.creator.id;
+    final res = await ApiService.instance.fetchUserProfile(lookupId);
+    if (!mounted) return;
+    if (res['success'] == true && res['profile'] is Map) {
+      final p = Map<String, dynamic>.from(res['profile'] as Map);
+      setState(() {
+        _targetUserId = p['userId']?.toString() ?? _targetUserId;
+        _totalCalls = (p['totalCalls'] as num?)?.toInt() ?? 0;
+        _availability = p['availability']?.toString() ?? _availability;
+        _lastActiveAgo = p['lastActiveAgo']?.toString() ?? '';
+        if (p['reviews'] is List) {
+          _latestReviews = (p['reviews'] as List)
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        }
+      });
+    }
   }
 
   void _openBookingFlow({String initialServiceId = 'video_call'}) {
@@ -401,6 +434,11 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
 
                       // Platform Standard Service Rate Card (All 4 Services)
                       _buildServiceRateCard(),
+
+                      if (_latestReviews.isNotEmpty) ...[
+                        const SizedBox(height: 24),
+                        _buildLatestReviewsSection(),
+                      ],
                     ],
                   ),
                 ),
@@ -522,7 +560,11 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    widget.creator.isOnline ? 'Online Now' : 'Offline',
+                    _availability == 'BUSY'
+                        ? 'Busy in Call'
+                        : (_availability == 'ONLINE'
+                            ? 'Online Now'
+                            : (_lastActiveAgo.isNotEmpty ? 'Offline · $_lastActiveAgo' : 'Offline')),
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
@@ -609,6 +651,44 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
               _buildCircleIconButton(
                 icon: Icons.share_rounded,
                 onTap: _showShareSheet,
+              ),
+              const SizedBox(width: 8),
+              Container(
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.38),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.18),
+                    width: 0.8,
+                  ),
+                ),
+                child: PopupMenuButton<String>(
+                  icon: const Icon(Icons.more_vert_rounded, color: Colors.white, size: 20),
+                  onSelected: (value) async {
+                    final targetId = _targetUserId ?? widget.creator.userId ?? '';
+                    if (targetId.isEmpty) return;
+                    if (value == 'report') {
+                      await ReportBlockHelper.showReportSheet(
+                        context,
+                        targetUserId: targetId,
+                        targetName: widget.creator.name,
+                      );
+                    } else if (value == 'block') {
+                      await ReportBlockHelper.confirmBlock(
+                        context,
+                        targetUserId: targetId,
+                        targetName: widget.creator.name,
+                        onBlocked: () {
+                          if (mounted) Navigator.pop(context);
+                        },
+                      );
+                    }
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'report', child: Text('Report Creator')),
+                    PopupMenuItem(value: 'block', child: Text('Block Creator')),
+                  ],
+                ),
               ),
             ],
           ),
@@ -854,13 +934,114 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
             width: 1,
             color: const Color(0xFFE2EAEF),
           ),
-          // Response
+          // Response / Total Calls
           Expanded(
             child: _buildStatItem(
-              value: widget.creator.responseTime,
-              label: 'Response',
+              value: _totalCalls > 0 ? '$_totalCalls Calls' : widget.creator.responseTime,
+              label: _totalCalls > 0 ? 'Total Calls' : 'Response',
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLatestReviewsSection() {
+    final visible = _latestReviews.take(5).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Recent Reviews',
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: LinkUpTheme.darkSlate,
+              ),
+            ),
+            if (_latestReviews.length > 3)
+              TextButton(
+                onPressed: () {
+                  showModalBottomSheet(
+                    context: context,
+                    backgroundColor: Colors.white,
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                    ),
+                    builder: (_) => SafeArea(
+                      child: ListView(
+                        padding: const EdgeInsets.all(20),
+                        children: [
+                          Text(
+                            'All Reviews (${_latestReviews.length})',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: LinkUpTheme.darkSlate,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          ..._latestReviews.map(_buildReviewTile),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('See all'),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        ...visible.map(_buildReviewTile),
+      ],
+    );
+  }
+
+  Widget _buildReviewTile(Map<String, dynamic> r) {
+    final name = r['reviewerFirstName']?.toString() ?? 'Member';
+    final stars = (r['stars'] as num?)?.toInt() ?? 5;
+    final comment = r['comment']?.toString() ?? '';
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                name,
+                style: GoogleFonts.plusJakartaSans(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13.5,
+                  color: LinkUpTheme.darkSlate,
+                ),
+              ),
+              const Spacer(),
+              ...List.generate(
+                stars.clamp(1, 5),
+                (_) => const Icon(Icons.star_rounded, size: 15, color: Color(0xFFF59E0B)),
+              ),
+            ],
+          ),
+          if (comment.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              comment,
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 13,
+                color: const Color(0xFF475569),
+              ),
+            ),
+          ],
         ],
       ),
     );

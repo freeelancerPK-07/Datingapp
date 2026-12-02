@@ -16,6 +16,7 @@ class UserProfile {
   final String country;
   final String lookingFor; // 'Friendship', 'Dating', 'Long-term', 'Casual chat'
   final String height; // e.g. "5' 10\" (178 cm)"
+  final int? heightCm;
   final String job; // e.g. "UI/UX Designer"
   final String work;
   final String education; // e.g. "B.Tech Computer Science"
@@ -24,8 +25,16 @@ class UserProfile {
   final int reviewCount;
   final List<Map<String, String>> prompts; // Interactive profile question + answer list
   final bool isVerified;
+  final bool phoneVerified;
+  final bool photoVerified;
+  final bool hideCity;
   final bool hideOnlineStatus;
   final bool hideDistance;
+  final int profileCompleteness;
+  final String completenessHint;
+  final DateTime? lastActiveAt;
+  final int photoCount;
+  final bool isPublished;
   final List<String> blockedUsers;
   final String appLanguage;
   final bool notificationsEnabled;
@@ -49,6 +58,7 @@ class UserProfile {
     this.country = 'India',
     this.lookingFor = 'Friendship',
     this.height = '',
+    this.heightCm,
     this.job = '',
     this.work = '',
     this.education = '',
@@ -57,8 +67,16 @@ class UserProfile {
     this.reviewCount = 0,
     this.prompts = const [],
     this.isVerified = true,
+    this.phoneVerified = false,
+    this.photoVerified = false,
+    this.hideCity = false,
     this.hideOnlineStatus = false,
     this.hideDistance = false,
+    this.profileCompleteness = 0,
+    this.completenessHint = 'Add 6 photos to publish your profile',
+    this.lastActiveAt,
+    this.photoCount = 0,
+    this.isPublished = false,
     this.blockedUsers = const [],
     this.appLanguage = 'English',
     this.notificationsEnabled = true,
@@ -129,6 +147,7 @@ class UserProfile {
     String? country,
     String? lookingFor,
     String? height,
+    int? heightCm,
     String? job,
     String? work,
     String? education,
@@ -137,8 +156,16 @@ class UserProfile {
     int? reviewCount,
     List<Map<String, String>>? prompts,
     bool? isVerified,
+    bool? phoneVerified,
+    bool? photoVerified,
+    bool? hideCity,
     bool? hideOnlineStatus,
     bool? hideDistance,
+    int? profileCompleteness,
+    String? completenessHint,
+    DateTime? lastActiveAt,
+    int? photoCount,
+    bool? isPublished,
     List<String>? blockedUsers,
     String? appLanguage,
     bool? notificationsEnabled,
@@ -162,6 +189,7 @@ class UserProfile {
       country: country ?? this.country,
       lookingFor: lookingFor ?? this.lookingFor,
       height: height ?? this.height,
+      heightCm: heightCm ?? this.heightCm,
       job: job ?? this.job,
       work: work ?? this.work,
       education: education ?? this.education,
@@ -170,8 +198,16 @@ class UserProfile {
       reviewCount: reviewCount ?? this.reviewCount,
       prompts: prompts ?? this.prompts,
       isVerified: isVerified ?? this.isVerified,
+      phoneVerified: phoneVerified ?? this.phoneVerified,
+      photoVerified: photoVerified ?? this.photoVerified,
+      hideCity: hideCity ?? this.hideCity,
       hideOnlineStatus: hideOnlineStatus ?? this.hideOnlineStatus,
       hideDistance: hideDistance ?? this.hideDistance,
+      profileCompleteness: profileCompleteness ?? this.profileCompleteness,
+      completenessHint: completenessHint ?? this.completenessHint,
+      lastActiveAt: lastActiveAt ?? this.lastActiveAt,
+      photoCount: photoCount ?? this.photoCount,
+      isPublished: isPublished ?? this.isPublished,
       blockedUsers: blockedUsers ?? this.blockedUsers,
       appLanguage: appLanguage ?? this.appLanguage,
       notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
@@ -198,6 +234,7 @@ class UserProfile {
       'country': country,
       'lookingFor': lookingFor,
       'height': height,
+      'heightCm': heightCm,
       'job': job,
       'work': work.isNotEmpty ? work : job,
       'education': education,
@@ -206,8 +243,16 @@ class UserProfile {
       'reviewCount': reviewCount,
       'prompts': prompts,
       'isVerified': isVerified,
+      'phoneVerified': phoneVerified,
+      'photoVerified': photoVerified,
+      'hideCity': hideCity,
       'hideOnlineStatus': hideOnlineStatus,
       'hideDistance': hideDistance,
+      'profileCompleteness': profileCompleteness,
+      'completenessHint': completenessHint,
+      'lastActiveAt': lastActiveAt?.toIso8601String(),
+      'photoCount': photoCount,
+      'isPublished': isPublished,
       'blockedUsers': blockedUsers,
       'appLanguage': appLanguage,
       'notificationsEnabled': notificationsEnabled,
@@ -253,6 +298,7 @@ class UserProfile {
       country: map['country'] as String? ?? 'India',
       lookingFor: map['lookingFor'] as String? ?? '',
       height: map['height'] as String? ?? '',
+      heightCm: (map['heightCm'] as num?)?.toInt(),
       job: parsedWork,
       work: parsedWork,
       education: map['education'] as String? ?? '',
@@ -261,8 +307,18 @@ class UserProfile {
       reviewCount: map['reviewCount'] as int? ?? 0,
       prompts: parsedPrompts,
       isVerified: map['isVerified'] as bool? ?? true,
+      phoneVerified: map['phoneVerified'] as bool? ?? false,
+      photoVerified: map['photoVerified'] as bool? ?? false,
+      hideCity: map['hideCity'] as bool? ?? false,
       hideOnlineStatus: map['hideOnlineStatus'] as bool? ?? false,
       hideDistance: map['hideDistance'] as bool? ?? false,
+      profileCompleteness: (map['profileCompleteness'] as num?)?.toInt() ?? 0,
+      completenessHint: map['completenessHint'] as String? ?? '',
+      lastActiveAt: map['lastActiveAt'] != null ? DateTime.tryParse(map['lastActiveAt'].toString()) : null,
+      photoCount: (map['photoCount'] as num?)?.toInt() ??
+          ((map['galleryPhotos'] as List?)?.length ?? 0),
+      isPublished: map['isPublished'] as bool? ??
+          (((map['galleryPhotos'] as List?)?.length ?? 0) == 6),
       blockedUsers: List<String>.from(map['blockedUsers'] as List? ?? const []),
       appLanguage: map['appLanguage'] as String? ?? 'English',
       notificationsEnabled: map['notificationsEnabled'] as bool? ?? true,

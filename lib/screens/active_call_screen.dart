@@ -10,6 +10,7 @@ import 'package:version1/services/agora_call_service.dart';
 import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
 import 'package:version1/widgets/coin_icon.dart';
+import 'package:version1/widgets/profile_safety_widgets.dart';
 
 enum NetworkQuality { strong, fair, weak }
 
@@ -338,8 +339,25 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
     }
 
     if (!widget.isCaller) {
-      // Creator side simply exits call
-      if (mounted) Navigator.of(context).pop();
+      if (!mounted) return;
+      if (widget.callId != null && widget.callId!.isNotEmpty) {
+        showModalBottomSheet(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: Colors.transparent,
+          builder: (ctx) => _CreatorRateFanSheet(
+            fanName: widget.creator.name,
+            fanUserId: widget.creator.userId ?? widget.creator.id,
+            callId: widget.callId!,
+            onDone: () {
+              if (ctx.mounted) Navigator.of(ctx).pop();
+              if (mounted) Navigator.of(context).pop();
+            },
+          ),
+        );
+      } else {
+        Navigator.of(context).pop();
+      }
       return;
     }
 
@@ -1444,6 +1462,146 @@ class _PostCallReviewSheetState extends State<_PostCallReviewSheet> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _CreatorRateFanSheet extends StatefulWidget {
+  final String fanName;
+  final String fanUserId;
+  final String callId;
+  final VoidCallback onDone;
+
+  const _CreatorRateFanSheet({
+    required this.fanName,
+    required this.fanUserId,
+    required this.callId,
+    required this.onDone,
+  });
+
+  @override
+  State<_CreatorRateFanSheet> createState() => _CreatorRateFanSheetState();
+}
+
+class _CreatorRateFanSheetState extends State<_CreatorRateFanSheet> {
+  int _stars = 5;
+  final Set<String> _selectedTags = {};
+  bool _isSubmitting = false;
+
+  static const List<String> _tags = [
+    'Polite',
+    'Respectful',
+    'Good vibe',
+    'Fun conversation',
+    'Rude',
+    'Inappropriate',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(context).padding.bottom + 20),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Rate this fan',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xFF0F172A),
+                  ),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () => ReportBlockHelper.showReportSheet(
+                  context,
+                  targetUserId: widget.fanUserId,
+                  targetName: widget.fanName,
+                  contextType: 'CALL',
+                  callId: widget.callId,
+                ),
+                icon: const Icon(Icons.flag_outlined, size: 16, color: Color(0xFFDC2626)),
+                label: const Text('Report', style: TextStyle(color: Color(0xFFDC2626))),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'How was your call with ${widget.fanName}?',
+            style: GoogleFonts.plusJakartaSans(fontSize: 13, color: const Color(0xFF64748B)),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: List.generate(5, (i) {
+              final starValue = i + 1;
+              return IconButton(
+                onPressed: () => setState(() => _stars = starValue),
+                icon: Icon(
+                  starValue <= _stars ? Icons.star_rounded : Icons.star_border_rounded,
+                  size: 36,
+                  color: const Color(0xFFF59E0B),
+                ),
+              );
+            }),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _tags.map((tag) {
+              final selected = _selectedTags.contains(tag);
+              return ChoiceChip(
+                label: Text(tag),
+                selected: selected,
+                selectedColor: const Color(0xFF007A78).withValues(alpha: 0.15),
+                onSelected: (v) {
+                  setState(() {
+                    if (v) {
+                      _selectedTags.add(tag);
+                    } else {
+                      _selectedTags.remove(tag);
+                    }
+                  });
+                },
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 18),
+          ElevatedButton(
+            onPressed: _isSubmitting
+                ? null
+                : () async {
+                    setState(() => _isSubmitting = true);
+                    await ApiService.instance.rateUserInCall(
+                      callId: widget.callId,
+                      stars: _stars,
+                      tags: _selectedTags.toList(),
+                    );
+                    if (mounted) widget.onDone();
+                  },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF007A78),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            ),
+            child: Text(
+              _isSubmitting ? 'Submitting...' : 'Submit & Close',
+              style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
       ),
     );
   }

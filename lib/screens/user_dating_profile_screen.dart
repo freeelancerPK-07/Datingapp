@@ -1,19 +1,23 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/constants/svg_assets.dart';
 import 'package:version1/models/creator_model.dart';
 import 'package:version1/screens/active_call_screen.dart';
 import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
+import 'package:version1/widgets/profile_safety_widgets.dart';
 
 class UserDatingProfileScreen extends StatefulWidget {
   final Map<String, dynamic> fan;
   final int videoRatePerMin;
+  final bool isPreview;
 
   const UserDatingProfileScreen({
     super.key,
     required this.fan,
-    this.videoRatePerMin = 500,
+    this.videoRatePerMin = 50,
+    this.isPreview = false,
   });
 
   @override
@@ -24,11 +28,49 @@ class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
   late final PageController _pageController;
   int _currentPhotoIndex = 0;
   bool _isInviting = false;
+  late Map<String, dynamic> _fan;
+  bool _isLoading = false;
+  String? _loadError;
 
   @override
   void initState() {
     super.initState();
     _pageController = PageController();
+    _fan = Map<String, dynamic>.from(widget.fan);
+    _hydrateProfile();
+  }
+
+  Future<void> _hydrateProfile() async {
+    final targetUserId = _fan['userId']?.toString() ?? _fan['id']?.toString() ?? '';
+    if (targetUserId.isEmpty) return;
+    if ((_fan['name']?.toString() ?? '').isEmpty) {
+      setState(() {
+        _isLoading = true;
+        _loadError = null;
+      });
+    }
+    final res = await ApiService.instance.fetchUserProfile(targetUserId, preview: widget.isPreview);
+    if (!mounted) return;
+    if (res['success'] == true && res['profile'] is Map) {
+      final p = Map<String, dynamic>.from(res['profile'] as Map);
+      setState(() {
+        _fan = {
+          ..._fan,
+          ...p,
+          'galleryPhotos': p['photos'] ?? _fan['galleryPhotos'],
+          'avatar': (p['photos'] is List && (p['photos'] as List).isNotEmpty)
+              ? (p['photos'] as List).first
+              : _fan['avatar'],
+        };
+        _isLoading = false;
+        _loadError = null;
+      });
+    } else if (_isLoading) {
+      setState(() {
+        _isLoading = false;
+        _loadError = res['error']?.toString() ?? 'Could not load profile';
+      });
+    }
   }
 
   @override
@@ -38,10 +80,10 @@ class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
   }
 
   List<String> _extractPhotos() {
-    final rawAvatar = CreatorModel.sanitizeImageUrl(widget.fan['avatar']?.toString() ?? '');
+    final rawAvatar = CreatorModel.sanitizeImageUrl(_fan['avatar']?.toString() ?? '');
     final List<String> photos = [];
-    if (widget.fan['galleryPhotos'] is List) {
-      for (final p in (widget.fan['galleryPhotos'] as List)) {
+    if (_fan['galleryPhotos'] is List) {
+      for (final p in (_fan['galleryPhotos'] as List)) {
         final clean = CreatorModel.sanitizeImageUrl(p.toString());
         if (clean.isNotEmpty && !photos.contains(clean)) {
           photos.add(clean);
@@ -55,8 +97,8 @@ class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
   }
 
   List<String> _extractInterests() {
-    if (widget.fan['interests'] is List) {
-      return (widget.fan['interests'] as List)
+    if (_fan['interests'] is List) {
+      return (_fan['interests'] as List)
           .map((e) => e.toString().trim())
           .where((s) => s.isNotEmpty)
           .toList();
@@ -65,8 +107,8 @@ class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
   }
 
   List<String> _extractLanguages() {
-    if (widget.fan['languages'] is List) {
-      return (widget.fan['languages'] as List)
+    if (_fan['languages'] is List) {
+      return (_fan['languages'] as List)
           .map((e) => e.toString().trim())
           .where((s) => s.isNotEmpty)
           .toList();
@@ -76,7 +118,7 @@ class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
 
   List<Map<String, String>> _extractPrompts() {
     final List<Map<String, String>> result = [];
-    final raw = widget.fan['prompts'];
+    final raw = _fan['prompts'];
     if (raw is List) {
       for (final item in raw) {
         if (item is Map) {
@@ -192,7 +234,8 @@ class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
   }
 
   void _showSafetyMenu() {
-    final name = widget.fan['name']?.toString() ?? 'Member';
+    final name = _fan['name']?.toString() ?? 'Member';
+    final targetUserId = _fan['userId']?.toString() ?? _fan['id']?.toString() ?? '';
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.white,
@@ -210,12 +253,17 @@ class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
                 style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700, color: const Color(0xFFEF4444)),
               ),
               onTap: () {
-                AppState.instance.blockUser(name);
                 Navigator.pop(ctx);
-                Navigator.pop(context);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('$name has been blocked.')),
-                );
+                if (targetUserId.isNotEmpty) {
+                  ReportBlockHelper.confirmBlock(
+                    context,
+                    targetUserId: targetUserId,
+                    targetName: name,
+                    onBlocked: () {
+                      if (mounted) Navigator.pop(context);
+                    },
+                  );
+                }
               },
             ),
             ListTile(
@@ -226,9 +274,13 @@ class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
               ),
               onTap: () {
                 Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Profile reported for review.')),
-                );
+                if (targetUserId.isNotEmpty) {
+                  ReportBlockHelper.showReportSheet(
+                    context,
+                    targetUserId: targetUserId,
+                    targetName: name,
+                  );
+                }
               },
             ),
           ],
@@ -239,27 +291,68 @@ class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_isLoading) {
+      return const Scaffold(
+        backgroundColor: Color(0xFFF8FAFC),
+        body: SafeArea(child: ProfileSkeletonLoader()),
+      );
+    }
+    if (_loadError != null) {
+      return Scaffold(
+        backgroundColor: const Color(0xFFF8FAFC),
+        appBar: AppBar(backgroundColor: Colors.white, elevation: 0),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.error_outline_rounded, size: 42, color: Color(0xFF94A3B8)),
+                const SizedBox(height: 12),
+                Text(_loadError!, textAlign: TextAlign.center),
+                const SizedBox(height: 12),
+                ElevatedButton(onPressed: _hydrateProfile, child: const Text('Retry')),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     final photos = _extractPhotos();
     final interests = _extractInterests();
     final languages = _extractLanguages();
     final prompts = _extractPrompts();
 
-    final name = widget.fan['name']?.toString() ?? 'LinkUp Member';
-    final age = widget.fan['age']?.toString() ?? '22';
-    final city = widget.fan['city']?.toString() ?? 'Chennai';
-    final state = widget.fan['state']?.toString() ?? '';
-    final locationLabel = state.isNotEmpty ? '$city, $state' : city;
-    final bio = widget.fan['bio']?.toString().trim() ?? '';
-    final work = widget.fan['work']?.toString().trim() ?? '';
-    final lookingFor = widget.fan['lookingFor']?.toString().trim() ?? '';
-    final activityType = widget.fan['type']?.toString() ?? 'Interacted with your profile';
-    final activityTime = widget.fan['time']?.toString() ?? 'Recently';
-    final isFollow = (widget.fan['action']?.toString() ?? '') == 'follow' ||
+    final name = _fan['name']?.toString() ?? 'LinkUp Member';
+    final age = _fan['age']?.toString() ?? '22';
+    final city = _fan['city']?.toString() ?? '';
+    final state = _fan['state']?.toString() ?? '';
+    final locationLabel = city.isEmpty ? '' : (state.isNotEmpty ? '$city, $state' : city);
+    final bio = _fan['bio']?.toString().trim() ?? '';
+    final work = _fan['work']?.toString().trim() ?? '';
+    final education = _fan['education']?.toString().trim() ?? '';
+    final heightCm = (_fan['heightCm'] as num?)?.toInt();
+    final lookingFor = _fan['lookingFor']?.toString().trim() ?? '';
+    final activityType = _fan['type']?.toString() ?? 'Interacted with your profile';
+    final activityTime = _fan['time']?.toString() ?? 'Recently';
+    final isFollow = (_fan['action']?.toString() ?? '') == 'follow' ||
         activityType.toLowerCase().contains('follow');
+    final phoneVerified = _fan['phoneVerified'] == true;
+    final photoVerified = _fan['photoVerified'] == true;
+    final totalCalls = (_fan['totalCalls'] as num?)?.toInt() ?? 0;
+    final behaviorRating = (_fan['behaviorRating'] as num?)?.toDouble();
+    final canAffordCall = _fan['canAffordCall'] == true;
+    final memberSinceRaw = _fan['memberSince']?.toString();
+    final memberSinceDate = memberSinceRaw != null ? DateTime.tryParse(memberSinceRaw) : null;
 
-    final myInterests = AppState.instance.userProfile.interests
-        .map((e) => e.toLowerCase())
-        .toSet();
+    final serverMutuals = (_fan['mutualInterests'] is List)
+        ? (_fan['mutualInterests'] as List).map<String>((e) => e.toString().toLowerCase()).toSet()
+        : <String>{};
+    final myInterests = <String>{
+      ...serverMutuals,
+      ...AppState.instance.userProfile.interests.map((e) => e.toLowerCase()),
+    };
     final mutualCount = interests.where((i) => myInterests.contains(i.toLowerCase())).length;
 
     return Scaffold(
@@ -581,38 +674,54 @@ class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
                       const SizedBox(height: 18),
                     ],
 
-                    // Icebreaker Prompts (Hinge Style)
+                    // Prompts interleaved with photos (photo 2 + prompt 1, photo 3 + prompt 2, photo 4 + prompt 3)
                     if (prompts.isNotEmpty) ...[
-                      _sectionTitle('Prompts'),
-                      const SizedBox(height: 8),
-                      ...prompts.map((p) => Container(
-                            margin: const EdgeInsets.only(bottom: 10),
-                            padding: const EdgeInsets.all(16),
-                            decoration: _cardDecoration(),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  p['question'] ?? '',
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: LinkUpTheme.primaryTeal,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  p['answer'] ?? '',
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w800,
-                                    color: LinkUpTheme.darkSlate,
-                                  ),
-                                ),
-                              ],
+                      for (int i = 0; i < prompts.length; i++) ...[
+                        if (photos.length > i + 1) ...[
+                          GestureDetector(
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => ProfilePhotoGalleryViewer(photos: photos, initialIndex: i + 1),
+                              ),
                             ),
-                          )),
-                      const SizedBox(height: 8),
+                            child: ProfileNetworkImage(
+                              url: photos[i + 1],
+                              height: 280,
+                              width: double.infinity,
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 16),
+                          padding: const EdgeInsets.all(16),
+                          decoration: _cardDecoration(),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                prompts[i]['question'] ?? '',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: LinkUpTheme.primaryTeal,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                prompts[i]['answer'] ?? '',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  color: LinkUpTheme.darkSlate,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ],
 
                     // Rich Interests Section with Mutual Highlight
@@ -679,8 +788,8 @@ class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
                       const SizedBox(height: 18),
                     ],
 
-                    // Lifestyle & Basics Card
-                    if (work.isNotEmpty || languages.isNotEmpty) ...[
+                    // Lifestyle & Basics Card (work, education, height, languages)
+                    if (work.isNotEmpty || education.isNotEmpty || heightCm != null || languages.isNotEmpty) ...[
                       _sectionTitle('Basics & Languages'),
                       const SizedBox(height: 8),
                       Container(
@@ -690,17 +799,27 @@ class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
                           children: [
                             if (work.isNotEmpty)
                               _infoRow(Icons.work_outline_rounded, 'Work', work),
-                            if (work.isNotEmpty && languages.isNotEmpty)
-                              const Divider(height: 18, color: Color(0xFFF1F5F9)),
-                            if (languages.isNotEmpty)
+                            if (education.isNotEmpty) ...[
+                              if (work.isNotEmpty) const Divider(height: 18, color: Color(0xFFF1F5F9)),
+                              _infoRow(Icons.school_outlined, 'Education', education),
+                            ],
+                            if (heightCm != null) ...[
+                              if (work.isNotEmpty || education.isNotEmpty)
+                                const Divider(height: 18, color: Color(0xFFF1F5F9)),
+                              _infoRow(Icons.height_rounded, 'Height', '$heightCm cm'),
+                            ],
+                            if (languages.isNotEmpty) ...[
+                              if (work.isNotEmpty || education.isNotEmpty || heightCm != null)
+                                const Divider(height: 18, color: Color(0xFFF1F5F9)),
                               _infoRow(Icons.translate_rounded, 'Speaks', languages.join(', ')),
+                            ],
                           ],
                         ),
                       ),
                       const SizedBox(height: 18),
                     ],
 
-                    // Photo Gallery Grid (All up to 6 uploaded photos)
+                    // Remaining Photos (5 & 6 or all photos) with Full-Screen Pinch Zoom
                     if (photos.length > 1) ...[
                       _sectionTitle('Photos (${photos.length})'),
                       const SizedBox(height: 10),
@@ -716,13 +835,12 @@ class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
                         itemBuilder: (context, idx) {
                           final selected = idx == _currentPhotoIndex;
                           return GestureDetector(
-                            onTap: () {
-                              _pageController.animateToPage(
-                                idx,
-                                duration: const Duration(milliseconds: 280),
-                                curve: Curves.easeOut,
-                              );
-                            },
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => ProfilePhotoGalleryViewer(photos: photos, initialIndex: idx),
+                              ),
+                            ),
                             child: Container(
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(12),
@@ -731,22 +849,84 @@ class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
                                   width: 2.5,
                                 ),
                               ),
-                              child: ClipRRect(
+                              child: ProfileNetworkImage(
+                                url: photos[idx],
                                 borderRadius: BorderRadius.circular(10),
-                                child: Image.network(
-                                  photos[idx],
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, _, _) => Container(
-                                    color: const Color(0xFFE2E8F0),
-                                    child: const Icon(Icons.image_outlined, color: Colors.grey),
-                                  ),
-                                ),
                               ),
                             ),
                           );
                         },
                       ),
+                      const SizedBox(height: 18),
                     ],
+
+                    // Trust & Verification Block
+                    _sectionTitle('Trust & Verification'),
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: _cardDecoration(),
+                      child: Column(
+                        children: [
+                          _infoRow(
+                            Icons.phone_android_rounded,
+                            'Phone Verified',
+                            phoneVerified ? 'Verified' : 'Pending',
+                          ),
+                          const Divider(height: 16, color: Color(0xFFF1F5F9)),
+                          _infoRow(
+                            Icons.verified_user_outlined,
+                            'Photo Verified',
+                            photoVerified ? 'Verified' : 'Pending',
+                          ),
+                          if (memberSinceDate != null) ...[
+                            const Divider(height: 16, color: Color(0xFFF1F5F9)),
+                            _infoRow(
+                              Icons.calendar_today_rounded,
+                              'Member Since',
+                              '${memberSinceDate.month}/${memberSinceDate.year}',
+                            ),
+                          ],
+                          const Divider(height: 16, color: Color(0xFFF1F5F9)),
+                          _infoRow(Icons.call_rounded, 'Total Calls', '$totalCalls'),
+                          if (behaviorRating != null) ...[
+                            const Divider(height: 16, color: Color(0xFFF1F5F9)),
+                            _infoRow(Icons.star_rounded, 'Behavior Rating', '$behaviorRating / 5.0'),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Ready to Call Badge (never show coin balance)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: canAffordCall ? const Color(0xFFECFDF5) : const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: canAffordCall ? const Color(0xFFA7F3D0) : const Color(0xFFE2E8F0),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            canAffordCall ? Icons.check_circle_rounded : Icons.info_outline_rounded,
+                            size: 18,
+                            color: canAffordCall ? const Color(0xFF059669) : const Color(0xFF64748B),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            canAffordCall ? 'Ready to call' : 'Low call readiness',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: canAffordCall ? const Color(0xFF065F46) : const Color(0xFF475569),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ]),
                 ),
               ),
@@ -754,6 +934,7 @@ class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
           ),
 
           // 3. Bottom Sticky Video-Call-Only Action Bar
+          if (!widget.isPreview)
           Positioned(
             left: 0,
             right: 0,
@@ -776,32 +957,47 @@ class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
                   ),
                 ],
               ),
-              child: SizedBox(
-                width: double.infinity,
-                height: 50,
-                child: ElevatedButton.icon(
-                  onPressed: _isInviting ? null : _inviteToVideoCall,
-                  icon: _isInviting
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                        )
-                      : const Icon(Icons.videocam_rounded, color: Colors.white, size: 22),
-                  label: Text(
-                    _isInviting ? 'Sending Video Call Invite...' : 'Invite to Video Call',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 50,
+                      child: ElevatedButton.icon(
+                        onPressed: _isInviting ? null : _inviteToVideoCall,
+                        icon: _isInviting
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                              )
+                            : const Icon(Icons.videocam_rounded, color: Colors.white, size: 22),
+                        label: Text(
+                          _isInviting ? 'Sending Invite...' : 'Invite to Video Call',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: LinkUpTheme.primaryTeal,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        ),
+                      ),
                     ),
                   ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: LinkUpTheme.primaryTeal,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  const SizedBox(width: 10),
+                  IconButton(
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: 'Check out $name on LinkUp!'));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Profile link copied')),
+                      );
+                    },
+                    icon: const Icon(Icons.share_rounded, color: LinkUpTheme.darkSlate),
                   ),
-                ),
+                ],
               ),
             ),
           ),

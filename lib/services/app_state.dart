@@ -336,6 +336,20 @@ class AppState extends ChangeNotifier {
       }
     }
 
+    final education = profileMap['education'] as String?;
+    final heightCm = (profileMap['heightCm'] as num?)?.toInt();
+    final hideCity = profileMap['hideCity'] as bool?;
+    final hideOnlineStatus = profileMap['hideOnlineStatus'] as bool?;
+    final completeness = (profileMap['profileCompleteness'] as num?)?.toInt();
+    final completenessHint = profileMap['completenessHint'] as String?;
+    final phoneVerified = profileMap['phoneVerified'] as bool?;
+    final photoVerified = profileMap['photoVerified'] as bool?;
+    final photoCount = (profileMap['photoCount'] as num?)?.toInt();
+    final isPublished = profileMap['isPublished'] as bool?;
+    final lastActiveAt = profileMap['lastActiveAt'] != null
+        ? DateTime.tryParse(profileMap['lastActiveAt'].toString())
+        : null;
+
     _userProfile = _userProfile.copyWith(
       name: (name != null && name.isNotEmpty) ? name : _userProfile.name,
       explicitAge: (parsedAge != null && parsedAge >= 18) ? parsedAge : _userProfile.explicitAge,
@@ -343,6 +357,8 @@ class AppState extends ChangeNotifier {
       bio: (bio != null && bio.isNotEmpty) ? bio : _userProfile.bio,
       work: (work != null && work.isNotEmpty) ? work : _userProfile.work,
       job: (work != null && work.isNotEmpty) ? work : _userProfile.job,
+      education: (education != null && education.isNotEmpty) ? education : _userProfile.education,
+      heightCm: heightCm ?? _userProfile.heightCm,
       lookingFor: (lookingFor != null && lookingFor.isNotEmpty) ? lookingFor : _userProfile.lookingFor,
       prompts: parsedPrompts.isNotEmpty ? parsedPrompts : _userProfile.prompts,
       city: (city != null && city.isNotEmpty) ? city : _userProfile.city,
@@ -351,6 +367,15 @@ class AppState extends ChangeNotifier {
       galleryPhotos: gallery.isNotEmpty ? gallery : _userProfile.galleryPhotos,
       interests: interests.isNotEmpty ? interests : _userProfile.interests,
       languages: languages.isNotEmpty ? languages : _userProfile.languages,
+      hideCity: hideCity ?? _userProfile.hideCity,
+      hideOnlineStatus: hideOnlineStatus ?? _userProfile.hideOnlineStatus,
+      profileCompleteness: completeness ?? _userProfile.profileCompleteness,
+      completenessHint: completenessHint ?? _userProfile.completenessHint,
+      phoneVerified: phoneVerified ?? _userProfile.phoneVerified,
+      photoVerified: photoVerified ?? _userProfile.photoVerified,
+      photoCount: photoCount ?? (gallery.isNotEmpty ? gallery.length : _userProfile.photoCount),
+      isPublished: isPublished ?? _userProfile.isPublished,
+      lastActiveAt: lastActiveAt ?? _userProfile.lastActiveAt,
       profileCompleted: isCompleted,
     );
 
@@ -688,6 +713,7 @@ class AppState extends ChangeNotifier {
     String? city,
     String? state,
     String? height,
+    int? heightCm,
     String? job,
     String? work,
     String? education,
@@ -697,6 +723,8 @@ class AppState extends ChangeNotifier {
     List<String>? interests,
     List<String>? languages,
     List<Map<String, String>>? prompts,
+    bool? hideCity,
+    bool? hideOnlineStatus,
   }) {
     if (name != null && name.isNotEmpty) _userName = name;
     if (city != null && city.isNotEmpty) _userCity = city;
@@ -710,6 +738,7 @@ class AppState extends ChangeNotifier {
       city: city,
       state: state,
       height: height,
+      heightCm: heightCm,
       job: work ?? job,
       work: work ?? job,
       education: education,
@@ -720,19 +749,26 @@ class AppState extends ChangeNotifier {
       interests: interests,
       languages: languages,
       prompts: prompts,
+      hideCity: hideCity,
+      hideOnlineStatus: hideOnlineStatus,
     );
     notifyListeners();
   }
 
-  Future<bool> syncProfileToBackend() async {
+  Future<Map<String, dynamic>> syncProfileWithResult({bool publish = false}) async {
     final uid = _backendUserId;
-    if (uid == null || uid.isEmpty) return false;
+    if (uid == null || uid.isEmpty) {
+      return {'success': false, 'error': 'Please login first'};
+    }
 
     final payload = <String, dynamic>{
+      'userId': uid,
       'name': _userProfile.name,
       if (_userProfile.age >= 18 && _userProfile.age <= 99) 'age': _userProfile.age,
       'bio': _userProfile.bio,
       'work': _userProfile.work.isNotEmpty ? _userProfile.work : _userProfile.job,
+      'education': _userProfile.education,
+      'heightCm': _userProfile.heightCm,
       'lookingFor': _userProfile.lookingFor,
       'prompts': _userProfile.prompts,
       'city': _userProfile.city,
@@ -742,15 +778,33 @@ class AppState extends ChangeNotifier {
       'galleryPhotos': _userProfile.galleryPhotos,
       'interests': _userProfile.interests,
       'languages': _userProfile.languages,
+      'hideCity': _userProfile.hideCity,
+      'hideOnlineStatus': _userProfile.hideOnlineStatus,
       'isCompleted': true,
       'currentStep': 10,
+      if (publish) 'publish': true,
     };
 
-    final ok = await ApiService.instance.syncProfileOnboarding(uid, payload);
-    if (ok) {
+    final res = await ApiService.instance.updateProfile(payload);
+    if (res['success'] == true) {
+      final p = res['profile'];
+      if (p is Map<String, dynamic>) {
+        restoreUserProfileFromDb({
+          ...p,
+          'profileCompleteness': res['profileCompleteness'] ?? p['profileCompleteness'],
+          'completenessHint': res['completenessHint'] ?? p['completenessHint'],
+          'photoCount': res['photoCount'] ?? p['photoCount'],
+          'isPublished': res['isPublished'] ?? p['isPublished'],
+        });
+      }
       notifyListeners();
     }
-    return ok;
+    return res;
+  }
+
+  Future<bool> syncProfileToBackend() async {
+    final res = await syncProfileWithResult();
+    return res['success'] == true;
   }
 
   // LinkUp Coins Unified Wallet State (V1 Single Virtual Currency)

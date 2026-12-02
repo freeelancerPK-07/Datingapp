@@ -28,6 +28,8 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   DateTime? _selectedDob;
   String _selectedGender = '';
   String _selectedPhotoUrl = '';
+  final List<String> _galleryPhotos = List<String>.filled(6, '');
+  int _activePhotoSlot = 0;
   late TextEditingController _bioController;
   late TextEditingController _ageController;
   late TextEditingController _workController;
@@ -226,7 +228,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
       case 3:
         return _selectedGender.isNotEmpty;
       case 4:
-        return _selectedPhotoUrl.isNotEmpty && !_isUploadingPhoto;
+        return _galleryPhotos.where((p) => p.isNotEmpty).length == 6 && !_isUploadingPhoto;
       case 5:
         final ageText = _ageController.text.trim();
         final ageValid = ageText.isEmpty ||
@@ -278,12 +280,14 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   // Save draft state to AppState
   void _saveDraft() {
     final workText = _workController.text.trim();
+    final nonEmptyPhotos = _galleryPhotos.where((p) => p.isNotEmpty).toList();
     final draft = UserProfile(
       name: _nameController.text.trim(),
       dob: _selectedDob,
       explicitAge: _resolvedExplicitAge,
       gender: _selectedGender,
-      photoUrl: _selectedPhotoUrl,
+      photoUrl: nonEmptyPhotos.isNotEmpty ? nonEmptyPhotos.first : _selectedPhotoUrl,
+      galleryPhotos: nonEmptyPhotos,
       bio: _bioController.text.trim(),
       work: workText,
       job: workText,
@@ -885,90 +889,106 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   // STEP 4: Profile Photo
   // ---------------------------------------------------------------------------
   Widget _buildStep4ProfilePhoto() {
+    final filledCount = _galleryPhotos.where((p) => p.isNotEmpty).length;
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 24),
       child: Column(
         children: [
           _buildScreenHeader(
-            title: "Add a profile photo",
-            subtitle: "Add a clear photo of yourself.\nYou can take a photo or choose from gallery.",
+            title: "Add 6 profile photos",
+            subtitle: "$filledCount of 6 added. Slot 1 is your main photo.",
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
 
-          // Circular Photo Preview
-          Center(
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Container(
-                  width: 150,
-                  height: 150,
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: 6,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 3,
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
+              childAspectRatio: 0.75,
+            ),
+            itemBuilder: (context, i) {
+              final url = _galleryPhotos[i];
+              final hasPhoto = url.isNotEmpty;
+              final isSelected = _activePhotoSlot == i;
+              return GestureDetector(
+                onTap: () {
+                  setState(() => _activePhotoSlot = i);
+                  _pickRealPhoto(isCamera: false, slotIndex: i);
+                },
+                child: Container(
                   decoration: BoxDecoration(
-                    shape: BoxShape.circle,
                     color: const Color(0xFFF3F4F6),
+                    borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                      color: const Color(0xFFCEF1EB),
-                      width: 3,
+                      color: isSelected ? const Color(0xFF007A78) : const Color(0xFFE5E7EB),
+                      width: isSelected ? 2 : 1,
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF007A78).withValues(alpha: 0.15),
-                        blurRadius: 16,
-                        offset: const Offset(0, 6),
-                      ),
+                  ),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (hasPhoto)
+                        AppImage(path: url, fit: BoxFit.cover, borderRadius: BorderRadius.circular(12))
+                      else
+                        Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(Icons.add_a_photo_outlined, size: 22, color: Color(0xFF007A78)),
+                            const SizedBox(height: 4),
+                            Text(
+                              i == 0 ? 'Main' : 'Slot ${i + 1}',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF007A78),
+                              ),
+                            ),
+                          ],
+                        ),
+                      if (hasPhoto)
+                        Positioned(
+                          top: 4,
+                          right: 4,
+                          child: GestureDetector(
+                            onTap: () {
+                              setState(() => _galleryPhotos[i] = '');
+                              _saveDraft();
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.all(3),
+                              decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
+                              child: const Icon(Icons.close, size: 13, color: Colors.white),
+                            ),
+                          ),
+                        ),
+                      if (_isUploadingPhoto && isSelected)
+                        Container(
+                          decoration: BoxDecoration(
+                            color: Colors.black45,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Center(
+                            child: SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                            ),
+                          ),
+                        ),
                     ],
                   ),
-                  child: ClipOval(
-                    child: _selectedPhotoUrl.isNotEmpty
-                        ? AppImage(
-                            path: _selectedPhotoUrl,
-                            width: 150,
-                            height: 150,
-                            fit: BoxFit.cover,
-                          )
-                        : Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Icon(
-                                Icons.camera_alt_outlined,
-                                size: 36,
-                                color: Color(0xFF007A78),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                'Add Photo',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: const Color(0xFF007A78),
-                                ),
-                              ),
-                            ],
-                          ),
-                  ),
                 ),
-                if (_isUploadingPhoto)
-                  Container(
-                    width: 150,
-                    height: 150,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Colors.black.withValues(alpha: 0.4),
-                    ),
-                    child: const Center(
-                      child: CircularProgressIndicator(
-                        color: Colors.white,
-                        strokeWidth: 3,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
+              );
+            },
           ),
 
-          const SizedBox(height: 28),
+          const SizedBox(height: 20),
 
-          // Two Action Buttons: Camera & Gallery
+          // Two Action Buttons: Camera & Gallery for active slot
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -986,7 +1006,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
             ],
           ),
 
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
 
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -1051,7 +1071,13 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     );
   }
 
-  void _pickRealPhoto({required bool isCamera}) async {
+  void _pickRealPhoto({required bool isCamera, int? slotIndex}) async {
+    final targetSlot = slotIndex ??
+        (_galleryPhotos[_activePhotoSlot].isEmpty
+            ? _activePhotoSlot
+            : _galleryPhotos.indexWhere((p) => p.isEmpty).clamp(0, 5));
+    setState(() => _activePhotoSlot = targetSlot);
+
     HapticFeedback.selectionClick();
     setState(() => _isUploadingPhoto = true);
 
@@ -1064,7 +1090,10 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
 
     if (pickedPath != null) {
       setState(() {
-        _selectedPhotoUrl = pickedPath;
+        _galleryPhotos[targetSlot] = pickedPath;
+        if (targetSlot == 0 || _selectedPhotoUrl.isEmpty) {
+          _selectedPhotoUrl = pickedPath;
+        }
       });
       _saveDraft();
 
@@ -2144,7 +2173,9 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
-                        isFinalStep ? 'Continue to Home' : 'Continue',
+                        _currentStep == 4 && !isValid
+                            ? 'Add ${6 - _galleryPhotos.where((p) => p.isNotEmpty).length} more photos'
+                            : (isFinalStep ? 'Continue to Home' : 'Continue'),
                         style: GoogleFonts.plusJakartaSans(
                           fontSize: 15,
                           fontWeight: FontWeight.w800,

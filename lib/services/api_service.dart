@@ -836,4 +836,131 @@ class ApiService {
       return {'success': false, 'error': e.toString()};
     }
   }
+
+  // ---------------------------------------------------------------------------
+  // 7. Profiles, Block/Report & Fan Behavior Rating
+  // ---------------------------------------------------------------------------
+  Future<Map<String, dynamic>> updateProfile(Map<String, dynamic> payload) async {
+    try {
+      final res = await http.put(
+        Uri.parse('$baseUrl/profile'),
+        headers: _headers,
+        body: jsonEncode(payload),
+      );
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic>) {
+        decoded['statusCode'] = res.statusCode;
+        return decoded;
+      }
+      return {'success': res.statusCode == 200, 'statusCode': res.statusCode};
+    } catch (e) {
+      debugPrint('[ApiService] updateProfile error: $e');
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>> fetchUserProfile(String targetId, {bool preview = false}) async {
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/users/$targetId/profile${preview ? '?preview=true' : ''}'),
+            headers: _headers,
+          )
+          .timeout(const Duration(seconds: 8));
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic>) {
+        decoded['statusCode'] = res.statusCode;
+        return decoded;
+      }
+      return {'success': false, 'statusCode': res.statusCode};
+    } catch (e) {
+      debugPrint('[ApiService] fetchUserProfile error: $e');
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>> blockUser(String targetUserId) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/users/$targetUserId/block'),
+        headers: _headers,
+      );
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (e) {
+      debugPrint('[ApiService] blockUser error: $e');
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>> unblockUser(String targetUserId) async {
+    try {
+      final res = await http.delete(
+        Uri.parse('$baseUrl/users/$targetUserId/block'),
+        headers: _headers,
+      );
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (e) {
+      debugPrint('[ApiService] unblockUser error: $e');
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>> fetchBlockedUsers() async {
+    try {
+      final res = await http.get(
+        Uri.parse('$baseUrl/users/blocked'),
+        headers: _headers,
+      );
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (e) {
+      debugPrint('[ApiService] fetchBlockedUsers error: $e');
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>> reportUser({
+    required String targetUserId,
+    required String reason,
+    String note = '',
+    String context = 'PROFILE',
+    String? callId,
+  }) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/users/$targetUserId/report'),
+        headers: _headers,
+        body: jsonEncode({
+          'reason': reason,
+          'note': note,
+          'context': context,
+          'callId': ?callId,
+        }),
+      );
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (e) {
+      debugPrint('[ApiService] reportUser error: $e');
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>> rateUserInCall({
+    required String callId,
+    required int stars,
+    List<String> tags = const [],
+  }) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/calls/$callId/rate-user'),
+        headers: _headers,
+        body: jsonEncode({
+          'stars': stars,
+          'tags': tags,
+        }),
+      );
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (e) {
+      debugPrint('[ApiService] rateUserInCall error: $e');
+      return {'success': false, 'error': e.toString()};
+    }
+  }
 }

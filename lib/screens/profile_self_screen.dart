@@ -5,6 +5,7 @@ import 'package:version1/constants/svg_assets.dart';
 import 'package:version1/screens/become_creator_screen.dart';
 import 'package:version1/screens/edit_profile_screen.dart';
 import 'package:version1/screens/recharge_packages_sheet.dart';
+import 'package:version1/screens/user_dating_profile_screen.dart';
 import 'package:version1/screens/welcome_screen.dart';
 import 'package:version1/services/app_state.dart';
 import 'package:version1/widgets/coin_icon.dart';
@@ -1230,7 +1231,135 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
                 ),
               ),
 
-              const SizedBox(height: 20),
+              const SizedBox(height: 14),
+
+              // Complete your photos banner for unpublished / <6 photo profiles
+              if (profile.galleryPhotos.length < 6)
+                GestureDetector(
+                  onTap: _navigateToEditProfile,
+                  child: Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF3C7),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0xFFF59E0B)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.photo_library_outlined, color: Color(0xFFB45309), size: 22),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Complete your photos (${profile.galleryPhotos.length}/6)',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: const Color(0xFF92400E),
+                                ),
+                              ),
+                              Text(
+                                'Add ${6 - profile.galleryPhotos.length} more photos to publish your profile to creators.',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 11.5,
+                                  color: const Color(0xFFB45309),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right_rounded, color: Color(0xFFB45309)),
+                      ],
+                    ),
+                  ),
+                ),
+
+              // Profile Completeness Meter + Preview as others see
+              Container(
+                margin: const EdgeInsets.only(bottom: 16),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Profile Completeness (${profile.profileCompleteness}%)',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: const Color(0xFF0F2B32),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => UserDatingProfileScreen(
+                                  isPreview: true,
+                                  fan: {
+                                    'userId': appState.backendUserId ?? '',
+                                    'name': appState.userName,
+                                    'age': profile.age > 0 ? profile.age : 22,
+                                    'avatar': profile.photoUrl,
+                                    'galleryPhotos': profile.galleryPhotos,
+                                    'bio': profile.bio,
+                                    'work': profile.work,
+                                    'education': profile.education,
+                                    'heightCm': profile.heightCm,
+                                    'lookingFor': profile.lookingFor,
+                                    'prompts': profile.prompts,
+                                    'interests': profile.interests,
+                                    'languages': profile.languages,
+                                    'city': profile.hideCity ? '' : profile.city,
+                                  },
+                                ),
+                              ),
+                            );
+                          },
+                          style: TextButton.styleFrom(
+                            padding: EdgeInsets.zero,
+                            minimumSize: const Size(0, 28),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: const Text('Preview as others see'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: LinearProgressIndicator(
+                        value: (profile.profileCompleteness / 100).clamp(0.0, 1.0),
+                        minHeight: 7,
+                        backgroundColor: const Color(0xFFE2E8F0),
+                        valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF007A78)),
+                      ),
+                    ),
+                    if (profile.completenessHint.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        profile.completenessHint,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF64748B),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
 
               // ==========================================
               // 2. COIN BALANCE CARD + RECHARGE + TXN SHORTCUT
