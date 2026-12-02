@@ -54,27 +54,19 @@ class CreatorModel {
   });
 
   static String sanitizeImageUrl(String url) {
-    var trimmed = url.trim();
+    final trimmed = url.trim();
     if (trimmed.isEmpty) return '';
 
-    // If it points to an /uploads/ path on any host (local IP, localhost, render, or relative)
-    if (trimmed.contains('/uploads/')) {
-      final uploadIndex = trimmed.indexOf('/uploads/');
-      final relativePath = trimmed.substring(uploadIndex);
-      return 'https://linkup-jwzs.onrender.com$relativePath';
+    // If URL already starts with http/https, use it as-is (e.g., Supabase Storage public URLs).
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
     }
 
-    if (trimmed.startsWith('http://linkup-jwzs.onrender.com')) {
-      return trimmed.replaceFirst('http://', 'https://');
+    // Legacy relative paths (e.g., /uploads/...)
+    if (trimmed.startsWith('/')) {
+      return 'https://linkup-jwzs.onrender.com$trimmed';
     }
-
-    if (trimmed.startsWith('http://') &&
-        !trimmed.contains('localhost') &&
-        !trimmed.contains('10.0.2.2') &&
-        !trimmed.contains('127.0.0.1')) {
-      return trimmed.replaceFirst('http://', 'https://');
-    }
-    return trimmed;
+    return 'https://linkup-jwzs.onrender.com/$trimmed';
   }
 
   factory CreatorModel.fromJson(Map<String, dynamic> json) {

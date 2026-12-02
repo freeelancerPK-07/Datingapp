@@ -1382,12 +1382,33 @@ class _HomeScreenState extends State<HomeScreen> {
                             width: 42,
                             height: 42,
                             fit: BoxFit.cover,
-                            errorBuilder: (context, error, stackTrace) => Container(
-                              width: 42,
-                              height: 42,
-                              color: const Color(0xFFE5F7F4),
-                              child: const Icon(Icons.person, color: LinkUpTheme.primaryTeal),
-                            ),
+                            loadingBuilder: (context, child, loadingProgress) {
+                              if (loadingProgress == null) return child;
+                              return Container(
+                                width: 42,
+                                height: 42,
+                                color: const Color(0xFFE5F7F4),
+                                child: const Center(
+                                  child: SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: LinkUpTheme.primaryTeal,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                            errorBuilder: (context, error, stackTrace) {
+                              debugPrint('[HomeScreen] Avatar load failed for ${creator['avatar']}: $error');
+                              return Container(
+                                width: 42,
+                                height: 42,
+                                color: const Color(0xFFE5F7F4),
+                                child: const Icon(Icons.person, color: LinkUpTheme.primaryTeal),
+                              );
+                            },
                           ),
                         ),
                       ),
@@ -1744,12 +1765,27 @@ class CreatorMediaCard extends StatelessWidget {
               child: Image.network(
                 validImage,
                 fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) => Container(
-                  color: const Color(0xFFE5F7F4),
-                  child: const Center(
-                    child: Icon(Icons.person, size: 64, color: LinkUpTheme.primaryTeal),
-                  ),
-                ),
+                loadingBuilder: (context, child, loadingProgress) {
+                  if (loadingProgress == null) return child;
+                  return Container(
+                    color: const Color(0xFFE5F7F4),
+                    child: const Center(
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        color: LinkUpTheme.primaryTeal,
+                      ),
+                    ),
+                  );
+                },
+                errorBuilder: (context, error, stackTrace) {
+                  debugPrint('[HomeScreen] Creator card image load failed for $validImage: $error');
+                  return Container(
+                    color: const Color(0xFFE5F7F4),
+                    child: const Center(
+                      child: Icon(Icons.person, size: 64, color: LinkUpTheme.primaryTeal),
+                    ),
+                  );
+                },
               ),
             ),
           ),

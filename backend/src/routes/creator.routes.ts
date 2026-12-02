@@ -8,12 +8,14 @@ export const creatorRouter = Router();
 const sanitizeUrl = (url: string) => {
   if (!url) return '';
   const trimmed = url.trim();
-  if (trimmed.includes('/uploads/')) {
-    const rel = trimmed.substring(trimmed.indexOf('/uploads/'));
-    return `https://linkup-jwzs.onrender.com${rel}`;
+  if (trimmed.startsWith('https://')) {
+    return trimmed;
   }
-  if (trimmed.startsWith('http://') && !trimmed.includes('localhost') && !trimmed.includes('127.0.0.1')) {
-    return trimmed.replace('http://', 'https://');
+  if (trimmed.startsWith('http://')) {
+    if (!trimmed.includes('localhost') && !trimmed.includes('127.0.0.1')) {
+      return trimmed.replace('http://', 'https://');
+    }
+    return trimmed;
   }
   return trimmed;
 };

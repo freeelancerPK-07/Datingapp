@@ -437,12 +437,27 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
               return Image.network(
                 _gallery[index],
                 fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) => Container(
-                  color: const Color(0xFF0F2B32),
-                  child: const Center(
-                    child: Icon(Icons.person, size: 80, color: Color(0xFF00A896)),
-                  ),
-                ),
+                loadingBuilder: (context, child, loadingProgress) {
+                  if (loadingProgress == null) return child;
+                  return Container(
+                    color: const Color(0xFF0F2B32),
+                    child: const Center(
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        color: Color(0xFF00A896),
+                      ),
+                    ),
+                  );
+                },
+                errorBuilder: (context, error, stackTrace) {
+                  debugPrint('[CreatorDetailScreen] Gallery image load failed for ${_gallery[index]}: $error');
+                  return Container(
+                    color: const Color(0xFF0F2B32),
+                    child: const Center(
+                      child: Icon(Icons.person, size: 80, color: Color(0xFF00A896)),
+                    ),
+                  );
+                },
               );
             },
           ),
