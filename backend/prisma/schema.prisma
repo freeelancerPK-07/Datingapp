@@ -102,6 +102,24 @@ enum ReportStatus {
   ACTIONED
 }
 
+enum NotificationType {
+  CALL_MISSED
+  FOLLOW
+  LIKE_DIGEST
+  CALL_REQUEST
+  CREATOR_ONLINE
+  PAYOUT_PAID
+  PAYOUT_REJECTED
+  LOW_BALANCE
+  SYSTEM
+}
+
+enum CallRequestStatus {
+  PENDING
+  NOTIFIED
+  CANCELLED
+}
+
 model User {
   id                  String               @id @default(uuid()) @db.Uuid
   phone               String?              @unique
@@ -130,6 +148,10 @@ model User {
   reportsReceived     Report[]             @relation("ReportedUser")
   behaviorRatingsGiven UserBehaviorRating[] @relation("RaterCreatorUser")
   behaviorRatingsReceived UserBehaviorRating[] @relation("RatedUser")
+  deviceTokens        DeviceToken[]
+  notificationPref    NotificationPref?
+  notifications       Notification[]
+  callRequestsSent    CallRequest[]
 
   @@map("users")
 }
@@ -198,6 +220,7 @@ model Creator {
   boostCountToday    Int           @default(0)
   happyHourCountToday Int          @default(0)
   lastCountResetDate DateTime?
+  lastLikeDigestAt   DateTime?
   createdAt          DateTime      @default(now())
   updatedAt          DateTime      @updatedAt
 
@@ -511,4 +534,92 @@ model CreatorReview {
 
   @@index([creatorId])
   @@map("creator_reviews")
+}
+
+model DeviceToken {
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String   @db.Uuid
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token           String   @unique
+  platform        String   @default("android")
+  appVersion      String   @default("")
+  tzOffsetMinutes Int      @default(330)
+  lastSeenAt      DateTime @default(now())
+  createdAt       DateTime @default(now())
+
+  @@index([userId])
+  @@map("device_tokens")
+}
+
+model NotificationPref {
+  id                  String   @id @default(uuid()) @db.Uuid
+  userId              String   @unique @db.Uuid
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  callsEnabled        Boolean  @default(true)
+  followsEnabled      Boolean  @default(true)
+  likesEnabled        Boolean  @default(true)
+  callRequestsEnabled Boolean  @default(true)
+  payoutsEnabled      Boolean  @default(true)
+  walletEnabled       Boolean  @default(true)
+  vibrate             Boolean  @default(true)
+  quietHoursEnabled   Boolean  @default(false)
+  quietStartMinute    Int      @default(1380)
+  quietEndMinute      Int      @default(420)
+  updatedAt           DateTime @updatedAt
+
+  @@map("notification_prefs")
+}
+
+model Notification {
+  id          String           @id @default(uuid()) @db.Uuid
+  userId      String           @db.Uuid
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type        NotificationType
+  title       String
+  body        String
+  data        Json             @default("{}")
+  actorUserId String?          @db.Uuid
+  readAt      DateTime?
+  createdAt   DateTime         @default(now())
+
+  @@index([userId, readAt, createdAt])
+  @@map("notifications")
+}
+
+model CallRequest {
+  id         String            @id @default(uuid()) @db.Uuid
+  fromUserId String            @db.Uuid
+  fromUser   User              @relation(fields: [fromUserId], references: [id], onDelete: Cascade)
+  creatorId  String            @db.Uuid
+  status     CallRequestStatus @default(PENDING)
+  createdAt  DateTime          @default(now())
+  notifiedAt DateTime?
+
+  @@index([fromUserId, creatorId, createdAt])
+  @@map("call_requests")
+}
+
+model PushLog {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @db.Uuid
+  type          String
+  status        String
+  errorCode     String?
+  tokensTried   Int      @default(0)
+  tokensRemoved Int      @default(0)
+  createdAt     DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("push_logs")
+}
+
+model CreatorLikeEvent {
+  id          String    @id @default(uuid()) @db.Uuid
+  creatorId   String    @db.Uuid
+  likerUserId String    @db.Uuid
+  digestedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([creatorId, digestedAt])
+  @@map("creator_like_events")
 }

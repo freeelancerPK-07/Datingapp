@@ -5,6 +5,7 @@ import { deleteUserPermanently } from '../lib/userCleanup.js';
 import { ensureDefaultCoinPacks, logStructured, requireAdmin } from '../lib/settings.js';
 import { computeProfileCompleteness, normalizePhotos } from '../lib/profileHelpers.js';
 import { sendGenericPushNotification } from '../lib/firebaseAdmin.js';
+import { notify } from '../services/notification.service.js';
 
 export const adminRouter = Router();
 adminRouter.use(requireAdmin);
@@ -976,12 +977,14 @@ adminRouter.post('/payouts/:id/pay', async (req, res) => {
 
     logStructured('ADMIN', 'PAYOUT_PAID', { payoutId: id, utr });
 
-    if (updated.creatorUser.fcmToken) {
-      sendGenericPushNotification({
-        fcmToken: updated.creatorUser.fcmToken,
+    if (updated.creatorUser.id) {
+      notify({
+        userId: updated.creatorUser.id,
+        type: 'PAYOUT_PAID',
         title: 'Payout Sent',
-        body: `INR ${(updated.resPayout.amountInrPaise / 100).toFixed(2)} credited to ${updated.resPayout.upiId} (UTR: ${utr})`,
-        data: { type: 'PAYOUT_PAID', payoutId: id },
+        body: `INR ${(updated.resPayout.amountInrPaise / 100).toFixed(2)} credited to your UPI (UTR: ${utr})`,
+        channel: 'SOCIAL',
+        data: { deepLink: 'creator_payouts', payoutId: id },
       }).catch(() => {});
     }
 
@@ -1044,12 +1047,14 @@ adminRouter.post('/payouts/:id/reject', async (req, res) => {
 
     logStructured('ADMIN', 'PAYOUT_REJECTED', { payoutId: id, reason });
 
-    if (updated.creatorUser.fcmToken) {
-      sendGenericPushNotification({
-        fcmToken: updated.creatorUser.fcmToken,
+    if (updated.creatorUser.id) {
+      notify({
+        userId: updated.creatorUser.id,
+        type: 'PAYOUT_REJECTED',
         title: 'Payout Rejected',
         body: `Your withdrawal of ${updated.resPayout.coins} Coins was rejected (${reason}). Coins refunded to your wallet.`,
-        data: { type: 'PAYOUT_REJECTED', payoutId: id },
+        channel: 'SOCIAL',
+        data: { deepLink: 'creator_payouts', payoutId: id },
       }).catch(() => {});
     }
 
@@ -1282,6 +1287,34 @@ adminRouter.post('/reports/:id/action', async (req, res) => {
 
     logStructured('ADMIN', 'REPORT_ACTIONED', { reportId: id, action, targetUserId });
     return res.json({ success: true, report: updatedReport });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// =============================================================================
+// COLUMN 10: PUSH NOTIFICATION LOGS (PHASE C)
+// =============================================================================
+
+adminRouter.get('/push-logs', async (_req, res) => {
+  try {
+    const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const [logs, removedAgg] = await Promise.all([
+      prisma.pushLog.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: 200,
+      }),
+      prisma.pushLog.aggregate({
+        where: { createdAt: { gte: twentyFourHoursAgo } },
+        _sum: { tokensRemoved: true },
+      }),
+    ]);
+
+    return res.json({
+      success: true,
+      tokensRemoved24h: removedAgg._sum.tokensRemoved ?? 0,
+      data: logs,
+    });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: error.message });
   }

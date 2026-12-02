@@ -4,7 +4,8 @@ import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { extractBearerUserId, getAppSettings, logStructured, requireAuth } from '../lib/settings.js';
-import { getBlockedUserIds } from '../lib/profileHelpers.js';
+import { getBlockedUserIds, isBlockedBetween } from '../lib/profileHelpers.js';
+import { notify } from '../services/notification.service.js';
 
 export const creatorRouter = Router();
 
@@ -852,7 +853,38 @@ creatorRouter.post('/toggle-online', async (req, res) => {
     const creator = await prisma.creator.update({
       where: { userId },
       data: { isOnline: Boolean(isOnline) },
+      include: { user: { include: { profile: { select: { name: true } } } } },
     });
+
+    if (creator.isOnline) {
+      const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const pendingRequests = await prisma.callRequest.findMany({
+        where: {
+          creatorId: creator.id,
+          status: 'PENDING',
+          createdAt: { gte: twentyFourHoursAgo },
+        },
+      });
+      if (pendingRequests.length > 0) {
+        const creatorName = creator.user.profile?.name || 'Creator';
+        const now = new Date();
+        await prisma.callRequest.updateMany({
+          where: { id: { in: pendingRequests.map((r) => r.id) } },
+          data: { status: 'NOTIFIED', notifiedAt: now },
+        });
+        for (const reqItem of pendingRequests) {
+          notify({
+            userId: reqItem.fromUserId,
+            type: 'CREATOR_ONLINE',
+            title: 'Creator is online',
+            body: `${creatorName} is online now`,
+            actorUserId: creator.userId,
+            channel: 'SOCIAL',
+            data: { deepLink: 'creator_detail', creatorId: creator.id },
+          }).catch(() => {});
+        }
+      }
+    }
 
     return res.json({ success: true, isOnline: creator.isOnline });
   } catch (error: any) {
@@ -1157,11 +1189,164 @@ creatorRouter.post('/:id/interact', async (req, res) => {
       },
     });
 
+    // Notification triggers:
+    // - Follow: notify creator (collapsed if > 5 follow pushes in 10 mins)
+    // - Like: store CreatorLikeEvent for 15-min digest job
+    if (isActive && String(userId) !== creator.userId) {
+      if (action === 'follow') {
+        const tenMinsAgo = new Date(Date.now() - 10 * 60 * 1000);
+        const recentFollows = await prisma.notification.count({
+          where: {
+            userId: creator.userId,
+            type: 'FOLLOW',
+            createdAt: { gte: tenMinsAgo },
+          },
+        });
+        const actorProfile = await prisma.userProfile.findUnique({
+          where: { userId: String(userId) },
+          select: { name: true },
+        });
+        const actorName = actorProfile?.name || 'Someone';
+        if (recentFollows <= 5) {
+          notify({
+            userId: creator.userId,
+            type: 'FOLLOW',
+            title: 'New follower',
+            body: `${actorName} started following you`,
+            actorUserId: String(userId),
+            channel: 'SOCIAL',
+            data: { deepLink: 'fan_profile', fanUserId: String(userId) },
+          }).catch(() => {});
+        } else if (recentFollows === 6) {
+          notify({
+            userId: creator.userId,
+            type: 'FOLLOW',
+            title: 'New followers',
+            body: `${actorName} and others started following you`,
+            actorUserId: String(userId),
+            channel: 'SOCIAL',
+            data: { deepLink: 'creator_fans' },
+          }).catch(() => {});
+        }
+      } else if (action === 'like') {
+        await prisma.creatorLikeEvent.create({
+          data: {
+            creatorId: creator.id,
+            likerUserId: String(userId),
+          },
+        }).catch(() => {});
+      }
+    }
+
     return res.json({
       success: true,
       likesCount,
       followers: String(followersCount),
     });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/v1/creators/:id/request-call
+ * User (fan) requests an offline/busy creator to come online for a call.
+ */
+creatorRouter.post('/:id/request-call', requireAuth, async (req, res) => {
+  try {
+    const fanUserId = (req as any).userId as string;
+    const creatorParam = String(req.params.id);
+
+    const creator = await prisma.creator.findFirst({
+      where: { OR: [{ id: creatorParam }, { userId: creatorParam }] },
+      include: { user: { select: { isActive: true } } },
+    });
+
+    if (!creator || !creator.isActive || !creator.user.isActive) {
+      return res.status(404).json({ success: false, error: 'Creator not found' });
+    }
+    if (creator.userId === fanUserId) {
+      return res.status(400).json({ success: false, error: 'Cannot request a call with yourself' });
+    }
+    if (await isBlockedBetween(fanUserId, creator.userId)) {
+      return res.status(403).json({ success: false, error: 'Cannot request a call with this creator' });
+    }
+
+    const activeCall = await prisma.callSession.findFirst({
+      where: { creatorId: creator.id, status: { in: ['ACTIVE', 'CONNECTED'] } },
+      select: { id: true },
+    });
+    const isOnlineAvailable = creator.isOnline && !activeCall;
+    if (isOnlineAvailable) {
+      return res.status(409).json({
+        success: false,
+        code: 'CREATOR_ONLINE',
+        error: 'Creator is currently online. You can book a call directly.',
+      });
+    }
+
+    const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
+    const recentSame = await prisma.callRequest.findFirst({
+      where: {
+        fromUserId: fanUserId,
+        creatorId: creator.id,
+        createdAt: { gte: oneHourAgo },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (recentSame) {
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil((recentSame.createdAt.getTime() + 60 * 60 * 1000 - Date.now()) / 1000)
+      );
+      return res.status(429).json({
+        success: false,
+        error: 'You can request this creator once per hour.',
+        retryAfterSeconds,
+      });
+    }
+
+    const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const dailyCount = await prisma.callRequest.count({
+      where: {
+        fromUserId: fanUserId,
+        createdAt: { gte: oneDayAgo },
+      },
+    });
+    if (dailyCount >= 10) {
+      return res.status(429).json({
+        success: false,
+        error: 'Daily limit of 10 call requests reached.',
+        retryAfterSeconds: 3600,
+      });
+    }
+
+    await prisma.callRequest.create({
+      data: {
+        fromUserId: fanUserId,
+        creatorId: creator.id,
+        status: 'PENDING',
+      },
+    });
+
+    const fanProfile = await prisma.userProfile.findUnique({
+      where: { userId: fanUserId },
+      select: { name: true },
+    });
+    const fanName = fanProfile?.name || 'A LinkUp member';
+
+    notify({
+      userId: creator.userId,
+      type: 'CALL_REQUEST',
+      title: 'New call request',
+      body: `${fanName} wants to call you`,
+      actorUserId: fanUserId,
+      channel: 'SOCIAL',
+      data: { deepLink: 'fan_profile', fanUserId },
+    }).catch(() => {});
+
+    const nextAllowedAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    return res.json({ sent: true, success: true, nextAllowedAt });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: error.message });
   }

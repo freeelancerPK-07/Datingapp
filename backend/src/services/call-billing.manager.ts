@@ -1,6 +1,7 @@
 import { Server as SocketIOServer } from 'socket.io';
 import { prisma } from '../lib/prisma.js';
 import { getAppSettings, logStructured } from '../lib/settings.js';
+import { notify } from './notification.service.js';
 
 interface ActiveCallMemory {
   callId: string;
@@ -11,6 +12,7 @@ class CallBillingManager {
   private activeCalls = new Map<string, ActiveCallMemory>();
   private reconciliationTimer?: NodeJS.Timeout;
   private disconnectTimers = new Map<string, NodeJS.Timeout>();
+  private lowBalanceNotifiedCalls = new Set<string>();
 
   /**
    * Start 30-second reconciliation job & run immediately on server boot
@@ -443,6 +445,17 @@ class CallBillingManager {
               remainingBalance: outcome.balance,
               requiredForNextMinute: outcome.rate,
             });
+            if (!this.lowBalanceNotifiedCalls.has(callId)) {
+              this.lowBalanceNotifiedCalls.add(callId);
+              notify({
+                userId: outcome.payerId,
+                type: 'LOW_BALANCE',
+                title: 'Low coin balance',
+                body: `Less than 1 minute remaining (${outcome.balance} coins left). Recharge to continue calling.`,
+                channel: 'SOCIAL',
+                data: { deepLink: 'wallet', callId },
+              }).catch(() => {});
+            }
           }
         }
       }
@@ -600,6 +613,43 @@ class CallBillingManager {
         durationSecs: actualSecs,
       },
     );
+
+    // Send call_cancel & CALL_MISSED pushes for unanswered / cancelled / rejected ringing calls
+    const receiverUserId = call.initiatedBy === 'CREATOR' ? call.callerId : call.creator.userId;
+    const senderUserId = call.initiatedBy === 'CREATOR' ? call.creator.userId : call.callerId;
+    const upperReason = reason.toUpperCase();
+    if (['NO_ANSWER', 'CALLER_CANCELLED', 'USER_CANCELLED', 'CALL_TIMEOUT', 'REJECTED', 'CREATOR_DECLINED'].includes(upperReason)) {
+      notify({
+        userId: receiverUserId,
+        type: 'CALL_CANCEL',
+        title: 'Call cancelled',
+        body: '',
+        channel: 'CALL',
+        data: { callId, reason: upperReason },
+      }).catch(() => {});
+    }
+    if (['NO_ANSWER', 'CALLER_CANCELLED', 'USER_CANCELLED', 'CALL_TIMEOUT'].includes(upperReason)) {
+      const senderProfile = await prisma.userProfile.findUnique({
+        where: { userId: senderUserId },
+        select: { name: true },
+      });
+      const senderName = senderProfile?.name || 'LinkUp Member';
+      notify({
+        userId: receiverUserId,
+        type: 'CALL_MISSED',
+        title: 'Missed video call',
+        body: `You missed a video call from ${senderName}`,
+        actorUserId: senderUserId,
+        channel: 'SOCIAL',
+        data: {
+          deepLink: 'missed_call',
+          callId,
+          callerId: senderUserId,
+          callerName: senderName,
+          creatorId: call.creatorId,
+        },
+      }).catch(() => {});
+    }
   }
 
   private clearMemory(callId: string) {

@@ -6,6 +6,7 @@ import { sendIncomingCallPushNotification } from '../lib/firebaseAdmin.js';
 import { extractBearerUserId, getAppSettings, logStructured, requireAuth } from '../lib/settings.js';
 import { isBlockedBetween } from '../lib/profileHelpers.js';
 import { callBillingManager } from '../services/call-billing.manager.js';
+import { notify } from '../services/notification.service.js';
 
 export const callRouter = Router();
 
@@ -143,20 +144,24 @@ callRouter.post('/initiate', async (req, res) => {
       });
     }
 
-    if (creator.user.fcmToken) {
-      sendIncomingCallPushNotification({
-        fcmToken: creator.user.fcmToken,
+    notify({
+      userId: creator.userId,
+      type: 'INCOMING_CALL',
+      title: 'Incoming video call',
+      body: `${callerName} is calling you on LinkUp`,
+      actorUserId: String(callerId),
+      channel: 'CALL',
+      data: {
         callId: callSession.id,
         callerId: String(callerId),
         callerName,
-        callerAvatar,
-        callType: callSession.callType,
-        agoraAppId: tokens.appId,
-        agoraChannel: tokens.channelName,
-        agoraToken: tokens.creatorToken,
-        ratePerMin,
-      }).catch((err) => console.warn('[CallInitiate] FCM error:', err));
-    }
+        callerPhoto: callerAvatar,
+        callerAge: String(callerUser?.profile?.age ?? 22),
+        isInvite: 'false',
+        rateLabel: `${ratePerMin} Coins/min`,
+        readyToCall: 'true',
+      },
+    }).catch((err) => console.warn('[CallInitiate] FCM error:', err));
 
     return res.json({
       success: true,
@@ -263,23 +268,25 @@ callRouter.post('/invite-user', async (req, res) => {
       });
     }
 
-    let pushSent = false;
-    if (targetUser.fcmToken) {
-      const pushRes = await sendIncomingCallPushNotification({
-        fcmToken: targetUser.fcmToken,
+    await notify({
+      userId: targetUser.id,
+      type: 'INCOMING_CALL',
+      title: 'Incoming video call',
+      body: `${creatorName} is inviting you to a video call`,
+      actorUserId: creator.userId,
+      channel: 'CALL',
+      data: {
         callId: callSession.id,
         callerId: creator.userId,
         callerName: creatorName,
-        callerAvatar: creatorAvatar,
-        callType: callSession.callType,
-        agoraAppId: tokens.appId,
-        agoraChannel: tokens.channelName,
-        agoraToken: tokens.callerToken,
-        ratePerMin,
-        isCreatorInvite: true,
-      });
-      pushSent = pushRes.sent;
-    }
+        callerPhoto: creatorAvatar,
+        callerAge: String(creator.age ?? 22),
+        isInvite: 'true',
+        rateLabel: `${ratePerMin} Coins/min`,
+        readyToCall: 'true',
+      },
+    });
+    const pushSent = true;
 
     return res.json({
       success: true,

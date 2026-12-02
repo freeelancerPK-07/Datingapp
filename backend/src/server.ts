@@ -17,8 +17,12 @@ import { uploadRouter } from './routes/upload.routes.js';
 import { configRouter } from './routes/config.routes.js';
 import { paymentRouter, razorpayWebhookHandler } from './routes/payment.routes.js';
 import { usersRouter } from './routes/users.routes.js';
+import { notificationsRouter } from './routes/notifications.routes.js';
+import { devicesRouter } from './routes/devices.routes.js';
 import { clampExistingCreatorRates, ensureDefaultCoinPacks } from './lib/settings.js';
 import { backfillProfilePublishStatus } from './lib/profileHelpers.js';
+import { assertFirebaseAdminConfigured } from './lib/firebaseAdmin.js';
+import { runLikeDigestJob, runNotificationCleanupJob } from './services/notification.service.js';
 import { callBillingManager } from './services/call-billing.manager.js';
 
 dotenv.config();
@@ -58,6 +62,9 @@ app.use('/api/v1/creators/withdraw', sensitiveLimiter);
 app.use('/api/v1/calls/initiate', sensitiveLimiter);
 app.use('/api/v1/users/:id/block', sensitiveLimiter);
 app.use('/api/v1/users/:id/report', sensitiveLimiter);
+app.use('/api/v1/notifications', sensitiveLimiter);
+app.use('/api/v1/devices', sensitiveLimiter);
+app.use('/api/v1/creators/:id/request-call', sensitiveLimiter);
 
 // API Routes
 app.use('/api/v1/config', configRouter);
@@ -66,6 +73,8 @@ app.use('/api/v1/upload', uploadRouter);
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/profile', profileRouter);
 app.use('/api/v1/users', usersRouter);
+app.use('/api/v1/notifications', notificationsRouter);
+app.use('/api/v1/devices', devicesRouter);
 app.use('/api/v1/creators', creatorRouter);
 app.use('/api/v1/wallet', walletRouter);
 app.use('/api/v1/calls', callRouter);
@@ -167,11 +176,19 @@ const PORT = process.env.PORT || 5000;
 
 server.listen(Number(PORT), '0.0.0.0', async () => {
   console.log(`LinkUp Backend Server running on port ${PORT}`);
+  assertFirebaseAdminConfigured();
   try {
     await ensureDefaultCoinPacks();
     await clampExistingCreatorRates();
     await backfillProfilePublishStatus();
     callBillingManager.startReconciliationLoop(io);
+    runLikeDigestJob().catch(() => {});
+    setInterval(() => {
+      runLikeDigestJob().catch(() => {});
+    }, 15 * 60 * 1000);
+    setInterval(() => {
+      runNotificationCleanupJob().catch(() => {});
+    }, 24 * 60 * 60 * 1000);
   } catch (err) {
     console.error('[Startup] Init error:', err);
   }

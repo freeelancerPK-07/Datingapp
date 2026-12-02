@@ -56,6 +56,23 @@ export function isFirebaseAdminConfigured(): boolean {
   return getFirebaseAdminApp() !== null;
 }
 
+export function assertFirebaseAdminConfigured(): void {
+  const raw = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
+  if (!raw) {
+    console.error('[CRITICAL] FIREBASE_SERVICE_ACCOUNT_JSON is missing! Push notifications will NOT work.');
+    return;
+  }
+  const app = getFirebaseAdminApp();
+  if (!app) {
+    console.error('[CRITICAL] FIREBASE_SERVICE_ACCOUNT_JSON is invalid or failed to initialize Firebase Admin!');
+  }
+}
+
+export function getFirebaseMessaging() {
+  const app = getFirebaseAdminApp();
+  return app ? getMessaging(app) : null;
+}
+
 export async function verifyFirebaseIdToken(idToken: string): Promise<DecodedIdToken | null> {
   const app = getFirebaseAdminApp();
   if (!app) return null;

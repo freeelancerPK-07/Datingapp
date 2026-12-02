@@ -13,7 +13,7 @@ export const DEFAULT_COIN_PACKS = [
   { name: 'Mega', priceInr: 1999, coins: 2400, bonusLabel: '20% Bonus', isActive: true, showOnHome: false, sortOrder: 6 },
 ];
 
-export function logStructured(category: 'WALLET' | 'CALL' | 'PAYMENT' | 'CREATOR' | 'ADMIN' | 'PROFILE' | 'SAFETY', event: string, data: Record<string, unknown>) {
+export function logStructured(category: 'WALLET' | 'CALL' | 'PAYMENT' | 'CREATOR' | 'ADMIN' | 'PROFILE' | 'SAFETY' | 'PUSH', event: string, data: Record<string, unknown>) {
   console.log(JSON.stringify({
     ts: new Date().toISOString(),
     category,

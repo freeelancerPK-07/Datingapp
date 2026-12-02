@@ -297,10 +297,17 @@ profileRouter.put('/fcm-token', async (req, res) => {
       return res.status(400).json({ success: false, error: 'userId and fcmToken are required' });
     }
 
+    const cleanToken = String(fcmToken).trim();
+    const cleanUid = String(userId);
     await prisma.user.update({
-      where: { id: String(userId) },
-      data: { fcmToken: String(fcmToken).trim() },
+      where: { id: cleanUid },
+      data: { fcmToken: cleanToken },
     });
+    await prisma.deviceToken.upsert({
+      where: { token: cleanToken },
+      update: { userId: cleanUid, lastSeenAt: new Date() },
+      create: { userId: cleanUid, token: cleanToken, platform: 'android' },
+    }).catch(() => {});
 
     return res.json({ success: true });
   } catch (error: any) {
