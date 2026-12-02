@@ -95,6 +95,30 @@ interface UserRecord {
   createdAt: string;
   city: string;
   isCreator: boolean;
+  photoCount?: number;
+  isPublished?: boolean;
+  profileCompleteness?: number;
+}
+
+interface ReportRecord {
+  id: string;
+  reason: string;
+  note: string;
+  context: 'PROFILE' | 'CALL';
+  callId?: string | null;
+  status: 'OPEN' | 'REVIEWED' | 'ACTIONED';
+  adminNote?: string | null;
+  createdAt: string;
+  reporterId: string;
+  reporterName: string;
+  reportedUserId: string;
+  reportedUserName: string;
+  reportedUserActive: boolean;
+  reportedUserPhotos: string[];
+  reportedUserBio: string;
+  reportedUserCity: string;
+  reportedUserPhotoCount: number;
+  reportedUserPublished: boolean;
 }
 
 interface CreatorApplication {
@@ -218,7 +242,7 @@ interface RevenueSummary {
 export default function App() {
   // Navigation State
   const [activeMenu, setActiveMenu] = useState<
-    'dashboard' | 'users' | 'creators' | 'wallet' | 'payouts' | 'calls' | 'settings'
+    'dashboard' | 'users' | 'creators' | 'wallet' | 'payouts' | 'calls' | 'reports' | 'settings'
   >('dashboard');
 
   // Time Period State for Charts
@@ -257,6 +281,11 @@ export default function App() {
   const [revenueSummary, setRevenueSummary] = useState<RevenueSummary | null>(null);
   const [revDateFrom, setRevDateFrom] = useState('');
   const [revDateTo, setRevDateTo] = useState('');
+  const [reports, setReports] = useState<ReportRecord[]>([]);
+  const [reportStatusFilter, setReportStatusFilter] = useState<'ALL' | 'OPEN' | 'REVIEWED' | 'ACTIONED'>('OPEN');
+  const [reportReasonFilter, setReportReasonFilter] = useState<string>('ALL');
+  const [reportContextFilter, setReportContextFilter] = useState<'ALL' | 'PROFILE' | 'CALL'>('ALL');
+  const [selectedReport, setSelectedReport] = useState<ReportRecord | null>(null);
 
   // Coin Pack Modal State
   const [packModalOpen, setPackModalOpen] = useState(false);
@@ -459,6 +488,13 @@ export default function App() {
         const rv = await revRes.json();
         if (rv.summary) setRevenueSummary(rv.summary);
       }
+
+      // 11. Safety Reports
+      const repRes = await fetch(`${API_BASE}/admin/reports`);
+      if (repRes.ok) {
+        const rp = await repRes.json();
+        setReports(rp.data || []);
+      }
     } catch (e) {
       console.error('Error fetching admin data:', e);
       setApiConnected(false);
@@ -605,6 +641,31 @@ export default function App() {
       }
     } catch {
       showToast('Error rejecting payout');
+    }
+  };
+
+  const handleReportAction = async (
+    reportId: string,
+    action: 'DISMISS' | 'WARN' | 'SUSPEND' | 'REMOVE_PHOTO',
+    photoUrl?: string,
+    adminNote?: string
+  ) => {
+    try {
+      const res = await fetch(`${API_BASE}/admin/reports/${reportId}/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, photoUrl, adminNote }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(`Report action (${action}) applied`);
+        setSelectedReport(null);
+        loadDashboardData();
+      } else {
+        showToast(data.error || 'Failed to apply report action');
+      }
+    } catch {
+      showToast('Error applying report action');
     }
   };
 
@@ -847,6 +908,14 @@ export default function App() {
               badge={payouts.filter((p) => p.status === 'PENDING').length || undefined}
               badgeColor="bg-amber-500 text-white"
               onClick={() => setActiveMenu('payouts')}
+            />
+            <SidebarPill
+              icon={<ShieldAlert className="w-4 h-4" />}
+              label="Safety Reports"
+              active={activeMenu === 'reports'}
+              badge={reports.filter((r) => r.status === 'OPEN').length || undefined}
+              badgeColor="bg-rose-500 text-white"
+              onClick={() => setActiveMenu('reports')}
             />
             <SidebarPill
               icon={<Video className="w-4 h-4" />}
@@ -1503,6 +1572,7 @@ export default function App() {
                       <tr className="border-b border-slate-100 text-slate-400 font-extrabold uppercase tracking-wider text-[10px]">
                         <th className="pb-3 px-4">User Details</th>
                         <th className="pb-3 px-4">Role</th>
+                        <th className="pb-3 px-4">Profile</th>
                         <th className="pb-3 px-4">Wallet Balance</th>
                         <th className="pb-3 px-4">Status</th>
                         <th className="pb-3 px-4 text-right">Actions</th>
@@ -1535,6 +1605,22 @@ export default function App() {
                               >
                                 {u.isCreator ? 'CREATOR' : 'USER'}
                               </span>
+                            </td>
+                            <td className="py-4 px-4">
+                              <div className="space-y-1">
+                                <span
+                                  className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
+                                    u.isPublished
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-amber-100 text-amber-800'
+                                  }`}
+                                >
+                                  {u.isPublished ? 'Published' : 'Unpublished'}
+                                </span>
+                                <p className="text-[11px] text-slate-500 font-semibold">
+                                  {u.photoCount ?? 0}/6 photos · {u.profileCompleteness ?? 0}%
+                                </p>
+                              </div>
                             </td>
                             <td className="py-4 px-4 font-black text-slate-900 text-sm">
                               {u.walletBalance} Diamonds
@@ -1571,7 +1657,7 @@ export default function App() {
                         ))
                       ) : (
                         <tr>
-                          <td colSpan={5} className="py-12 text-center text-slate-400 font-semibold">
+                          <td colSpan={6} className="py-12 text-center text-slate-400 font-semibold">
                             No users found matching your search.
                           </td>
                         </tr>
@@ -2308,6 +2394,126 @@ export default function App() {
             </div>
           )}
 
+          {/* VIEW 7: SAFETY REPORTS */}
+          {activeMenu === 'reports' && (
+            <div className="space-y-6 max-w-7xl mx-auto">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h3 className="text-2xl font-black text-slate-900">Safety Reports & Moderation</h3>
+                  <p className="text-xs font-semibold text-slate-400">Review user/creator reports, inspect photos, warn, suspend, or remove photos</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={reportStatusFilter}
+                    onChange={(e) => setReportStatusFilter(e.target.value as any)}
+                    className="bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold"
+                  >
+                    <option value="ALL">All Statuses</option>
+                    <option value="OPEN">OPEN</option>
+                    <option value="REVIEWED">REVIEWED</option>
+                    <option value="ACTIONED">ACTIONED</option>
+                  </select>
+                  <select
+                    value={reportReasonFilter}
+                    onChange={(e) => setReportReasonFilter(e.target.value)}
+                    className="bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold"
+                  >
+                    <option value="ALL">All Reasons</option>
+                    <option value="FAKE_PROFILE">FAKE_PROFILE</option>
+                    <option value="INAPPROPRIATE_PHOTOS">INAPPROPRIATE_PHOTOS</option>
+                    <option value="HARASSMENT">HARASSMENT</option>
+                    <option value="UNDERAGE">UNDERAGE</option>
+                    <option value="OFF_PLATFORM_CONTACT">OFF_PLATFORM_CONTACT</option>
+                    <option value="SPAM">SPAM</option>
+                    <option value="OTHER">OTHER</option>
+                  </select>
+                  <select
+                    value={reportContextFilter}
+                    onChange={(e) => setReportContextFilter(e.target.value as any)}
+                    className="bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold"
+                  >
+                    <option value="ALL">All Contexts</option>
+                    <option value="PROFILE">PROFILE</option>
+                    <option value="CALL">CALL</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-100 text-slate-400 font-extrabold uppercase tracking-wider text-[10px]">
+                        <th className="pb-3 px-4">Reported User</th>
+                        <th className="pb-3 px-4">Reporter</th>
+                        <th className="pb-3 px-4">Reason / Context</th>
+                        <th className="pb-3 px-4">Note</th>
+                        <th className="pb-3 px-4">Status</th>
+                        <th className="pb-3 px-4 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {reports
+                        .filter((r) => reportStatusFilter === 'ALL' || r.status === reportStatusFilter)
+                        .filter((r) => reportReasonFilter === 'ALL' || r.reason === reportReasonFilter)
+                        .filter((r) => reportContextFilter === 'ALL' || r.context === reportContextFilter)
+                        .map((r) => (
+                          <tr key={r.id} className="hover:bg-slate-50/70 transition-all">
+                            <td className="py-3.5 px-4">
+                              <p className="font-bold text-slate-900">{r.reportedUserName}</p>
+                              <p className="text-[10px] text-slate-400">
+                                {r.reportedUserPhotoCount}/6 photos · {r.reportedUserActive ? 'Active' : 'Suspended'}
+                              </p>
+                            </td>
+                            <td className="py-3.5 px-4 font-semibold text-slate-700">{r.reporterName}</td>
+                            <td className="py-3.5 px-4">
+                              <span className="bg-rose-50 text-rose-700 text-[10px] font-black px-2 py-0.5 rounded-md">
+                                {r.reason}
+                              </span>
+                              <span className="ml-1.5 text-[10px] font-bold text-slate-500">({r.context})</span>
+                            </td>
+                            <td className="py-3.5 px-4 text-slate-600 max-w-xs truncate">{r.note || '-'}</td>
+                            <td className="py-3.5 px-4">
+                              <span
+                                className={`text-[10px] font-black px-2.5 py-0.5 rounded-full ${
+                                  r.status === 'OPEN'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : r.status === 'ACTIONED'
+                                    ? 'bg-rose-100 text-rose-800'
+                                    : 'bg-slate-100 text-slate-700'
+                                }`}
+                              >
+                                {r.status}
+                              </span>
+                            </td>
+                            <td className="py-3.5 px-4 text-right">
+                              <button
+                                onClick={() => setSelectedReport(r)}
+                                className="bg-black text-white text-[11px] font-black px-3 py-1.5 rounded-xl hover:bg-slate-800"
+                              >
+                                Inspect & Act
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      {reports
+                        .filter((r) => reportStatusFilter === 'ALL' || r.status === reportStatusFilter)
+                        .filter((r) => reportReasonFilter === 'ALL' || r.reason === reportReasonFilter)
+                        .filter((r) => reportContextFilter === 'ALL' || r.context === reportContextFilter)
+                        .length === 0 && (
+                        <tr>
+                          <td colSpan={6} className="py-10 text-center text-slate-400 font-semibold">
+                            No reports match the current filters.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* VIEW 6: APP SETTINGS */}
           {activeMenu === 'settings' && (
             <div className="space-y-6 max-w-4xl mx-auto">
@@ -2631,6 +2837,79 @@ export default function App() {
           )}
         </main>
       </div>
+
+      {/* Report Inspection & Action Modal */}
+      {selectedReport && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-2xl w-full shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <div>
+                <h4 className="text-base font-black text-slate-900">
+                  Report: {selectedReport.reportedUserName}
+                </h4>
+                <p className="text-xs text-slate-500">
+                  Reason: <strong>{selectedReport.reason}</strong> ({selectedReport.context}) · Reported by {selectedReport.reporterName}
+                </p>
+              </div>
+              <button onClick={() => setSelectedReport(null)} className="text-slate-400 hover:text-black">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {selectedReport.note && (
+              <div className="bg-slate-50 p-3 rounded-xl text-xs text-slate-700 border border-slate-200">
+                <strong>Reporter note:</strong> {selectedReport.note}
+              </div>
+            )}
+
+            <div className="text-xs text-slate-600">
+              <strong>Bio:</strong> {selectedReport.reportedUserBio || 'None'} · <strong>City:</strong> {selectedReport.reportedUserCity || 'N/A'} ·{' '}
+              <strong>Status:</strong> {selectedReport.reportedUserPublished ? 'Published' : 'Unpublished'} ({selectedReport.reportedUserPhotoCount}/6 photos)
+            </div>
+
+            <div>
+              <p className="text-xs font-bold text-slate-700 mb-2">Reported User Photos (click Remove to drop from profile)</p>
+              <div className="grid grid-cols-3 gap-3">
+                {selectedReport.reportedUserPhotos.map((photo, idx) => (
+                  <div key={idx} className="relative rounded-xl overflow-hidden border border-slate-200">
+                    <img src={photo} alt="" className="w-full h-28 object-cover" />
+                    <button
+                      onClick={() => handleReportAction(selectedReport.id, 'REMOVE_PHOTO', photo)}
+                      className="absolute bottom-1.5 right-1.5 bg-rose-600 text-white text-[10px] font-black px-2 py-1 rounded-lg shadow"
+                    >
+                      Remove Photo
+                    </button>
+                  </div>
+                ))}
+                {selectedReport.reportedUserPhotos.length === 0 && (
+                  <p className="col-span-3 text-xs text-slate-400">No photos on profile.</p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                onClick={() => handleReportAction(selectedReport.id, 'DISMISS')}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200"
+              >
+                Dismiss Report
+              </button>
+              <button
+                onClick={() => handleReportAction(selectedReport.id, 'WARN')}
+                className="px-4 py-2 rounded-xl text-xs font-black bg-amber-500 text-white hover:bg-amber-600"
+              >
+                Send Warning
+              </button>
+              <button
+                onClick={() => handleReportAction(selectedReport.id, 'SUSPEND')}
+                className="px-4 py-2 rounded-xl text-xs font-black bg-rose-600 text-white hover:bg-rose-700"
+              >
+                Suspend User
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Coin Pack Modal */}
       {packModalOpen && (
