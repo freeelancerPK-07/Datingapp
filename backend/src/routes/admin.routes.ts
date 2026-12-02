@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { deleteUserPermanently } from '../lib/userCleanup.js';
 import { ensureDefaultCoinPacks, logStructured, requireAdmin } from '../lib/settings.js';
+import { computeProfileCompleteness, normalizePhotos } from '../lib/profileHelpers.js';
 import { sendGenericPushNotification } from '../lib/firebaseAdmin.js';
 
 export const adminRouter = Router();
@@ -642,6 +643,9 @@ adminRouter.get('/users', async (req, res) => {
       createdAt: u.createdAt,
       city: u.profile?.city || 'India',
       isCreator: !!u.creator,
+      photoCount: u.profile?.photoCount ?? (u.profile?.galleryPhotos?.length ?? 0),
+      isPublished: u.profile?.isPublished ?? false,
+      profileCompleteness: u.profile?.profileCompleteness ?? 0,
     }));
 
     return res.json({ success: true, count: formatted.length, data: formatted });
@@ -1127,6 +1131,157 @@ adminRouter.get('/revenue-summary', async (req, res) => {
         totalCreatorBalancesCoins: creatorWallets._sum.balance ?? 0,
       },
     });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// =============================================================================
+// COLUMN 9: SAFETY REPORTS & MODERATION
+// =============================================================================
+
+adminRouter.get('/reports', async (req, res) => {
+  try {
+    const statusParam = req.query.status?.toString().toUpperCase();
+    const reasonParam = req.query.reason?.toString().toUpperCase();
+    const contextParam = req.query.context?.toString().toUpperCase();
+
+    const where: any = {};
+    if (statusParam && ['OPEN', 'REVIEWED', 'ACTIONED'].includes(statusParam)) {
+      where.status = statusParam;
+    }
+    if (reasonParam && reasonParam !== 'ALL') {
+      where.reason = reasonParam;
+    }
+    if (contextParam && ['PROFILE', 'CALL'].includes(contextParam)) {
+      where.context = contextParam;
+    }
+
+    const reports = await prisma.report.findMany({
+      where,
+      include: {
+        reporter: { include: { profile: { select: { name: true, avatarUrl: true } } } },
+        reportedUser: {
+          include: {
+            profile: true,
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+
+    const data = reports.map((r) => {
+      const rp = r.reportedUser.profile;
+      const photos = rp ? normalizePhotos(rp.galleryPhotos, rp.avatarUrl) : [];
+      return {
+        id: r.id,
+        reason: r.reason,
+        note: r.note,
+        context: r.context,
+        callId: r.callId,
+        status: r.status,
+        adminNote: r.adminNote,
+        createdAt: r.createdAt,
+        reporterId: r.reporterId,
+        reporterName: r.reporter.profile?.name || 'User',
+        reportedUserId: r.reportedUserId,
+        reportedUserName: rp?.name || 'User',
+        reportedUserActive: r.reportedUser.isActive,
+        reportedUserPhotos: photos,
+        reportedUserBio: rp?.bio || '',
+        reportedUserCity: rp?.city || '',
+        reportedUserPhotoCount: rp?.photoCount ?? photos.length,
+        reportedUserPublished: rp?.isPublished ?? photos.length === 6,
+      };
+    });
+
+    return res.json({ success: true, data });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+const reportActionSchema = z.object({
+  action: z.enum(['DISMISS', 'WARN', 'SUSPEND', 'REMOVE_PHOTO']),
+  photoUrl: z.string().optional(),
+  adminNote: z.string().trim().max(500).optional(),
+});
+
+adminRouter.post('/reports/:id/action', async (req, res) => {
+  try {
+    const id = String(req.params.id);
+    const parsed = reportActionSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ success: false, error: parsed.error.issues[0]?.message || 'Invalid action' });
+    }
+
+    const report = await prisma.report.findUnique({
+      where: { id },
+      include: { reportedUser: { include: { profile: true } } },
+    });
+    if (!report) {
+      return res.status(404).json({ success: false, error: 'Report not found' });
+    }
+
+    const { action, photoUrl, adminNote } = parsed.data;
+    const targetUserId = report.reportedUserId;
+
+    if (action === 'SUSPEND') {
+      await prisma.user.update({
+        where: { id: targetUserId },
+        data: { isActive: false },
+      });
+    } else if (action === 'REMOVE_PHOTO' && report.reportedUser.profile) {
+      const p = report.reportedUser.profile;
+      const currentPhotos = normalizePhotos(p.galleryPhotos, p.avatarUrl);
+      const nextPhotos = photoUrl
+        ? currentPhotos.filter((u) => u !== photoUrl)
+        : currentPhotos.slice(0, Math.max(0, currentPhotos.length - 1));
+      const photoCount = nextPhotos.length;
+      const isPublished = photoCount === 6;
+      const { completeness } = computeProfileCompleteness({
+        photoCount,
+        bio: p.bio,
+        prompts: p.prompts,
+        interests: p.interests,
+        work: p.work,
+        education: p.education,
+        lookingFor: p.lookingFor,
+        languages: p.languages,
+        phoneVerified: p.phoneVerified,
+        photoVerified: p.photoVerified,
+      });
+      await prisma.userProfile.update({
+        where: { userId: targetUserId },
+        data: {
+          galleryPhotos: nextPhotos,
+          avatarUrl: nextPhotos[0] || '',
+          photoCount,
+          isPublished,
+          profileCompleteness: completeness,
+        },
+      });
+    } else if (action === 'WARN' && report.reportedUser.fcmToken) {
+      sendGenericPushNotification({
+        fcmToken: report.reportedUser.fcmToken,
+        title: 'Safety Warning',
+        body: adminNote || 'Your profile received a safety warning. Please review LinkUp community guidelines.',
+        data: { type: 'SAFETY_WARNING' },
+      }).catch(() => {});
+    }
+
+    const nextStatus = action === 'DISMISS' ? 'REVIEWED' : 'ACTIONED';
+    const updatedReport = await prisma.report.update({
+      where: { id },
+      data: {
+        status: nextStatus,
+        ...(adminNote !== undefined && { adminNote }),
+      },
+    });
+
+    logStructured('ADMIN', 'REPORT_ACTIONED', { reportId: id, action, targetUserId });
+    return res.json({ success: true, report: updatedReport });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: error.message });
   }

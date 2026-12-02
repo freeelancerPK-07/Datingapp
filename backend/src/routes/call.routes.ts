@@ -1,8 +1,10 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { generateAgoraTokens, generateAgoraTokenForChannel, getAgoraConfig } from '../lib/agora.js';
 import { sendIncomingCallPushNotification } from '../lib/firebaseAdmin.js';
-import { getAppSettings, logStructured } from '../lib/settings.js';
+import { extractBearerUserId, getAppSettings, logStructured, requireAuth } from '../lib/settings.js';
+import { isBlockedBetween } from '../lib/profileHelpers.js';
 import { callBillingManager } from '../services/call-billing.manager.js';
 
 export const callRouter = Router();
@@ -40,8 +42,20 @@ callRouter.post('/initiate', async (req, res) => {
       include: { user: { include: { profile: true } } },
     });
 
-    if (!creator) {
+    if (!creator || !creator.user.isActive) {
       return res.status(404).json({ success: false, error: 'Creator not found' });
+    }
+
+    const callerAccount = await prisma.user.findUnique({
+      where: { id: String(callerId) },
+      select: { isActive: true },
+    });
+    if (!callerAccount || !callerAccount.isActive) {
+      return res.status(403).json({ success: false, error: 'Account suspended' });
+    }
+
+    if (await isBlockedBetween(String(callerId), creator.userId)) {
+      return res.status(403).json({ success: false, error: 'Cannot call this user' });
     }
 
     if (!creator.isOnline || !creator.isAvailable) {
@@ -182,7 +196,7 @@ callRouter.post('/invite-user', async (req, res) => {
       include: { user: { include: { profile: true } } },
     });
 
-    if (!creator) {
+    if (!creator || !creator.user.isActive) {
       return res.status(404).json({ success: false, error: 'Creator not found' });
     }
 
@@ -191,8 +205,20 @@ callRouter.post('/invite-user', async (req, res) => {
       include: { profile: true },
     });
 
-    if (!targetUser) {
+    if (!targetUser || !targetUser.isActive) {
       return res.status(404).json({ success: false, error: 'Target user not found' });
+    }
+
+    if (await isBlockedBetween(creator.userId, targetUser.id)) {
+      return res.status(403).json({ success: false, error: 'Cannot invite a blocked user' });
+    }
+
+    if (!targetUser.profile?.isPublished) {
+      return res.status(400).json({
+        success: false,
+        code: 'PROFILE_NOT_PUBLISHED',
+        error: 'This user has not published their 6-photo profile yet.',
+      });
     }
 
     const settings = await getAppSettings();
@@ -596,4 +622,68 @@ callRouter.get('/history', async (req, res) => {
     return res.status(500).json({ error: error.message });
   }
 });
+
+const rateUserSchema = z.object({
+  stars: z.number().int().min(1).max(5),
+  tags: z.array(z.string().trim().min(1).max(30)).max(6).optional().default([]),
+});
+
+/**
+ * POST /api/v1/calls/:id/rate-user
+ * Creator rates the fan/user once per completed call.
+ */
+callRouter.post('/:id/rate-user', requireAuth, async (req, res) => {
+  try {
+    const raterUserId = (req as any).userId as string;
+    const callId = String(req.params.id);
+
+    const parsed = rateUserSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        error: parsed.error.issues[0]?.message || 'Invalid rating payload',
+      });
+    }
+
+    const call = await prisma.callSession.findUnique({
+      where: { id: callId },
+      include: { creator: { select: { userId: true } } },
+    });
+
+    if (!call) {
+      return res.status(404).json({ success: false, error: 'Call not found' });
+    }
+    if (call.creator.userId !== raterUserId) {
+      return res.status(403).json({ success: false, error: 'Only the creator of this call can rate the fan' });
+    }
+
+    const existing = await prisma.userBehaviorRating.findUnique({ where: { callId } });
+    if (existing) {
+      return res.status(409).json({ success: false, error: 'You already rated this call' });
+    }
+
+    const targetUserId = call.payerId || call.callerId;
+    const rating = await prisma.userBehaviorRating.create({
+      data: {
+        callId,
+        raterCreatorId: raterUserId,
+        userId: targetUserId,
+        stars: parsed.data.stars,
+        tags: parsed.data.tags,
+      },
+    });
+
+    logStructured('CALL', 'USER_BEHAVIOR_RATED', {
+      callId,
+      raterUserId,
+      targetUserId,
+      stars: rating.stars,
+    });
+
+    return res.json({ success: true, rating });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 

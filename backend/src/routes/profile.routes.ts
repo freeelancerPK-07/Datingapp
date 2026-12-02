@@ -1,8 +1,221 @@
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
+import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { deleteUserPermanently } from '../lib/userCleanup.js';
+import { extractBearerUserId, logStructured } from '../lib/settings.js';
+import {
+  computeProfileCompleteness,
+  findOffPlatformContact,
+  normalizePhotos,
+} from '../lib/profileHelpers.js';
 
 export const profileRouter = Router();
+
+const promptItemSchema = z.object({
+  question: z.string().trim().min(1, 'Prompt question is required').max(150),
+  answer: z.string().trim().min(1, 'Prompt answer is required if a question is picked').max(150, 'Prompt answer must be at most 150 characters'),
+});
+
+const profileUpdateSchema = z.object({
+  userId: z.string().uuid().optional(),
+  name: z.string().trim().max(50).optional(),
+  age: z.union([z.number(), z.string()]).optional(),
+  bio: z.string().trim().max(150, 'Bio must be at most 150 characters').optional(),
+  work: z.string().trim().max(60, 'Work must be at most 60 characters').optional(),
+  education: z.string().trim().max(80, 'Education must be at most 80 characters').optional(),
+  heightCm: z.union([z.number().int().min(100).max(250), z.null()]).optional(),
+  lookingFor: z.string().trim().max(40).optional(),
+  prompts: z.array(promptItemSchema).max(3, 'Maximum 3 prompts are allowed').optional(),
+  city: z.string().trim().max(80).optional(),
+  state: z.string().trim().max(80).optional(),
+  country: z.string().trim().max(80).optional(),
+  avatarUrl: z.string().trim().optional(),
+  galleryPhotos: z.array(z.string().trim()).max(6, 'Maximum 6 photos are allowed').optional(),
+  interests: z.array(z.string().trim().min(1)).max(8, 'Maximum 8 interests are allowed').optional(),
+  languages: z.array(z.string().trim().min(1)).max(5, 'Maximum 5 languages are allowed').optional(),
+  hideCity: z.boolean().optional(),
+  hideOnlineStatus: z.boolean().optional(),
+  currentStep: z.number().int().min(1).max(10).optional(),
+  isCompleted: z.boolean().optional(),
+  publish: z.boolean().optional(),
+});
+
+async function handleProfileUpsert(req: Request, res: Response) {
+  try {
+    const authUserId = extractBearerUserId(req);
+    const parsed = profileUpdateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        error: parsed.error.issues[0]?.message || 'Invalid profile data',
+      });
+    }
+
+    const data = parsed.data;
+    const userId = authUserId || data.userId;
+    if (!userId) {
+      return res.status(400).json({ success: false, error: 'userId is required' });
+    }
+
+    let validatedAge: number | undefined;
+    if (data.age !== undefined && String(data.age).trim() !== '') {
+      const n = Number(data.age);
+      if (!Number.isInteger(n) || n < 18 || n > 99) {
+        return res.status(400).json({
+          success: false,
+          error: 'Age must be an integer between 18 and 99',
+        });
+      }
+      validatedAge = n;
+    }
+
+    if (data.bio !== undefined) {
+      const contactErr = findOffPlatformContact(data.bio);
+      if (contactErr) {
+        return res.status(400).json({ success: false, error: `Bio: ${contactErr}` });
+      }
+    }
+    if (data.work !== undefined) {
+      const contactErr = findOffPlatformContact(data.work);
+      if (contactErr) {
+        return res.status(400).json({ success: false, error: `Work: ${contactErr}` });
+      }
+    }
+    if (data.education !== undefined) {
+      const contactErr = findOffPlatformContact(data.education);
+      if (contactErr) {
+        return res.status(400).json({ success: false, error: `Education: ${contactErr}` });
+      }
+    }
+    if (data.prompts !== undefined) {
+      for (const p of data.prompts) {
+        const contactErr = findOffPlatformContact(p.answer);
+        if (contactErr) {
+          return res.status(400).json({ success: false, error: `Prompt: ${contactErr}` });
+        }
+      }
+    }
+
+    if (data.interests !== undefined && data.interests.length > 0 && data.interests.length < 3) {
+      return res.status(400).json({
+        success: false,
+        error: 'Select at least 3 interests (3 to 8 allowed)',
+      });
+    }
+
+    const existing = await prisma.userProfile.findUnique({ where: { userId } });
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { phoneVerified: true, isVerified: true },
+    });
+
+    const nextGalleryInput = data.galleryPhotos !== undefined ? data.galleryPhotos : existing?.galleryPhotos;
+    const nextAvatarInput = data.avatarUrl !== undefined ? data.avatarUrl : existing?.avatarUrl;
+    const normalizedPhotos = normalizePhotos(nextGalleryInput, nextAvatarInput);
+    const photoCount = normalizedPhotos.length;
+    const isPublished = photoCount === 6;
+
+    if (data.publish === true && photoCount !== 6) {
+      return res.status(400).json({
+        success: false,
+        error: 'Add all 6 photos to publish your profile',
+      });
+    }
+
+    const phoneVerified = existing?.phoneVerified || user?.phoneVerified || false;
+    const photoVerified = existing?.photoVerified || user?.isVerified || false;
+
+    const { completeness, hint } = computeProfileCompleteness({
+      photoCount,
+      bio: data.bio ?? existing?.bio,
+      prompts: data.prompts ?? existing?.prompts,
+      interests: data.interests ?? existing?.interests,
+      work: data.work ?? existing?.work,
+      education: data.education ?? existing?.education,
+      lookingFor: data.lookingFor ?? existing?.lookingFor,
+      languages: data.languages ?? existing?.languages,
+      phoneVerified,
+      photoVerified,
+    });
+
+    const profile = await prisma.userProfile.upsert({
+      where: { userId },
+      update: {
+        ...(data.name !== undefined && { name: data.name }),
+        ...(validatedAge !== undefined && { age: validatedAge }),
+        ...(data.bio !== undefined && { bio: data.bio }),
+        ...(data.work !== undefined && { work: data.work }),
+        ...(data.education !== undefined && { education: data.education }),
+        ...(data.heightCm !== undefined && { heightCm: data.heightCm }),
+        ...(data.lookingFor !== undefined && { lookingFor: data.lookingFor }),
+        ...(data.prompts !== undefined && { prompts: data.prompts }),
+        ...(data.city !== undefined && { city: data.city }),
+        ...(data.state !== undefined && { state: data.state }),
+        ...(data.country !== undefined && { country: data.country }),
+        ...(normalizedPhotos.length > 0 && { avatarUrl: normalizedPhotos[0] }),
+        ...(data.avatarUrl !== undefined && normalizedPhotos.length === 0 && { avatarUrl: '' }),
+        ...(data.galleryPhotos !== undefined && { galleryPhotos: normalizedPhotos }),
+        ...(data.interests !== undefined && { interests: data.interests }),
+        ...(data.languages !== undefined && { languages: data.languages }),
+        ...(data.hideCity !== undefined && { hideCity: data.hideCity }),
+        ...(data.hideOnlineStatus !== undefined && { hideOnlineStatus: data.hideOnlineStatus }),
+        ...(data.currentStep !== undefined && { currentStep: data.currentStep }),
+        ...(data.isCompleted !== undefined && { isCompleted: data.isCompleted }),
+        photoCount,
+        isPublished,
+        profileCompleteness: completeness,
+        phoneVerified,
+        photoVerified,
+        lastActiveAt: new Date(),
+      },
+      create: {
+        userId,
+        name: data.name || '',
+        age: validatedAge ?? 22,
+        bio: data.bio || '',
+        work: data.work ?? '',
+        education: data.education ?? '',
+        heightCm: data.heightCm ?? null,
+        lookingFor: data.lookingFor ?? 'Friendship',
+        prompts: data.prompts ?? undefined,
+        city: data.city || '',
+        state: data.state || '',
+        country: data.country || 'India',
+        avatarUrl: normalizedPhotos[0] || '',
+        galleryPhotos: normalizedPhotos,
+        interests: data.interests || [],
+        languages: data.languages || [],
+        hideCity: data.hideCity ?? false,
+        hideOnlineStatus: data.hideOnlineStatus ?? false,
+        photoCount,
+        isPublished,
+        profileCompleteness: completeness,
+        phoneVerified,
+        photoVerified,
+        currentStep: data.currentStep || 1,
+        isCompleted: data.isCompleted || false,
+      },
+    });
+
+    logStructured('PROFILE', 'PROFILE_SAVED', {
+      userId,
+      photoCount,
+      isPublished,
+      completeness,
+    });
+
+    return res.json({
+      success: true,
+      profile,
+      profileCompleteness: completeness,
+      completenessHint: hint,
+      photoCount,
+      isPublished,
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+}
 
 /**
  * GET /api/v1/profile/me?userId=...
@@ -10,13 +223,14 @@ export const profileRouter = Router();
  */
 profileRouter.get('/me', async (req, res) => {
   try {
-    const { userId } = req.query;
+    const authUserId = extractBearerUserId(req);
+    const userId = authUserId || (req.query.userId ? String(req.query.userId) : null);
     if (!userId) {
       return res.status(400).json({ error: 'userId is required' });
     }
 
     const user = await prisma.user.findUnique({
-      where: { id: String(userId) },
+      where: { id: userId },
       include: {
         profile: true,
         wallet: true,
@@ -27,6 +241,21 @@ profileRouter.get('/me', async (req, res) => {
       return res.status(404).json({ error: 'User not found' });
     }
 
+    const p = user.profile;
+    const photos = p ? normalizePhotos(p.galleryPhotos, p.avatarUrl) : [];
+    const { completeness, hint } = computeProfileCompleteness({
+      photoCount: photos.length,
+      bio: p?.bio,
+      prompts: p?.prompts,
+      interests: p?.interests,
+      work: p?.work,
+      education: p?.education,
+      lookingFor: p?.lookingFor,
+      languages: p?.languages,
+      phoneVerified: p?.phoneVerified || user.phoneVerified,
+      photoVerified: p?.photoVerified || user.isVerified,
+    });
+
     return res.json({
       success: true,
       user: {
@@ -35,7 +264,8 @@ profileRouter.get('/me', async (req, res) => {
         email: user.email,
         role: user.role,
         isVerified: user.isVerified,
-        profile: user.profile,
+        isActive: user.isActive,
+        profile: p ? { ...p, profileCompleteness: completeness, completenessHint: hint } : null,
         wallet: user.wallet,
       },
     });
@@ -45,129 +275,16 @@ profileRouter.get('/me', async (req, res) => {
 });
 
 /**
+ * PUT /api/v1/profile
+ * Full profile update with 6-photo publish rule, contact filter, and completeness calculation
+ */
+profileRouter.put('/', handleProfileUpsert);
+
+/**
  * PUT /api/v1/profile/onboarding
  * Save progressive onboarding data (10 steps)
  */
-profileRouter.put('/onboarding', async (req, res) => {
-  try {
-    const {
-      userId,
-      name,
-      age,
-      bio,
-      work,
-      lookingFor,
-      prompts,
-      city,
-      state,
-      country,
-      avatarUrl,
-      galleryPhotos,
-      interests,
-      languages,
-      currentStep,
-      isCompleted,
-    } = req.body;
-
-    if (!userId) {
-      return res.status(400).json({ error: 'userId is required' });
-    }
-
-    let validatedAge: number | undefined;
-    if (age !== undefined && age !== null && String(age).trim() !== '') {
-      const n = Number(age);
-      if (!Number.isInteger(n) || n < 18 || n > 99) {
-        return res.status(400).json({ success: false, error: 'Age must be an integer between 18 and 99' });
-      }
-      validatedAge = n;
-    }
-
-    let validatedWork: string | undefined;
-    if (work !== undefined && work !== null) {
-      const w = String(work).trim();
-      if (w.length > 60) {
-        return res.status(400).json({ success: false, error: 'Work must be at most 60 characters' });
-      }
-      validatedWork = w;
-    }
-
-    let validatedLookingFor: string | undefined;
-    if (lookingFor !== undefined && lookingFor !== null) {
-      validatedLookingFor = String(lookingFor).trim().slice(0, 40);
-    }
-
-    let validatedPrompts: Array<{ question: string; answer: string }> | undefined;
-    if (prompts !== undefined && prompts !== null) {
-      if (!Array.isArray(prompts)) {
-        return res.status(400).json({ success: false, error: 'Prompts must be an array' });
-      }
-      if (prompts.length > 3) {
-        return res.status(400).json({ success: false, error: 'Maximum 3 prompts are allowed' });
-      }
-      validatedPrompts = [];
-      for (const p of prompts) {
-        const q = String(p?.question || '').trim();
-        const a = String(p?.answer || '').trim();
-        if (!q || !a) {
-          return res.status(400).json({
-            success: false,
-            error: 'Each selected prompt must include both a question and a non-empty answer',
-          });
-        }
-        if (a.length > 150) {
-          return res.status(400).json({
-            success: false,
-            error: 'Prompt answer must be at most 150 characters',
-          });
-        }
-        validatedPrompts.push({ question: q, answer: a });
-      }
-    }
-
-    const profile = await prisma.userProfile.upsert({
-      where: { userId },
-      update: {
-        ...(name !== undefined && { name }),
-        ...(validatedAge !== undefined && { age: validatedAge }),
-        ...(bio !== undefined && { bio }),
-        ...(validatedWork !== undefined && { work: validatedWork }),
-        ...(validatedLookingFor !== undefined && { lookingFor: validatedLookingFor }),
-        ...(validatedPrompts !== undefined && { prompts: validatedPrompts }),
-        ...(city !== undefined && { city }),
-        ...(state !== undefined && { state }),
-        ...(country !== undefined && { country }),
-        ...(avatarUrl !== undefined && { avatarUrl }),
-        ...(galleryPhotos !== undefined && { galleryPhotos }),
-        ...(interests !== undefined && { interests }),
-        ...(languages !== undefined && { languages }),
-        ...(currentStep !== undefined && { currentStep }),
-        ...(isCompleted !== undefined && { isCompleted }),
-      },
-      create: {
-        userId,
-        name: name || '',
-        age: validatedAge ?? 22,
-        bio: bio || '',
-        work: validatedWork ?? '',
-        lookingFor: validatedLookingFor ?? 'Video Hangouts',
-        prompts: validatedPrompts ?? undefined,
-        city: city || '',
-        state: state || '',
-        country: country || 'India',
-        avatarUrl: avatarUrl || '',
-        galleryPhotos: galleryPhotos || [],
-        interests: interests || [],
-        languages: languages || [],
-        currentStep: currentStep || 1,
-        isCompleted: isCompleted || false,
-      },
-    });
-
-    return res.json({ success: true, profile });
-  } catch (error: any) {
-    return res.status(500).json({ error: error.message });
-  }
-});
+profileRouter.put('/onboarding', handleProfileUpsert);
 
 /**
  * PUT /api/v1/profile/fcm-token

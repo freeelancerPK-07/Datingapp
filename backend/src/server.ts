@@ -16,7 +16,9 @@ import { adminRouter } from './routes/admin.routes.js';
 import { uploadRouter } from './routes/upload.routes.js';
 import { configRouter } from './routes/config.routes.js';
 import { paymentRouter, razorpayWebhookHandler } from './routes/payment.routes.js';
+import { usersRouter } from './routes/users.routes.js';
 import { clampExistingCreatorRates, ensureDefaultCoinPacks } from './lib/settings.js';
+import { backfillProfilePublishStatus } from './lib/profileHelpers.js';
 import { callBillingManager } from './services/call-billing.manager.js';
 
 dotenv.config();
@@ -54,6 +56,8 @@ app.use('/api/v1/auth', sensitiveLimiter);
 app.use('/api/v1/payments', sensitiveLimiter);
 app.use('/api/v1/creators/withdraw', sensitiveLimiter);
 app.use('/api/v1/calls/initiate', sensitiveLimiter);
+app.use('/api/v1/users/:id/block', sensitiveLimiter);
+app.use('/api/v1/users/:id/report', sensitiveLimiter);
 
 // API Routes
 app.use('/api/v1/config', configRouter);
@@ -61,6 +65,7 @@ app.use('/api/v1/payments', paymentRouter);
 app.use('/api/v1/upload', uploadRouter);
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/profile', profileRouter);
+app.use('/api/v1/users', usersRouter);
 app.use('/api/v1/creators', creatorRouter);
 app.use('/api/v1/wallet', walletRouter);
 app.use('/api/v1/calls', callRouter);
@@ -165,6 +170,7 @@ server.listen(Number(PORT), '0.0.0.0', async () => {
   try {
     await ensureDefaultCoinPacks();
     await clampExistingCreatorRates();
+    await backfillProfilePublishStatus();
     callBillingManager.startReconciliationLoop(io);
   } catch (err) {
     console.error('[Startup] Init error:', err);

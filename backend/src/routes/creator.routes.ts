@@ -3,7 +3,8 @@ import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
-import { getAppSettings, logStructured, requireAuth } from '../lib/settings.js';
+import { extractBearerUserId, getAppSettings, logStructured, requireAuth } from '../lib/settings.js';
+import { getBlockedUserIds } from '../lib/profileHelpers.js';
 
 export const creatorRouter = Router();
 
@@ -45,12 +46,15 @@ const sanitizeUrl = (url: string) => {
  * GET /api/v1/creators
  * Get all active, approved creators for the home feed
  */
-creatorRouter.get('/', async (_req, res) => {
+creatorRouter.get('/', async (req, res) => {
   try {
+    const viewerId = extractBearerUserId(req);
+    const blockedIds = viewerId ? await getBlockedUserIds(viewerId) : new Set<string>();
     const creators = await prisma.creator.findMany({
       where: {
         isActive: true,
         isApproved: true,
+        user: { isActive: true },
       },
       include: {
         user: {
@@ -972,54 +976,86 @@ creatorRouter.get('/studio-stats', async (req, res) => {
     };
 
     // Query real user interactions (likes & follows) for this creator
-    const interactions = await prisma.creatorInteraction.findMany({
-      where: {
-        creatorId: creator.id,
-        OR: [{ liked: true }, { followed: true }],
-      },
-      include: {
-        user: {
-          include: { profile: true },
+    const [blockedIds, interactions] = await Promise.all([
+      getBlockedUserIds(creator.userId),
+      prisma.creatorInteraction.findMany({
+        where: {
+          creatorId: creator.id,
+          OR: [{ liked: true }, { followed: true }],
         },
-      },
-      orderBy: { updatedAt: 'desc' },
-      take: 50,
-    });
+        include: {
+          user: {
+            include: {
+              profile: true,
+              wallet: { select: { balance: true } },
+            },
+          },
+        },
+        orderBy: { updatedAt: 'desc' },
+        take: 100,
+      }),
+    ]);
 
-    const fansList = interactions.map((item) => {
-      const p = item.user.profile;
-      const rawGallery = (p?.galleryPhotos || []).map(sanitizeUrl).filter(Boolean);
-      const rawAvatar = sanitizeUrl(p?.avatarUrl || rawGallery[0] || '');
-      const actionType =
-        item.liked && item.followed
-          ? 'Liked & Followed you'
-          : item.followed
-            ? 'Started Following you'
-            : 'Liked your profile';
-      return {
-        id: item.id,
-        userId: item.userId,
-        name: p?.name || 'LinkUp Member',
-        age: p?.age || 22,
-        avatar: rawAvatar,
-        city: p?.city || 'India',
-        state: p?.state || '',
-        country: p?.country || 'India',
-        bio: p?.bio || '',
-        work: p?.work || '',
-        lookingFor: p?.lookingFor || 'Video Hangouts',
-        prompts: p?.prompts ?? [],
-        galleryPhotos: rawGallery.length > 0 ? rawGallery : (rawAvatar ? [rawAvatar] : []),
-        interests: p?.interests || [],
-        languages: p?.languages || [],
-        type: actionType,
-        action: item.followed ? 'follow' : 'like',
-        liked: item.liked,
-        followed: item.followed,
-        time: formatRelativeTime(item.updatedAt),
-        timestamp: item.updatedAt.getTime(),
-      };
-    });
+    const hhRate = computeEffectiveRate(
+      creator.videoCallPrice,
+      creator.happyHourUntil,
+      settings.happyHourDiscountPercent,
+    ).effectiveRatePerMin;
+    const minRequiredCoins = hhRate * settings.minBalanceMinutes;
+
+    const fansList = interactions
+      .filter((item) => {
+        if (blockedIds.has(item.userId)) return false;
+        if (!item.user.isActive) return false;
+        const p = item.user.profile;
+        return Boolean(p?.isPublished);
+      })
+      .map((item) => {
+        const p = item.user.profile;
+        const rawGallery = (p?.galleryPhotos || []).map(sanitizeUrl).filter(Boolean);
+        const rawAvatar = sanitizeUrl(p?.avatarUrl || rawGallery[0] || '');
+        const actionType =
+          item.liked && item.followed
+            ? 'Liked & Followed you'
+            : item.followed
+              ? 'Started Following you'
+              : 'Liked your profile';
+        const canAffordCall = (item.user.wallet?.balance ?? 0) >= minRequiredCoins;
+        return {
+          id: item.id,
+          userId: item.userId,
+          name: p?.name || 'LinkUp Member',
+          age: p?.age || 22,
+          avatar: rawAvatar,
+          city: p?.hideCity ? '' : (p?.city || 'India'),
+          state: p?.state || '',
+          country: p?.country || 'India',
+          bio: p?.bio || '',
+          work: p?.work || '',
+          education: p?.education || '',
+          lookingFor: p?.lookingFor || 'Video Hangouts',
+          prompts: p?.prompts ?? [],
+          galleryPhotos: rawGallery.length > 0 ? rawGallery : (rawAvatar ? [rawAvatar] : []),
+          interests: p?.interests || [],
+          languages: p?.languages || [],
+          canAffordCall,
+          profileCompleteness: p?.profileCompleteness ?? 0,
+          type: actionType,
+          action: item.followed ? 'follow' : 'like',
+          liked: item.liked,
+          followed: item.followed,
+          time: formatRelativeTime(item.updatedAt),
+          timestamp: item.updatedAt.getTime(),
+        };
+      })
+      .sort((a, b) => {
+        if (a.canAffordCall !== b.canAffordCall) return a.canAffordCall ? -1 : 1;
+        if (a.profileCompleteness !== b.profileCompleteness) {
+          return b.profileCompleteness - a.profileCompleteness;
+        }
+        return b.timestamp - a.timestamp;
+      })
+      .slice(0, 50);
 
     const realLikesCount = creator.likesCount;
     const realFollowersCount = creator.followers && !creator.followers.includes('K') ? creator.followers : '0';

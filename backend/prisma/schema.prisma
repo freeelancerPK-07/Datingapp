@@ -81,6 +81,27 @@ enum CreatorStatus {
   SUSPENDED
 }
 
+enum ReportReason {
+  FAKE_PROFILE
+  INAPPROPRIATE_PHOTOS
+  HARASSMENT
+  UNDERAGE
+  SPAM
+  OFF_PLATFORM_CONTACT
+  OTHER
+}
+
+enum ReportContext {
+  PROFILE
+  CALL
+}
+
+enum ReportStatus {
+  OPEN
+  REVIEWED
+  ACTIONED
+}
+
 model User {
   id                  String               @id @default(uuid()) @db.Uuid
   phone               String?              @unique
@@ -103,31 +124,47 @@ model User {
   receivedMessages    ChatMessage[]        @relation("ReceivedMessages")
   creatorApplications CreatorApplication[]
   creatorInteractions CreatorInteraction[]
+  blocksInitiated     Block[]              @relation("BlockerUser")
+  blocksReceived      Block[]              @relation("BlockedUser")
+  reportsFiled        Report[]             @relation("ReporterUser")
+  reportsReceived     Report[]             @relation("ReportedUser")
+  behaviorRatingsGiven UserBehaviorRating[] @relation("RaterCreatorUser")
+  behaviorRatingsReceived UserBehaviorRating[] @relation("RatedUser")
 
   @@map("users")
 }
 
 model UserProfile {
-  id             String   @id @default(uuid()) @db.Uuid
-  userId         String   @unique @db.Uuid
-  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name           String   @default("")
-  age            Int      @default(22)
-  bio            String   @default("")
-  work           String   @default("")
-  lookingFor     String   @default("Video Hangouts")
-  prompts        Json?
-  city           String   @default("")
-  state          String   @default("")
-  country        String   @default("India")
-  avatarUrl      String   @default("")
-  galleryPhotos  String[] @default([])
-  interests      String[] @default([])
-  languages      String[] @default([])
-  isCompleted    Boolean  @default(false)
-  currentStep    Int      @default(1)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id                  String   @id @default(uuid()) @db.Uuid
+  userId              String   @unique @db.Uuid
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name                String   @default("")
+  age                 Int      @default(22)
+  bio                 String   @default("")
+  work                String   @default("")
+  education           String   @default("")
+  heightCm            Int?
+  lookingFor          String   @default("Video Hangouts")
+  prompts             Json?
+  city                String   @default("")
+  state               String   @default("")
+  country             String   @default("India")
+  avatarUrl           String   @default("")
+  galleryPhotos       String[] @default([])
+  interests           String[] @default([])
+  languages           String[] @default([])
+  hideCity            Boolean  @default(false)
+  hideOnlineStatus    Boolean  @default(false)
+  profileCompleteness Int      @default(0)
+  phoneVerified       Boolean  @default(false)
+  photoVerified       Boolean  @default(false)
+  lastActiveAt        DateTime @default(now())
+  photoCount          Int      @default(0)
+  isPublished         Boolean  @default(false)
+  isCompleted         Boolean  @default(false)
+  currentStep         Int      @default(1)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 
   @@map("user_profiles")
 }
@@ -412,4 +449,66 @@ model OtpRequest {
   updatedAt   DateTime @updatedAt
 
   @@map("otp_requests")
+}
+
+model Block {
+  id        String   @id @default(uuid()) @db.Uuid
+  blockerId String   @db.Uuid
+  blockedId String   @db.Uuid
+  blocker   User     @relation("BlockerUser", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked   User     @relation("BlockedUser", fields: [blockedId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
+  @@map("blocks")
+}
+
+model Report {
+  id             String        @id @default(uuid()) @db.Uuid
+  reporterId     String        @db.Uuid
+  reportedUserId String        @db.Uuid
+  reporter       User          @relation("ReporterUser", fields: [reporterId], references: [id], onDelete: Cascade)
+  reportedUser   User          @relation("ReportedUser", fields: [reportedUserId], references: [id], onDelete: Cascade)
+  reason         ReportReason
+  note           String        @default("")
+  context        ReportContext @default(PROFILE)
+  callId         String?       @db.Uuid
+  status         ReportStatus  @default(OPEN)
+  adminNote      String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([reportedUserId])
+  @@index([status])
+  @@map("reports")
+}
+
+model UserBehaviorRating {
+  id             String   @id @default(uuid()) @db.Uuid
+  callId         String   @unique @db.Uuid
+  raterCreatorId String   @db.Uuid
+  userId         String   @db.Uuid
+  raterCreator   User     @relation("RaterCreatorUser", fields: [raterCreatorId], references: [id], onDelete: Cascade)
+  user           User     @relation("RatedUser", fields: [userId], references: [id], onDelete: Cascade)
+  stars          Int
+  tags           String[] @default([])
+  createdAt      DateTime @default(now())
+
+  @@index([userId])
+  @@map("user_behavior_ratings")
+}
+
+model CreatorReview {
+  id                String   @id @default(uuid()) @db.Uuid
+  callId            String?  @unique @db.Uuid
+  creatorId         String   @db.Uuid
+  reviewerId        String   @db.Uuid
+  reviewerFirstName String
+  stars             Int
+  comment           String   @default("")
+  createdAt         DateTime @default(now())
+
+  @@index([creatorId])
+  @@map("creator_reviews")
 }

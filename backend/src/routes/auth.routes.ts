@@ -67,6 +67,13 @@ authRouter.post('/phone/verify-otp', async (req, res) => {
 
     let isNewUser = false;
 
+    if (user && !user.isActive) {
+      return res.status(403).json({
+        success: false,
+        error: 'Your account has been suspended. Please contact support.',
+      });
+    }
+
     if (!user) {
       isNewUser = true;
       user = await prisma.user.create({
@@ -87,6 +94,13 @@ authRouter.post('/phone/verify-otp', async (req, res) => {
           },
         },
         include: { profile: true, wallet: true },
+      });
+    }
+
+    if (!user.isActive) {
+      return res.status(403).json({
+        success: false,
+        error: 'Your account has been suspended. Please contact support.',
       });
     }
 
@@ -165,6 +179,13 @@ authRouter.post('/phone/msg91-login', async (req, res) => {
     });
 
     let isNewUser = false;
+    if (user && !user.isActive) {
+      return res.status(403).json({
+        success: false,
+        error: 'Your account has been suspended. Please contact support.',
+      });
+    }
+
     if (!user) {
       isNewUser = true;
       user = await prisma.user.create({
@@ -333,8 +354,22 @@ authRouter.post('/login', async (req, res) => {
       include: { profile: true, wallet: true },
     });
 
+    if (user && !user.isActive) {
+      return res.status(403).json({
+        success: false,
+        error: 'Your account has been suspended. Please contact support.',
+      });
+    }
+
     if (!user) {
       return res.status(401).json({ success: false, error: 'No account found with this email. Please check or sign up.' });
+    }
+
+    if (!user.isActive) {
+      return res.status(403).json({
+        success: false,
+        error: 'Your account has been suspended. Please contact support.',
+      });
     }
 
     // Verify password if hash exists
@@ -414,6 +449,13 @@ authRouter.post('/firebase-sync', async (req, res) => {
 
     let isNewUser = false;
 
+    if (user && !user.isActive) {
+      return res.status(403).json({
+        success: false,
+        error: 'Your account has been suspended. Please contact support.',
+      });
+    }
+
     if (!user) {
       isNewUser = true;
       user = await prisma.user.create({
@@ -435,6 +477,13 @@ authRouter.post('/firebase-sync', async (req, res) => {
           },
         },
         include: { profile: true, wallet: true, creator: true },
+      });
+    }
+
+    if (user && !user.isActive) {
+      return res.status(403).json({
+        success: false,
+        error: 'Your account has been suspended. Please contact support.',
       });
     }
 
@@ -501,6 +550,13 @@ authRouter.get('/me', async (req, res) => {
       where: { id: userId },
       include: { profile: true, wallet: true, creator: true },
     });
+
+    if (user && !user.isActive) {
+      return res.status(403).json({
+        success: false,
+        error: 'Your account has been suspended. Please contact support.',
+      });
+    }
 
     if (!user) {
       return res.status(404).json({ success: false, error: 'User session not found' });
