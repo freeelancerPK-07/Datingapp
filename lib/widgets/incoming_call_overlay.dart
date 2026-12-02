@@ -21,9 +21,11 @@ class IncomingCallOverlay extends StatefulWidget {
 }
 
 class _IncomingCallOverlayState extends State<IncomingCallOverlay>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late AnimationController _rippleController;
   Timer? _hapticTimer;
+  Timer? _autoDismissTimer;
+  StreamSubscription<Map<String, dynamic>>? _callEndedSub;
   final FlutterRingtonePlayer _ringtonePlayer = FlutterRingtonePlayer();
   bool _isResponding = false;
   bool _isAccepting = false;
@@ -31,33 +33,64 @@ class _IncomingCallOverlayState extends State<IncomingCallOverlay>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _rippleController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 2200),
     )..repeat();
 
-    _startRingtone();
+    final prefs = AppState.instance.notificationPrefs;
+    final isQuiet = prefs.isQuietHoursNow();
+    final call = AppState.instance.incomingCall;
+    final allowVibrate = (call?['vibrate'] != false) && prefs.vibrate && !isQuiet;
 
-    // Subtle real-time ringing haptic pulse on hardware devices
-    try {
-      HapticFeedback.mediumImpact();
-    } catch (_) {}
-    _hapticTimer = Timer.periodic(const Duration(seconds: 2), (_) {
-      if (!mounted || _isResponding) return;
+    if (!isQuiet) {
+      _startRingtone();
+    }
+
+    if (allowVibrate) {
       try {
-        HapticFeedback.lightImpact();
+        HapticFeedback.mediumImpact();
       } catch (_) {}
+      _hapticTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+        if (!mounted || _isResponding) return;
+        try {
+          HapticFeedback.lightImpact();
+        } catch (_) {}
+      });
+    }
+
+    // Auto-dismiss at 30 seconds if unanswered
+    _autoDismissTimer = Timer(const Duration(seconds: 30), () {
+      if (!mounted || _isResponding) return;
+      final activeCall = AppState.instance.incomingCall;
+      final cid = activeCall?['callId']?.toString() ?? '';
+      _stopRingtone();
+      _hapticTimer?.cancel();
+      AppState.instance.dismissIncomingCall(callId: cid);
+      if (cid.isNotEmpty) {
+        ApiService.instance.rejectCall(cid, reason: 'NO_ANSWER');
+      }
+    });
+
+    // Dismiss immediately on socket call:ended
+    _callEndedSub = AppState.instance.onCallEnded.listen((data) {
+      final activeCall = AppState.instance.incomingCall;
+      final cid = activeCall?['callId']?.toString() ?? '';
+      if (cid.isNotEmpty && data['callId']?.toString() == cid) {
+        _stopRingtone();
+        _hapticTimer?.cancel();
+        _autoDismissTimer?.cancel();
+        AppState.instance.dismissIncomingCall(callId: cid);
+      }
     });
   }
 
   void _startRingtone() {
     if (kIsWeb) return;
     try {
-      _ringtonePlayer.play(
-        fromAsset: 'assets/audio/ringtone.wav',
-        ios: IosSounds.electronic,
+      _ringtonePlayer.playRingtone(
         looping: true,
-        volume: 0.9,
         asAlarm: false,
       );
     } catch (e) {
@@ -73,9 +106,19 @@ class _IncomingCallOverlayState extends State<IncomingCallOverlay>
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _stopRingtone();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _stopRingtone();
     _hapticTimer?.cancel();
+    _autoDismissTimer?.cancel();
+    _callEndedSub?.cancel();
     _rippleController.dispose();
     super.dispose();
   }
@@ -427,29 +470,53 @@ class _IncomingCallOverlayState extends State<IncomingCallOverlay>
 
                         const SizedBox(height: 16),
 
-                        // Clean minimal rate indicator
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const CoinIcon(size: 14),
-                              const SizedBox(width: 6),
-                              Text(
-                                'Earn $rate Coins / min',
-                                style: GoogleFonts.plusJakartaSans(
-                                  color: Colors.white.withValues(alpha: 0.92),
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
+                        // Clean minimal rate & Ready to call indicator
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            if (AppState.instance.isCreator && incoming['readyToCall'] == true)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF10B981).withValues(alpha: 0.22),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.5)),
+                                ),
+                                child: Text(
+                                  'Ready to call',
+                                  style: GoogleFonts.plusJakartaSans(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
-                            ],
-                          ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const CoinIcon(size: 14),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'Earn $rate Coins / min',
+                                    style: GoogleFonts.plusJakartaSans(
+                                      color: Colors.white.withValues(alpha: 0.92),
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
 
                         const Spacer(flex: 3),

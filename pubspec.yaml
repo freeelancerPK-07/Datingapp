@@ -50,6 +50,7 @@ dependencies:
   sendotp_flutter_sdk: ^0.0.2
   razorpay_flutter: ^1.4.7
   socket_io_client: ^3.1.6
+  android_intent_plus: ^6.1.0
 
 dev_dependencies:
   flutter_test:

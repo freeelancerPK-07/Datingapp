@@ -8,6 +8,7 @@ import 'package:version1/screens/become_creator_screen.dart';
 import 'package:version1/screens/creator_detail_screen.dart';
 import 'package:version1/screens/creator_profile_sheet.dart';
 import 'package:version1/screens/liked_saved_screen.dart';
+import 'package:version1/screens/notification_center_screen.dart';
 import 'package:version1/screens/profile_self_screen.dart';
 import 'package:version1/screens/recharge_packages_sheet.dart';
 import 'package:version1/screens/video_calls_screen.dart';
@@ -1088,6 +1089,50 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
 
                       const Spacer(),
+
+                      // Notification Bell Icon with Unread Badge
+                      GestureDetector(
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const NotificationCenterScreen()),
+                        ),
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.18),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(Icons.notifications_none_rounded, color: Colors.white, size: 20),
+                            ),
+                            if (appState.unreadNotificationCount > 0)
+                              Positioned(
+                                right: -2,
+                                top: -2,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFEF4444),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    appState.unreadNotificationCount > 99
+                                        ? '99+'
+                                        : '${appState.unreadNotificationCount}',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
 
                       // Creator Studio Button (Only shown if creator; empty for normal users)
                       if (appState.isCreator) ...[

@@ -963,4 +963,129 @@ class ApiService {
       return {'success': false, 'error': e.toString()};
     }
   }
+
+  // ---------------------------------------------------------------------------
+  // 8. Notifications, Prefs, Device Tokens & Request-a-Call
+  // ---------------------------------------------------------------------------
+  Future<Map<String, dynamic>> fetchNotificationPrefs() async {
+    try {
+      final res = await http.get(
+        Uri.parse('$baseUrl/notifications/prefs'),
+        headers: _headers,
+      );
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (e) {
+      debugPrint('[ApiService] fetchNotificationPrefs error: $e');
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>> updateNotificationPrefs(Map<String, dynamic> prefs) async {
+    try {
+      final res = await http.put(
+        Uri.parse('$baseUrl/notifications/prefs'),
+        headers: _headers,
+        body: jsonEncode(prefs),
+      );
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (e) {
+      debugPrint('[ApiService] updateNotificationPrefs error: $e');
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>> fetchNotifications({String? cursor, int limit = 20}) async {
+    try {
+      final q = cursor != null && cursor.isNotEmpty
+          ? '?cursor=$cursor&limit=$limit'
+          : '?limit=$limit';
+      final res = await http.get(
+        Uri.parse('$baseUrl/notifications$q'),
+        headers: _headers,
+      );
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (e) {
+      debugPrint('[ApiService] fetchNotifications error: $e');
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  Future<int> fetchUnreadNotificationCount() async {
+    try {
+      final res = await http.get(
+        Uri.parse('$baseUrl/notifications/unread-count'),
+        headers: _headers,
+      );
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        return (data['unreadCount'] as num?)?.toInt() ?? 0;
+      }
+    } catch (_) {}
+    return 0;
+  }
+
+  Future<Map<String, dynamic>> markNotificationsRead({List<String>? ids, bool all = false}) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/notifications/read'),
+        headers: _headers,
+        body: jsonEncode({
+          'ids': ?ids,
+          if (all) 'all': true,
+        }),
+      );
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  Future<bool> registerDeviceToken({
+    required String token,
+    String platform = 'android',
+    String appVersion = '1.0.0',
+    required int tzOffsetMinutes,
+  }) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/devices'),
+        headers: _headers,
+        body: jsonEncode({
+          'token': token,
+          'platform': platform,
+          'appVersion': appVersion,
+          'tzOffsetMinutes': tzOffsetMinutes,
+        }),
+      );
+      return res.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> deleteDeviceToken(String token) async {
+    try {
+      await http.delete(
+        Uri.parse('$baseUrl/devices/${Uri.encodeComponent(token)}'),
+        headers: _headers,
+      );
+    } catch (_) {}
+  }
+
+  Future<Map<String, dynamic>> requestCreatorCall(String creatorId) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/creators/$creatorId/request-call'),
+        headers: _headers,
+      );
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic>) {
+        decoded['statusCode'] = res.statusCode;
+        return decoded;
+      }
+      return {'success': false, 'statusCode': res.statusCode};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
 }

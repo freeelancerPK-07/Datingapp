@@ -64,6 +64,8 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
   String _availability = 'ONLINE';
   String _lastActiveAgo = '';
   String? _targetUserId;
+  bool _isRequestingCall = false;
+  bool _requestSent = false;
 
   // Platform Standard Services with Duration Options (PRD Section Pricing)
   late final List<ServiceOption> _services;
@@ -1342,8 +1344,55 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
     );
   }
 
+  Future<void> _requestCreatorCall() async {
+    if (_isRequestingCall || _requestSent) return;
+    setState(() => _isRequestingCall = true);
+    final res = await ApiService.instance.requestCreatorCall(widget.creator.id);
+    if (!mounted) return;
+    setState(() => _isRequestingCall = false);
+
+    if (res['sent'] == true || res['success'] == true) {
+      setState(() => _requestSent = true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Request sent. You can request this creator once per hour.'),
+          backgroundColor: LinkUpTheme.primaryTeal,
+        ),
+      );
+    } else if (res['statusCode'] == 409 || res['code'] == 'CREATOR_ONLINE') {
+      setState(() => _availability = 'ONLINE');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Creator is online now! You can book a call directly.'),
+          backgroundColor: LinkUpTheme.primaryTeal,
+        ),
+      );
+    } else if (res['statusCode'] == 429) {
+      final secs = (res['retryAfterSeconds'] as num?)?.toInt() ?? 0;
+      final mins = (secs / 60).ceil();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            mins > 0
+                ? 'Please wait ~$mins min before requesting again.'
+                : (res['error']?.toString() ?? 'Request limit reached.'),
+          ),
+          backgroundColor: const Color(0xFFD97706),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res['error']?.toString() ?? 'Could not send request.'),
+          backgroundColor: const Color(0xFFDC2626),
+        ),
+      );
+    }
+  }
+
   // Bottom Sticky Action Bar: Chat + " Book Video Call • ₹500"
   Widget _buildBottomBar(double bottomPadding) {
+    final isUnavailable = _availability == 'OFFLINE' || _availability == 'BUSY';
     return Positioned(
       left: 0,
       right: 0,
@@ -1360,7 +1409,41 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
             ),
           ],
         ),
-        child: SizedBox(
+        child: isUnavailable
+            ? SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: ElevatedButton.icon(
+                  onPressed: (_isRequestingCall || _requestSent) ? null : _requestCreatorCall,
+                  icon: _isRequestingCall
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                        )
+                      : Icon(
+                          _requestSent ? Icons.check_circle_outline_rounded : Icons.notifications_active_outlined,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                  label: Text(
+                    _requestSent
+                        ? 'Request sent (1/hr limit)'
+                        : 'Request a call',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _requestSent ? const Color(0xFF64748B) : LinkUpTheme.primaryTeal,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    elevation: 0,
+                  ),
+                ),
+              )
+            : SizedBox(
           width: double.infinity,
           height: 52,
           child: DecoratedBox(

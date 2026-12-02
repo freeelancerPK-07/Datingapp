@@ -121,6 +121,17 @@ interface ReportRecord {
   reportedUserPublished: boolean;
 }
 
+interface PushLogRecord {
+  id: string;
+  userId: string;
+  type: string;
+  status: string;
+  errorCode?: string | null;
+  tokensTried: number;
+  tokensRemoved: number;
+  createdAt: string;
+}
+
 interface CreatorApplication {
   id: string;
   userId: string;
@@ -242,7 +253,7 @@ interface RevenueSummary {
 export default function App() {
   // Navigation State
   const [activeMenu, setActiveMenu] = useState<
-    'dashboard' | 'users' | 'creators' | 'wallet' | 'payouts' | 'calls' | 'reports' | 'settings'
+    'dashboard' | 'users' | 'creators' | 'wallet' | 'payouts' | 'calls' | 'reports' | 'push-logs' | 'settings'
   >('dashboard');
 
   // Time Period State for Charts
@@ -286,6 +297,8 @@ export default function App() {
   const [reportReasonFilter, setReportReasonFilter] = useState<string>('ALL');
   const [reportContextFilter, setReportContextFilter] = useState<'ALL' | 'PROFILE' | 'CALL'>('ALL');
   const [selectedReport, setSelectedReport] = useState<ReportRecord | null>(null);
+  const [pushLogs, setPushLogs] = useState<PushLogRecord[]>([]);
+  const [tokensRemoved24h, setTokensRemoved24h] = useState<number>(0);
 
   // Coin Pack Modal State
   const [packModalOpen, setPackModalOpen] = useState(false);
@@ -494,6 +507,14 @@ export default function App() {
       if (repRes.ok) {
         const rp = await repRes.json();
         setReports(rp.data || []);
+      }
+
+      // 12. Push Logs
+      const pushRes = await fetch(`${API_BASE}/admin/push-logs`);
+      if (pushRes.ok) {
+        const pl = await pushRes.json();
+        setPushLogs(pl.data || []);
+        setTokensRemoved24h(pl.tokensRemoved24h ?? 0);
       }
     } catch (e) {
       console.error('Error fetching admin data:', e);
@@ -916,6 +937,12 @@ export default function App() {
               badge={reports.filter((r) => r.status === 'OPEN').length || undefined}
               badgeColor="bg-rose-500 text-white"
               onClick={() => setActiveMenu('reports')}
+            />
+            <SidebarPill
+              icon={<Bell className="w-4 h-4" />}
+              label="Push Logs"
+              active={activeMenu === 'push-logs'}
+              onClick={() => setActiveMenu('push-logs')}
             />
             <SidebarPill
               icon={<Video className="w-4 h-4" />}
@@ -2504,6 +2531,74 @@ export default function App() {
                         <tr>
                           <td colSpan={6} className="py-10 text-center text-slate-400 font-semibold">
                             No reports match the current filters.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* VIEW 8: PUSH LOGS */}
+          {activeMenu === 'push-logs' && (
+            <div className="space-y-6 max-w-7xl mx-auto">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h3 className="text-2xl font-black text-slate-900">Push Notification Logs</h3>
+                  <p className="text-xs font-semibold text-slate-400">Last 200 FCM push attempts & invalid token cleanup stats</p>
+                </div>
+                <div className="bg-white rounded-2xl px-4 py-2.5 border border-slate-200 shadow-sm">
+                  <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Tokens Removed (24h)</span>
+                  <span className="text-lg font-black text-rose-600">{tokensRemoved24h}</span>
+                </div>
+              </div>
+
+              <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-100 text-slate-400 font-extrabold uppercase tracking-wider text-[10px]">
+                        <th className="pb-3 px-4">Type</th>
+                        <th className="pb-3 px-4">User ID</th>
+                        <th className="pb-3 px-4">Status</th>
+                        <th className="pb-3 px-4">Tokens (Tried / Removed)</th>
+                        <th className="pb-3 px-4">Error Code</th>
+                        <th className="pb-3 px-4 text-right">Time</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {pushLogs.map((l) => (
+                        <tr key={l.id} className="hover:bg-slate-50/70 transition-all">
+                          <td className="py-3 px-4 font-black text-slate-900">{l.type}</td>
+                          <td className="py-3 px-4 font-mono text-[11px] text-slate-600">{l.userId.substring(0, 8)}...</td>
+                          <td className="py-3 px-4">
+                            <span
+                              className={`text-[10px] font-black px-2.5 py-0.5 rounded-full ${
+                                l.status === 'SENT'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : l.status === 'SKIPPED'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-rose-100 text-rose-800'
+                              }`}
+                            >
+                              {l.status}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 font-bold text-slate-700">
+                            {l.tokensTried} / {l.tokensRemoved}
+                          </td>
+                          <td className="py-3 px-4 text-[11px] text-slate-500">{l.errorCode || '-'}</td>
+                          <td className="py-3 px-4 text-right text-[11px] text-slate-400">
+                            {new Date(l.createdAt).toLocaleString()}
+                          </td>
+                        </tr>
+                      ))}
+                      {pushLogs.length === 0 && (
+                        <tr>
+                          <td colSpan={6} className="py-10 text-center text-slate-400 font-semibold">
+                            No push logs recorded yet.
                           </td>
                         </tr>
                       )}

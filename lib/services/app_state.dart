@@ -8,6 +8,7 @@ import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'package:version1/models/admin_settings_model.dart';
 import 'package:version1/models/call_record_model.dart';
 import 'package:version1/models/creator_model.dart';
+import 'package:version1/models/notification_models.dart';
 import 'package:version1/models/user_profile_model.dart';
 import 'package:version1/models/wallet_model.dart';
 import 'package:version1/services/api_service.dart';
@@ -262,6 +263,72 @@ class AppState extends ChangeNotifier {
     syncWalletFromBackend();
     startIncomingCallListener();
     CallNotificationService.instance.registerTokenForUser(id);
+    loadNotificationPrefs();
+    refreshUnreadNotifications();
+  }
+
+  // Notification Prefs & Unread Count
+  NotificationPrefs _notificationPrefs = const NotificationPrefs();
+  NotificationPrefs get notificationPrefs => _notificationPrefs;
+
+  int _unreadNotificationCount = 0;
+  int get unreadNotificationCount => _unreadNotificationCount;
+
+  bool _batteryCardDismissed = false;
+  bool get batteryCardDismissed => _batteryCardDismissed;
+
+  Future<void> loadNotificationPrefs() async {
+    if (_backendUserId == null) return;
+    try {
+      final dismissed = await _storage.read(key: 'battery_card_dismissed');
+      _batteryCardDismissed = dismissed == 'true';
+    } catch (_) {}
+    final res = await ApiService.instance.fetchNotificationPrefs();
+    if (res['success'] == true && res['prefs'] is Map) {
+      _notificationPrefs = NotificationPrefs.fromJson(
+        Map<String, dynamic>.from(res['prefs'] as Map),
+      );
+      notifyListeners();
+    }
+  }
+
+  Future<bool> updateNotificationPrefs(NotificationPrefs next) async {
+    final prev = _notificationPrefs;
+    _notificationPrefs = next;
+    notifyListeners();
+    final res = await ApiService.instance.updateNotificationPrefs(next.toJson());
+    if (res['success'] == true && res['prefs'] is Map) {
+      _notificationPrefs = NotificationPrefs.fromJson(
+        Map<String, dynamic>.from(res['prefs'] as Map),
+      );
+      notifyListeners();
+      return true;
+    }
+    _notificationPrefs = prev;
+    notifyListeners();
+    return false;
+  }
+
+  Future<void> refreshUnreadNotifications() async {
+    if (_backendUserId == null) return;
+    final count = await ApiService.instance.fetchUnreadNotificationCount();
+    if (count != _unreadNotificationCount) {
+      _unreadNotificationCount = count;
+      notifyListeners();
+    }
+  }
+
+  void setUnreadNotificationCount(int count) {
+    _unreadNotificationCount = count;
+    notifyListeners();
+  }
+
+  Future<void> dismissBatteryCard() async {
+    _batteryCardDismissed = true;
+    notifyListeners();
+    try {
+      await _storage.write(key: 'battery_card_dismissed', value: 'true');
+    } catch (_) {}
   }
 
   Future<void> saveUserSession({
@@ -279,6 +346,8 @@ class AppState extends ChangeNotifier {
     _connectSocket(userId);
     startIncomingCallListener();
     CallNotificationService.instance.registerTokenForUser(userId);
+    loadNotificationPrefs();
+    refreshUnreadNotifications();
     if (name != null && name.isNotEmpty) _userName = name;
     if (phone != null && phone.isNotEmpty) _userPhone = phone;
     if (profile != null) restoreUserProfileFromDb(profile);
@@ -386,7 +455,9 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    await CallNotificationService.instance.unregisterCurrentToken();
     _incomingCallPollTimer?.cancel();
+    _unreadNotificationCount = 0;
     _socket?.disconnect();
     _socket?.dispose();
     _socket = null;

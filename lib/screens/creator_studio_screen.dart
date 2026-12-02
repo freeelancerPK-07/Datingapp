@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/constants/svg_assets.dart';
 import 'package:version1/models/creator_model.dart';
 import 'package:version1/screens/active_call_screen.dart';
+import 'package:version1/screens/notification_center_screen.dart';
 import 'package:version1/screens/user_dating_profile_screen.dart';
 import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
@@ -410,6 +411,37 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
         ),
         centerTitle: true,
         actions: [
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              IconButton(
+                icon: const Icon(Icons.notifications_none_rounded, color: LinkUpTheme.darkSlate),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const NotificationCenterScreen()),
+                ),
+                tooltip: 'Notifications',
+              ),
+              if (appState.unreadNotificationCount > 0)
+                Positioned(
+                  right: 8,
+                  top: 8,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEF4444),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      appState.unreadNotificationCount > 99
+                          ? '99+'
+                          : '${appState.unreadNotificationCount}',
+                      style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ),
+            ],
+          ),
           IconButton(
             icon: const Icon(Icons.refresh_rounded, color: LinkUpTheme.primaryTeal),
             onPressed: _loadStudioStats,
