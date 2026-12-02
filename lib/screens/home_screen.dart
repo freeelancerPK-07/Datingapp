@@ -96,7 +96,7 @@ class _HomeScreenState extends State<HomeScreen> {
       'caption': c.bio,
       'bio': c.bio,
       'followers': AppState.instance.getCreatorFollowerCount(c.id, initialCount: int.tryParse(c.followers) ?? 0).toString(),
-      'rating': c.rating.toString(),
+      'rating': (c.reviewCount > 0 && c.rating > 0) ? c.rating.toStringAsFixed(1) : 'New',
       'reviewCount': c.reviewCount,
       'likes': AppState.instance.getCreatorLikeCount(c.id, initialCount: 0),
       'comments': 0,
@@ -235,8 +235,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   CreatorModel _convertToCreatorModel(Map<String, dynamic> c) {
     final isOnline = c['isOnline'] == true;
-    final rating = double.tryParse(c['rating']?.toString() ?? '4.9') ?? 4.9;
-    final reviewCount = (c['reviewCount'] as num?)?.toInt() ?? 128;
+    final reviewCount = (c['reviewCount'] as num?)?.toInt() ?? 0;
+    final rating = reviewCount > 0 ? (double.tryParse(c['rating']?.toString() ?? '') ?? 0.0) : 0.0;
     final langs = ((c['languages'] as List<dynamic>?) ?? ['Tamil', 'English', 'Hindi'])
         .map((e) => e.toString())
         .toList();
@@ -1509,7 +1509,7 @@ class _HomeScreenState extends State<HomeScreen> {
           // Main Media: Single 1st Uploaded Photo (No swipe carousel, no 2km badge, no counter)
           CreatorMediaCard(
             image: (creator['image'] as String?) ?? (creator['photoUrl'] as String?) ?? '',
-            rating: creator['rating'] as String? ?? '4.9',
+            rating: creator['rating'] as String? ?? 'New',
             onTap: () => _openCreatorProfile(creator),
             onDoubleTap: () => _toggleLike(creator),
           ),

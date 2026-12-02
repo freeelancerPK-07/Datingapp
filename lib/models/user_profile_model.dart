@@ -20,7 +20,7 @@ class UserProfile {
   final String work;
   final String education; // e.g. "B.Tech Computer Science"
   final String instagram; // e.g. "pradeep.design"
-  final double rating;
+  final double? rating;
   final int reviewCount;
   final List<Map<String, String>> prompts; // Interactive profile question + answer list
   final bool isVerified;
@@ -53,7 +53,7 @@ class UserProfile {
     this.work = '',
     this.education = '',
     this.instagram = '',
-    this.rating = 5.0,
+    this.rating,
     this.reviewCount = 0,
     this.prompts = const [],
     this.isVerified = true,
@@ -257,7 +257,7 @@ class UserProfile {
       work: parsedWork,
       education: map['education'] as String? ?? '',
       instagram: map['instagram'] as String? ?? '',
-      rating: (map['rating'] as num?)?.toDouble() ?? 5.0,
+      rating: (map['rating'] as num?)?.toDouble(),
       reviewCount: map['reviewCount'] as int? ?? 0,
       prompts: parsedPrompts,
       isVerified: map['isVerified'] as bool? ?? true,

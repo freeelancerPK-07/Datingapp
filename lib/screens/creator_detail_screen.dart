@@ -728,7 +728,9 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
               ),
               const SizedBox(width: 4),
               Text(
-                widget.creator.rating.toStringAsFixed(1),
+                (widget.creator.reviewCount > 0 && widget.creator.rating > 0)
+                    ? widget.creator.rating.toStringAsFixed(1)
+                    : 'New',
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 13,
                   fontWeight: FontWeight.w800,
@@ -1643,7 +1645,9 @@ class _BookingFlowModalState extends State<_BookingFlowModal>
                     const Icon(Icons.star_rounded, color: Colors.white, size: 14),
                     const SizedBox(width: 3),
                     Text(
-                      widget.creator.rating.toStringAsFixed(1),
+                      (widget.creator.reviewCount > 0 && widget.creator.rating > 0)
+                          ? widget.creator.rating.toStringAsFixed(1)
+                          : 'New',
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,

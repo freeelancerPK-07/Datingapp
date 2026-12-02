@@ -12,8 +12,6 @@ import { walletRouter } from './routes/wallet.routes.js';
 import { callRouter } from './routes/call.routes.js';
 import { adminRouter } from './routes/admin.routes.js';
 import { uploadRouter } from './routes/upload.routes.js';
-import path from 'path';
-import { chatRouter } from './routes/chat.routes.js';
 import { callBillingManager } from './services/call-billing.manager.js';
 
 dotenv.config();
@@ -42,7 +40,6 @@ app.use('/api/v1/profile', profileRouter);
 app.use('/api/v1/creators', creatorRouter);
 app.use('/api/v1/wallet', walletRouter);
 app.use('/api/v1/calls', callRouter);
-app.use('/api/v1/chat', chatRouter);
 app.use('/api/v1/admin', adminRouter);
 
 // Health Check
@@ -76,7 +73,6 @@ app.get('/', (_req, res) => {
       '/api/v1/creators',
       '/api/v1/wallet',
       '/api/v1/calls',
-      '/api/v1/chat',
       '/api/v1/admin',
     ],
   });
@@ -140,6 +136,5 @@ server.listen(Number(PORT), '0.0.0.0', () => {
   console.log(`🌐 LAN Access:   http://10.186.14.158:${PORT}/api/v1`);
   console.log(`👥 Creators API: http://localhost:${PORT}/api/v1/creators`);
   console.log(`💰 Wallet API:   http://localhost:${PORT}/api/v1/wallet/packages`);
-  console.log(`💬 Chat API:     http://localhost:${PORT}/api/v1/chat/messages`);
   console.log(`====================================================`);
 });

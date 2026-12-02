@@ -40,8 +40,8 @@ class CreatorModel {
     this.location = 'Bandra, Mumbai',
     this.tags = const ['Fashion', 'PastelAesthetic', 'Coffee', 'Art'],
     this.languages = const ['English', 'Tamil', 'Hindi'],
-    this.rating = 4.9,
-    this.reviewCount = 128,
+    this.rating = 0.0,
+    this.reviewCount = 0,
     this.statusText = 'Online',
     this.profession = 'Fashion Designer',
     this.followers = '0',
@@ -104,8 +104,10 @@ class CreatorModel {
       location: json['location'] ?? 'Mumbai, India',
       tags: json['tags'] != null ? List<String>.from(json['tags']) : const ['Fashion', 'Lifestyle'],
       languages: json['languages'] != null ? List<String>.from(json['languages']) : const ['English', 'Hindi'],
-      rating: (json['rating'] is num) ? (json['rating'] as num).toDouble() : 4.9,
-      reviewCount: json['reviewCount'] ?? 100,
+      rating: (json['rating'] is num && (json['reviewCount'] ?? 0) > 0)
+          ? (json['rating'] as num).toDouble()
+          : 0.0,
+      reviewCount: (json['reviewCount'] as num?)?.toInt() ?? 0,
       statusText: (json['isOnline'] == true) ? 'Online' : 'Offline',
       profession: json['profession'] ?? 'Creator',
       followers: json['followers']?.toString() ?? '0',
