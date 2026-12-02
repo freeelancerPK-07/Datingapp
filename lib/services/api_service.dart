@@ -364,6 +364,32 @@ class ApiService {
     }
   }
 
+  Future<Map<String, List<String>>> fetchMyInteractions() async {
+    try {
+      final res = await http.get(
+        Uri.parse('$baseUrl/creators/my-interactions'),
+        headers: _headers,
+      );
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data['success'] == true) {
+          final liked = (data['likedCreatorIds'] as List?)?.map((e) => e.toString()).toList() ?? <String>[];
+          final followed = (data['followedCreatorIds'] as List?)?.map((e) => e.toString()).toList() ?? <String>[];
+          return {
+            'likedCreatorIds': liked,
+            'followedCreatorIds': followed,
+          };
+        }
+      }
+    } catch (e) {
+      debugPrint('[ApiService] Fetch my interactions error: $e');
+    }
+    return {
+      'likedCreatorIds': <String>[],
+      'followedCreatorIds': <String>[],
+    };
+  }
+
   Future<Map<String, dynamic>> interactWithCreator({
     required String creatorId,
     required String userId,

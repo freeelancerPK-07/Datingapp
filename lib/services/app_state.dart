@@ -152,6 +152,11 @@ class AppState extends ChangeNotifier {
     final city = profileMap['city'] as String?;
     final state = profileMap['state'] as String?;
     final country = profileMap['country'] as String?;
+    final work = profileMap['work'] as String?;
+    final lookingFor = profileMap['lookingFor'] as String?;
+    final parsedAge = profileMap['age'] is int
+        ? profileMap['age'] as int
+        : int.tryParse(profileMap['age']?.toString() ?? '');
     final isCompleted = profileMap['isCompleted'] == true;
 
     final gallery = profileMap['galleryPhotos'] != null
@@ -164,10 +169,28 @@ class AppState extends ChangeNotifier {
         ? List<String>.from(profileMap['languages'])
         : <String>[];
 
+    final List<Map<String, String>> parsedPrompts = [];
+    if (profileMap['prompts'] is List) {
+      for (final item in (profileMap['prompts'] as List)) {
+        if (item is Map) {
+          final q = item['question']?.toString().trim() ?? '';
+          final a = item['answer']?.toString().trim() ?? '';
+          if (q.isNotEmpty && a.isNotEmpty) {
+            parsedPrompts.add({'question': q, 'answer': a});
+          }
+        }
+      }
+    }
+
     _userProfile = _userProfile.copyWith(
       name: (name != null && name.isNotEmpty) ? name : _userProfile.name,
+      explicitAge: (parsedAge != null && parsedAge >= 18) ? parsedAge : _userProfile.explicitAge,
       photoUrl: (avatar != null && avatar.isNotEmpty) ? avatar : _userProfile.photoUrl,
       bio: (bio != null && bio.isNotEmpty) ? bio : _userProfile.bio,
+      work: (work != null && work.isNotEmpty) ? work : _userProfile.work,
+      job: (work != null && work.isNotEmpty) ? work : _userProfile.job,
+      lookingFor: (lookingFor != null && lookingFor.isNotEmpty) ? lookingFor : _userProfile.lookingFor,
+      prompts: parsedPrompts.isNotEmpty ? parsedPrompts : _userProfile.prompts,
       city: (city != null && city.isNotEmpty) ? city : _userProfile.city,
       state: (state != null && state.isNotEmpty) ? state : _userProfile.state,
       country: (country != null && country.isNotEmpty) ? country : _userProfile.country,
@@ -195,6 +218,12 @@ class AppState extends ChangeNotifier {
     _userBio = '';
     _availableCoins = 0;
     _lockedCoins = 0;
+    _likedCreatorIds.clear();
+    _followedCreatorIds.clear();
+    _savedCreatorIds.clear();
+    _creatorFansActivity.clear();
+    _creatorLikeCounts.clear();
+    _creatorFollowerCounts.clear();
     _userProfile = const UserProfile(
       name: '',
       photoUrl: '',
@@ -232,6 +261,13 @@ class AppState extends ChangeNotifier {
         if (appStatus['status'] == 'APPROVED') {
           _isCreator = true;
         }
+        final interactions = await ApiService.instance.fetchMyInteractions();
+        _likedCreatorIds
+          ..clear()
+          ..addAll(interactions['likedCreatorIds'] ?? const []);
+        _followedCreatorIds
+          ..clear()
+          ..addAll(interactions['followedCreatorIds'] ?? const []);
       }
       notifyListeners();
     } catch (_) {}
@@ -305,7 +341,11 @@ class AppState extends ChangeNotifier {
     if (_backendUserId != null) {
       syncSuccess = await ApiService.instance.syncProfileOnboarding(_backendUserId!, {
         'name': _userProfile.name,
+        'age': _userProfile.age >= 18 ? _userProfile.age : 22,
         'bio': _userProfile.bio,
+        'work': _userProfile.work.isNotEmpty ? _userProfile.work : _userProfile.job,
+        'lookingFor': _userProfile.lookingFor,
+        'prompts': _userProfile.prompts,
         'city': _userProfile.city,
         'state': _userProfile.state,
         'country': _userProfile.country,
@@ -485,12 +525,14 @@ class AppState extends ChangeNotifier {
   void updateFullProfile({
     String? name,
     DateTime? dob,
+    int? explicitAge,
     String? gender,
     String? bio,
     String? city,
     String? state,
     String? height,
     String? job,
+    String? work,
     String? education,
     String? instagram,
     String? lookingFor,
@@ -505,12 +547,14 @@ class AppState extends ChangeNotifier {
     _userProfile = _userProfile.copyWith(
       name: name,
       dob: dob,
+      explicitAge: explicitAge,
       gender: gender,
       bio: bio,
       city: city,
       state: state,
       height: height,
-      job: job,
+      job: work ?? job,
+      work: work ?? job,
       education: education,
       instagram: instagram,
       lookingFor: lookingFor,
@@ -521,6 +565,35 @@ class AppState extends ChangeNotifier {
       prompts: prompts,
     );
     notifyListeners();
+  }
+
+  Future<bool> syncProfileToBackend() async {
+    final uid = _backendUserId;
+    if (uid == null || uid.isEmpty) return false;
+
+    final payload = <String, dynamic>{
+      'name': _userProfile.name,
+      if (_userProfile.age >= 18 && _userProfile.age <= 99) 'age': _userProfile.age,
+      'bio': _userProfile.bio,
+      'work': _userProfile.work.isNotEmpty ? _userProfile.work : _userProfile.job,
+      'lookingFor': _userProfile.lookingFor,
+      'prompts': _userProfile.prompts,
+      'city': _userProfile.city,
+      'state': _userProfile.state,
+      'country': _userProfile.country,
+      'avatarUrl': _userProfile.photoUrl,
+      'galleryPhotos': _userProfile.galleryPhotos,
+      'interests': _userProfile.interests,
+      'languages': _userProfile.languages,
+      'isCompleted': true,
+      'currentStep': 10,
+    };
+
+    final ok = await ApiService.instance.syncProfileOnboarding(uid, payload);
+    if (ok) {
+      notifyListeners();
+    }
+    return ok;
   }
 
   // LinkUp Coins Unified Wallet State (V1 Single Virtual Currency)
@@ -685,9 +758,13 @@ class AppState extends ChangeNotifier {
       'userId': uid,
       'creatorId': creatorId,
       'name': name,
+      'age': _userProfile.age > 0 ? _userProfile.age : 22,
       'avatar': photo,
       'city': city,
       'bio': bio,
+      'work': _userProfile.work.isNotEmpty ? _userProfile.work : _userProfile.job,
+      'lookingFor': _userProfile.lookingFor,
+      'prompts': List<Map<String, String>>.from(_userProfile.prompts),
       'type': type,
       'action': action,
       'galleryPhotos': List<String>.from(_userProfile.galleryPhotos),
@@ -699,34 +776,46 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void toggleLikeCreator(String id) {
-    final bool nowLiked;
-    if (_likedCreatorIds.contains(id)) {
+  Future<void> toggleLikeCreator(String id) async {
+    final bool wasLiked = _likedCreatorIds.contains(id);
+    final int previousCount = _creatorLikeCounts[id] ?? (wasLiked ? 1 : 0);
+    final bool nowLiked = !wasLiked;
+
+    if (nowLiked) {
+      _likedCreatorIds.add(id);
+      _creatorLikeCounts[id] = previousCount + 1;
+      addFanActivity(creatorId: id, action: 'like');
+    } else {
       _likedCreatorIds.remove(id);
-      final count = _creatorLikeCounts[id] ?? 1;
-      _creatorLikeCounts[id] = count > 0 ? count - 1 : 0;
+      _creatorLikeCounts[id] = previousCount > 0 ? previousCount - 1 : 0;
       _creatorFansActivity.removeWhere((item) =>
           item['userId'] == (backendUserId ?? 'user_me') &&
           item['action'] == 'like' &&
           item['creatorId'] == id);
-      nowLiked = false;
-    } else {
-      _likedCreatorIds.add(id);
-      final count = _creatorLikeCounts[id] ?? 0;
-      _creatorLikeCounts[id] = count + 1;
-      addFanActivity(creatorId: id, action: 'like');
-      nowLiked = true;
     }
     notifyListeners();
 
     final uid = _backendUserId;
     if (uid != null && uid.isNotEmpty) {
-      ApiService.instance.interactWithCreator(
+      final res = await ApiService.instance.interactWithCreator(
         creatorId: id,
         userId: uid,
         action: 'like',
         active: nowLiked,
       );
+      if (res['success'] != true) {
+        // Roll back optimistic update on failure
+        if (wasLiked) {
+          _likedCreatorIds.add(id);
+        } else {
+          _likedCreatorIds.remove(id);
+        }
+        _creatorLikeCounts[id] = previousCount;
+        notifyListeners();
+      } else if (res['likesCount'] is int) {
+        _creatorLikeCounts[id] = res['likesCount'] as int;
+        notifyListeners();
+      }
     }
   }
 
@@ -739,34 +828,49 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void toggleFollowCreator(String id) {
-    final bool nowFollowed;
-    if (_followedCreatorIds.contains(id)) {
+  Future<void> toggleFollowCreator(String id) async {
+    final bool wasFollowed = _followedCreatorIds.contains(id);
+    final int previousCount = _creatorFollowerCounts[id] ?? (wasFollowed ? 1 : 0);
+    final bool nowFollowed = !wasFollowed;
+
+    if (nowFollowed) {
+      _followedCreatorIds.add(id);
+      _creatorFollowerCounts[id] = previousCount + 1;
+      addFanActivity(creatorId: id, action: 'follow');
+    } else {
       _followedCreatorIds.remove(id);
-      final count = _creatorFollowerCounts[id] ?? 1;
-      _creatorFollowerCounts[id] = count > 0 ? count - 1 : 0;
+      _creatorFollowerCounts[id] = previousCount > 0 ? previousCount - 1 : 0;
       _creatorFansActivity.removeWhere((item) =>
           item['userId'] == (backendUserId ?? 'user_me') &&
           item['action'] == 'follow' &&
           item['creatorId'] == id);
-      nowFollowed = false;
-    } else {
-      _followedCreatorIds.add(id);
-      final count = _creatorFollowerCounts[id] ?? 0;
-      _creatorFollowerCounts[id] = count + 1;
-      addFanActivity(creatorId: id, action: 'follow');
-      nowFollowed = true;
     }
     notifyListeners();
 
     final uid = _backendUserId;
     if (uid != null && uid.isNotEmpty) {
-      ApiService.instance.interactWithCreator(
+      final res = await ApiService.instance.interactWithCreator(
         creatorId: id,
         userId: uid,
         action: 'follow',
         active: nowFollowed,
       );
+      if (res['success'] != true) {
+        // Roll back optimistic update on failure
+        if (wasFollowed) {
+          _followedCreatorIds.add(id);
+        } else {
+          _followedCreatorIds.remove(id);
+        }
+        _creatorFollowerCounts[id] = previousCount;
+        notifyListeners();
+      } else if (res['followers'] != null) {
+        final serverFollowers = int.tryParse(res['followers'].toString());
+        if (serverFollowers != null) {
+          _creatorFollowerCounts[id] = serverFollowers;
+          notifyListeners();
+        }
+      }
     }
   }
 

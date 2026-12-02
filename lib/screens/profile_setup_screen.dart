@@ -29,7 +29,29 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   String _selectedGender = '';
   String _selectedPhotoUrl = '';
   late TextEditingController _bioController;
+  late TextEditingController _ageController;
+  late TextEditingController _workController;
+  String _selectedLookingFor = 'Friendship';
+  final List<Map<String, String>> _selectedPrompts = [];
   final List<String> _selectedInterests = [];
+
+  static const List<String> _kLookingForOptions = [
+    'Friendship',
+    'Dating',
+    'Long-term',
+    'Casual chat',
+  ];
+
+  static const List<String> _kPromptQuestions = [
+    'My perfect weekend is...',
+    'The quickest way to my heart is...',
+    'A non-negotiable for me is...',
+    'Together, we could...',
+    'I nerd out on...',
+    'Two truths and a lie...',
+    'Best travel story...',
+    'My simple pleasures in life...',
+  ];
   final List<String> _selectedLanguages = [];
   String _selectedCity = '';
   String _selectedState = '';
@@ -124,6 +146,20 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     _selectedGender = initialProfile.gender.isNotEmpty ? initialProfile.gender : 'Male';
     _selectedPhotoUrl = initialProfile.photoUrl;
     _bioController = TextEditingController(text: initialProfile.bio);
+    _ageController = TextEditingController(
+      text: initialProfile.age > 0 ? initialProfile.age.toString() : '',
+    );
+    _workController = TextEditingController(
+      text: initialProfile.work.isNotEmpty ? initialProfile.work : initialProfile.job,
+    );
+    _selectedLookingFor = initialProfile.lookingFor.isNotEmpty
+        ? initialProfile.lookingFor
+        : 'Friendship';
+    if (initialProfile.prompts.isNotEmpty) {
+      _selectedPrompts.addAll(
+        initialProfile.prompts.map((p) => Map<String, String>.from(p)),
+      );
+    }
 
     if (initialProfile.interests.isNotEmpty) {
       _selectedInterests.addAll(initialProfile.interests);
@@ -147,6 +183,8 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
 
     _nameController.addListener(() => setState(() {}));
     _bioController.addListener(() => setState(() {}));
+    _ageController.addListener(() => setState(() {}));
+    _workController.addListener(() => setState(() {}));
   }
 
   @override
@@ -154,6 +192,8 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     _pageController.dispose();
     _nameController.dispose();
     _bioController.dispose();
+    _ageController.dispose();
+    _workController.dispose();
     _locationSearchController.dispose();
     super.dispose();
   }
@@ -188,7 +228,17 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
       case 4:
         return _selectedPhotoUrl.isNotEmpty && !_isUploadingPhoto;
       case 5:
-        return _bioController.text.length <= 150;
+        final ageText = _ageController.text.trim();
+        final ageValid = ageText.isEmpty ||
+            (int.tryParse(ageText) != null &&
+                int.parse(ageText) >= 18 &&
+                int.parse(ageText) <= 99);
+        final workValid = _workController.text.trim().length <= 60;
+        final promptsValid = _selectedPrompts.every((p) =>
+            (p['question'] ?? '').trim().isNotEmpty &&
+            (p['answer'] ?? '').trim().isNotEmpty &&
+            (p['answer'] ?? '').trim().length <= 150);
+        return _bioController.text.length <= 150 && ageValid && workValid && promptsValid;
       case 6:
         return _selectedInterests.length >= 3 && _selectedInterests.length <= 8;
       case 7:
@@ -204,14 +254,41 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     }
   }
 
+  int? get _resolvedExplicitAge {
+    final raw = _ageController.text.trim();
+    if (raw.isEmpty) return _calculatedAge >= 18 ? _calculatedAge : null;
+    final parsed = int.tryParse(raw);
+    if (parsed != null && parsed >= 18 && parsed <= 99) return parsed;
+    return null;
+  }
+
+  List<Map<String, String>> get _cleanedPrompts {
+    return _selectedPrompts
+        .where((p) =>
+            (p['question'] ?? '').trim().isNotEmpty &&
+            (p['answer'] ?? '').trim().isNotEmpty)
+        .map((p) => {
+              'question': p['question']!.trim(),
+              'answer': p['answer']!.trim(),
+            })
+        .take(3)
+        .toList();
+  }
+
   // Save draft state to AppState
   void _saveDraft() {
+    final workText = _workController.text.trim();
     final draft = UserProfile(
       name: _nameController.text.trim(),
       dob: _selectedDob,
+      explicitAge: _resolvedExplicitAge,
       gender: _selectedGender,
       photoUrl: _selectedPhotoUrl,
       bio: _bioController.text.trim(),
+      work: workText,
+      job: workText,
+      lookingFor: _selectedLookingFor,
+      prompts: _cleanedPrompts,
       interests: _selectedInterests,
       languages: _selectedLanguages,
       city: _selectedCity,
@@ -286,12 +363,18 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
       } catch (_) {}
     }
 
+    final workText = _workController.text.trim();
     final finalProfile = UserProfile(
       name: _nameController.text.trim(),
       dob: _selectedDob,
+      explicitAge: _resolvedExplicitAge,
       gender: _selectedGender,
       photoUrl: _selectedPhotoUrl,
       bio: _bioController.text.trim(),
+      work: workText,
+      job: workText,
+      lookingFor: _selectedLookingFor,
+      prompts: _cleanedPrompts,
       interests: _selectedInterests,
       languages: _selectedLanguages,
       city: _selectedCity,
@@ -1001,16 +1084,78 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   // ---------------------------------------------------------------------------
   // STEP 5: Bio (Skippable)
   // ---------------------------------------------------------------------------
+  void _openOnboardingPromptPicker(int index) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Choose a Prompt Question',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w900,
+                  color: const Color(0xFF0F2B32),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: _kPromptQuestions.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                  itemBuilder: (context, idx) {
+                    final q = _kPromptQuestions[idx];
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        q,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF0F2B32),
+                        ),
+                      ),
+                      onTap: () {
+                        setState(() {
+                          if (index < _selectedPrompts.length) {
+                            _selectedPrompts[index]['question'] = q;
+                          } else if (_selectedPrompts.length < 3) {
+                            _selectedPrompts.add({'question': q, 'answer': ''});
+                          }
+                        });
+                        Navigator.pop(ctx);
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildStep5Bio() {
     final currentLength = _bioController.text.length;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 24),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildScreenHeader(
             title: "Tell us about yourself",
-            subtitle: "Write a short bio to help others\nknow you better.",
+            subtitle: "Add your bio, work, intent and\nprompts to stand out.",
           ),
           Container(
             padding: const EdgeInsets.all(16),
@@ -1031,7 +1176,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
               children: [
                 TextField(
                   controller: _bioController,
-                  maxLines: 4,
+                  maxLines: 3,
                   maxLength: 150,
                   buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
                   style: GoogleFonts.plusJakartaSans(
@@ -1063,7 +1208,215 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
               ],
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 14),
+          // Age & Work row
+          Row(
+            children: [
+              SizedBox(
+                width: 110,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: const Color(0xFFE5E7EB), width: 1.3),
+                  ),
+                  child: TextField(
+                    controller: _ageController,
+                    keyboardType: TextInputType.number,
+                    maxLength: 2,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF0F2B32),
+                    ),
+                    decoration: InputDecoration(
+                      counterText: '',
+                      isDense: true,
+                      border: InputBorder.none,
+                      labelText: 'Age (18-99)',
+                      labelStyle: GoogleFonts.plusJakartaSans(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF6B7280),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: const Color(0xFFE5E7EB), width: 1.3),
+                  ),
+                  child: TextField(
+                    controller: _workController,
+                    maxLength: 60,
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF0F2B32),
+                    ),
+                    decoration: InputDecoration(
+                      counterText: '',
+                      isDense: true,
+                      border: InputBorder.none,
+                      labelText: 'Work / Profession',
+                      hintText: 'e.g. Designer, Student',
+                      hintStyle: GoogleFonts.plusJakartaSans(
+                        fontSize: 12.5,
+                        color: const Color(0xFF9CA3AF),
+                      ),
+                      labelStyle: GoogleFonts.plusJakartaSans(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF6B7280),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Looking For',
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w800,
+              color: const Color(0xFF0F2B32),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _kLookingForOptions.map((option) {
+              final selected = _selectedLookingFor == option;
+              return ChoiceChip(
+                label: Text(option),
+                selected: selected,
+                onSelected: (val) {
+                  if (val) setState(() => _selectedLookingFor = option);
+                },
+                selectedColor: const Color(0xFFF0FAF8),
+                backgroundColor: Colors.white,
+                side: BorderSide(
+                  color: selected ? const Color(0xFF007A78) : const Color(0xFFE5E7EB),
+                  width: selected ? 1.5 : 1.0,
+                ),
+                labelStyle: GoogleFonts.plusJakartaSans(
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  color: selected ? const Color(0xFF007A78) : const Color(0xFF4B5563),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Profile Prompts (Optional)',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: const Color(0xFF0F2B32),
+                ),
+              ),
+              if (_selectedPrompts.length < 3)
+                TextButton.icon(
+                  onPressed: () => _openOnboardingPromptPicker(_selectedPrompts.length),
+                  icon: const Icon(Icons.add_rounded, size: 16, color: Color(0xFF007A78)),
+                  label: Text(
+                    'Add (${_selectedPrompts.length}/3)',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: const Color(0xFF007A78),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          ...List.generate(_selectedPrompts.length, (i) {
+            final item = _selectedPrompts[i];
+            return Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: const Color(0xFFCEF1EB)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () => _openOnboardingPromptPicker(i),
+                          child: Text(
+                            item['question'] ?? 'Select a question',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: const Color(0xFF0F2B32),
+                            ),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded, size: 18, color: Color(0xFFEF4444)),
+                        onPressed: () => setState(() => _selectedPrompts.removeAt(i)),
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    initialValue: item['answer'],
+                    maxLength: 150,
+                    maxLines: 2,
+                    onChanged: (val) {
+                      item['answer'] = val;
+                      setState(() {});
+                    },
+                    decoration: InputDecoration(
+                      hintText: 'Write your answer (required for picked prompt)...',
+                      hintStyle: GoogleFonts.plusJakartaSans(fontSize: 12.5, color: const Color(0xFF9CA3AF)),
+                      filled: true,
+                      fillColor: const Color(0xFFF9FAFB),
+                      contentPadding: const EdgeInsets.all(10),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Color(0xFF007A78)),
+                      ),
+                    ),
+                    style: GoogleFonts.plusJakartaSans(fontSize: 13, color: const Color(0xFF0F2B32)),
+                  ),
+                ],
+              ),
+            );
+          }),
+          const SizedBox(height: 16),
           Center(
             child: TextButton(
               onPressed: _goToNextStep,
@@ -1077,6 +1430,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
               ),
             ),
           ),
+          const SizedBox(height: 20),
         ],
       ),
     );

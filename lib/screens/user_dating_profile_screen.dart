@@ -249,9 +249,9 @@ class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
     final city = widget.fan['city']?.toString() ?? 'Chennai';
     final state = widget.fan['state']?.toString() ?? '';
     final locationLabel = state.isNotEmpty ? '$city, $state' : city;
-    final bio = widget.fan['bio']?.toString() ?? '';
-    final work = widget.fan['work']?.toString() ?? '';
-    final lookingFor = widget.fan['lookingFor']?.toString() ?? 'Video Hangouts';
+    final bio = widget.fan['bio']?.toString().trim() ?? '';
+    final work = widget.fan['work']?.toString().trim() ?? '';
+    final lookingFor = widget.fan['lookingFor']?.toString().trim() ?? '';
     final activityType = widget.fan['type']?.toString() ?? 'Interacted with your profile';
     final activityTime = widget.fan['time']?.toString() ?? 'Recently';
     final isFollow = (widget.fan['action']?.toString() ?? '') == 'follow' ||
@@ -533,28 +533,29 @@ class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
                             ],
                           ),
                         ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFE0F2FE),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.videocam_outlined, size: 14, color: Color(0xFF0369A1)),
-                              const SizedBox(width: 6),
-                              Text(
-                                'Looking for: $lookingFor',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w800,
-                                  color: const Color(0xFF0369A1),
+                        if (lookingFor.isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE0F2FE),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.videocam_outlined, size: 14, color: Color(0xFF0369A1)),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Looking for: $lookingFor',
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: const Color(0xFF0369A1),
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
                       ],
                     ),
 

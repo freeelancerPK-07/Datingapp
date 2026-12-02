@@ -17,12 +17,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   // Controllers for text fields
   late TextEditingController _nameController;
+  late TextEditingController _ageController;
   late TextEditingController _bioController;
   late TextEditingController _cityController;
   late TextEditingController _heightController;
   late TextEditingController _jobController;
   late TextEditingController _educationController;
   late TextEditingController _instagramController;
+  bool _isSaving = false;
 
   late DateTime? _dob;
   late String _gender;
@@ -91,40 +93,31 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     }
 
     _nameController = TextEditingController(text: AppState.instance.userName);
+    _ageController = TextEditingController(
+      text: profile.age > 0 ? profile.age.toString() : '',
+    );
     _bioController = TextEditingController(text: AppState.instance.userBio);
     _cityController = TextEditingController(text: profile.city.isNotEmpty ? profile.city : 'Chennai');
     _heightController = TextEditingController(text: profile.height);
-    _jobController = TextEditingController(text: profile.job);
+    _jobController = TextEditingController(
+      text: profile.work.isNotEmpty ? profile.work : profile.job,
+    );
     _educationController = TextEditingController(text: profile.education);
     _instagramController = TextEditingController(text: profile.instagram);
 
-    _dob = profile.dob ?? DateTime(2002, 5, 12);
+    _dob = profile.dob;
     _gender = profile.gender.isNotEmpty ? profile.gender : 'Male';
-    _lookingFor = profile.lookingFor.isNotEmpty ? profile.lookingFor : 'Dating & Chat';
-    _interests = List<String>.from(profile.interests.isNotEmpty ? profile.interests : ['Music', 'Travel', 'Fitness']);
-    _languages = List<String>.from(profile.languages.isNotEmpty ? profile.languages : ['Tamil', 'English', 'Hindi']);
+    _lookingFor = profile.lookingFor.isNotEmpty ? profile.lookingFor : 'Friendship';
+    _interests = List<String>.from(profile.interests);
+    _languages = List<String>.from(profile.languages);
 
-    _prompts = profile.prompts.isNotEmpty
-        ? profile.prompts.map((p) => Map<String, String>.from(p)).toList()
-        : [
-            {
-              'question': 'My perfect weekend is...',
-              'answer': 'Rooftop cafe hopping, sketching minimalist UI screens, and acoustic live music gigs.',
-            },
-            {
-              'question': 'The quickest way to my heart is...',
-              'answer': 'Deep late-night conversations, good filter coffee, and spontaneous city drives.',
-            },
-            {
-              'question': 'A non-negotiable for me is...',
-              'answer': 'Honesty, emotional maturity, kindness, and being passionate about whatever you do.',
-            },
-          ];
+    _prompts = profile.prompts.map((p) => Map<String, String>.from(p)).toList();
   }
 
   @override
   void dispose() {
     _nameController.dispose();
+    _ageController.dispose();
     _bioController.dispose();
     _cityController.dispose();
     _heightController.dispose();
@@ -398,51 +391,100 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   // -------------------------------------------------------------
   // Save All Changes
   // -------------------------------------------------------------
-  void _saveProfile() {
+  Future<void> _saveProfile() async {
+    if (_isSaving) return;
+
     // Collect non-empty photos
     final validPhotos = _photos.where((p) => p.isNotEmpty).toList();
     if (validPhotos.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Please add at least 1 profile photo.',
-            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
-          ),
-          backgroundColor: const Color(0xFFDC2626),
-        ),
-      );
+      _showValidationError('Please add at least 1 profile photo.');
       return;
     }
 
-    // Save to AppState
+    // Validate Age (18 to 99)
+    int? parsedAge;
+    final ageRaw = _ageController.text.trim();
+    if (ageRaw.isNotEmpty) {
+      parsedAge = int.tryParse(ageRaw);
+      if (parsedAge == null || parsedAge < 18 || parsedAge > 99) {
+        _showValidationError('Age must be between 18 and 99.');
+        return;
+      }
+    }
+
+    // Validate Work (max 60 chars)
+    final workText = _jobController.text.trim();
+    if (workText.length > 60) {
+      _showValidationError('Work must be at most 60 characters.');
+      return;
+    }
+
+    // Validate Prompts: if a prompt question is picked, answer must not be empty (max 150 chars)
+    final List<Map<String, String>> cleanedPrompts = [];
+    for (int i = 0; i < _prompts.length; i++) {
+      final q = (_prompts[i]['question'] ?? '').trim();
+      final a = (_prompts[i]['answer'] ?? '').trim();
+      if (q.isNotEmpty && a.isEmpty) {
+        _showValidationError('Please enter an answer for Prompt #${i + 1} or remove it.');
+        return;
+      }
+      if (a.length > 150) {
+        _showValidationError('Prompt #${i + 1} answer must be at most 150 characters.');
+        return;
+      }
+      if (q.isNotEmpty && a.isNotEmpty) {
+        cleanedPrompts.add({'question': q, 'answer': a});
+      }
+    }
+
+    setState(() => _isSaving = true);
+
     AppState.instance.updateFullProfile(
       name: _nameController.text.trim(),
       bio: _bioController.text.trim(),
       city: _cityController.text.trim(),
       dob: _dob,
+      explicitAge: parsedAge,
       gender: _gender,
       height: _heightController.text.trim(),
-      job: _jobController.text.trim(),
+      job: workText,
+      work: workText,
       education: _educationController.text.trim(),
       instagram: _instagramController.text.trim().replaceAll('@', ''),
       lookingFor: _lookingFor,
       galleryPhotos: validPhotos,
       interests: _interests,
       languages: _languages,
-      prompts: _prompts,
+      prompts: cleanedPrompts,
     );
+
+    final synced = await AppState.instance.syncProfileToBackend();
+    if (!mounted) return;
+    setState(() => _isSaving = false);
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Profile updated successfully! ',
+          synced ? 'Profile updated successfully.' : 'Saved locally. Backend sync failed.',
           style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
         ),
-        backgroundColor: const Color(0xFF007A78),
+        backgroundColor: synced ? const Color(0xFF007A78) : const Color(0xFFD97706),
       ),
     );
 
     Navigator.pop(context);
+  }
+
+  void _showValidationError(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          message,
+          style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+        ),
+        backgroundColor: const Color(0xFFDC2626),
+      ),
+    );
   }
 
   // -------------------------------------------------------------
@@ -687,10 +729,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      'Dating & Chat',
                       'Friendship',
-                      'Serious Relationship',
-                      'Casual & Fun',
+                      'Dating',
+                      'Long-term',
+                      'Casual chat',
                     ].map((intent) {
                       final isSelected = _lookingFor == intent;
                       return ChoiceChip(
@@ -729,6 +771,16 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     icon: Icons.person_outline_rounded,
                     label: 'First Name',
                     controller: _nameController,
+                  ),
+                  const SizedBox(height: 10),
+
+                  _buildInputCard(
+                    icon: Icons.cake_outlined,
+                    label: 'Age (18 - 99)',
+                    hintText: 'e.g. 23',
+                    controller: _ageController,
+                    keyboardType: TextInputType.number,
+                    maxLength: 2,
                   ),
                   const SizedBox(height: 10),
 
@@ -842,9 +894,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
                   _buildInputCard(
                     icon: Icons.work_outline_rounded,
-                    label: 'Job / Profession',
-                    hintText: 'e.g. UI/UX Designer, Architect',
+                    label: 'Work / Profession',
+                    hintText: 'e.g. UI/UX Designer, Software Engineer',
                     controller: _jobController,
+                    maxLength: 60,
                   ),
                   const SizedBox(height: 10),
 
@@ -914,17 +967,27 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                   ),
                                 ),
                               ),
-                              TextButton.icon(
-                                onPressed: () => _openPromptQuestionPicker(i),
-                                icon: const Icon(Icons.sync_rounded, size: 14, color: Color(0xFF007A78)),
-                                label: Text(
-                                  'Change Prompt',
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: const Color(0xFF007A78),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  TextButton.icon(
+                                    onPressed: () => _openPromptQuestionPicker(i),
+                                    icon: const Icon(Icons.sync_rounded, size: 14, color: Color(0xFF007A78)),
+                                    label: Text(
+                                      'Change',
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: const Color(0xFF007A78),
+                                      ),
+                                    ),
                                   ),
-                                ),
+                                  IconButton(
+                                    icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Color(0xFFEF4444)),
+                                    onPressed: () => setState(() => _prompts.removeAt(i)),
+                                    tooltip: 'Remove Prompt',
+                                  ),
+                                ],
                               ),
                             ],
                           ),
@@ -941,6 +1004,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                           TextFormField(
                             initialValue: item['answer'],
                             maxLines: 2,
+                            maxLength: 150,
                             onChanged: (val) => item['answer'] = val,
                             decoration: InputDecoration(
                               hintText: 'Type your answer here...',
@@ -967,6 +1031,25 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       ),
                     );
                   }),
+
+                  if (_prompts.length < 3)
+                    OutlinedButton.icon(
+                      onPressed: () => _openPromptQuestionPicker(_prompts.length),
+                      icon: const Icon(Icons.add_rounded, color: Color(0xFF007A78)),
+                      label: Text(
+                        'Add Prompt (${_prompts.length}/3)',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF007A78),
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: Color(0xFF007A78)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      ),
+                    ),
 
                   const SizedBox(height: 16),
 
@@ -1144,6 +1227,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     required TextEditingController controller,
     String? hintText,
     String? prefixText,
+    TextInputType? keyboardType,
+    int? maxLength,
   }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -1170,7 +1255,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 ),
                 TextField(
                   controller: controller,
+                  keyboardType: keyboardType,
+                  maxLength: maxLength,
                   decoration: InputDecoration(
+                    counterText: '',
                     isDense: true,
                     contentPadding: const EdgeInsets.symmetric(vertical: 4),
                     border: InputBorder.none,

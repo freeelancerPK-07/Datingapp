@@ -138,6 +138,56 @@ creatorRouter.get('/application-status', async (req, res) => {
 });
 
 /**
+ * GET /api/v1/creators/my-interactions
+ * Hydrate authenticated user's liked & followed creator IDs from database
+ */
+creatorRouter.get('/my-interactions', async (req, res) => {
+  try {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) {
+      return res.status(401).json({ success: false, error: 'Authorization token required' });
+    }
+
+    const secret = process.env.JWT_SECRET || 'linkup_jwt_secret_key';
+    let decoded: any;
+    try {
+      decoded = jwt.verify(token, secret);
+    } catch {
+      return res.status(401).json({ success: false, error: 'Invalid or expired token' });
+    }
+
+    const userId = String(decoded?.userId || '').trim();
+    if (!userId) {
+      return res.status(401).json({ success: false, error: 'Token missing userId' });
+    }
+
+    const rows = await prisma.creatorInteraction.findMany({
+      where: {
+        userId,
+        OR: [{ liked: true }, { followed: true }],
+      },
+      select: {
+        creatorId: true,
+        liked: true,
+        followed: true,
+      },
+    });
+
+    const likedCreatorIds = rows.filter((r) => r.liked).map((r) => r.creatorId);
+    const followedCreatorIds = rows.filter((r) => r.followed).map((r) => r.creatorId);
+
+    return res.json({
+      success: true,
+      likedCreatorIds,
+      followedCreatorIds,
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
  * GET /api/v1/creators/:id
  * Get single creator profile
  */

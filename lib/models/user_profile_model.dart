@@ -4,6 +4,7 @@ import 'dart:convert';
 class UserProfile {
   final String name;
   final DateTime? dob;
+  final int? explicitAge;
   final String gender; // 'Male', 'Female', 'Other'
   final String photoUrl;
   final List<String> galleryPhotos; // 4 to 6 photos
@@ -13,13 +14,14 @@ class UserProfile {
   final String city;
   final String state;
   final String country;
-  final String lookingFor; // 'Friendship', 'Dating & Chat', 'Serious Relationship', 'Casual & Fun'
+  final String lookingFor; // 'Friendship', 'Dating', 'Long-term', 'Casual chat'
   final String height; // e.g. "5' 10\" (178 cm)"
   final String job; // e.g. "UI/UX Designer"
+  final String work;
   final String education; // e.g. "B.Tech Computer Science"
   final String instagram; // e.g. "pradeep.design"
-  final double rating; // e.g. 4.9
-  final int reviewCount; // e.g. 18
+  final double rating;
+  final int reviewCount;
   final List<Map<String, String>> prompts; // Interactive profile question + answer list
   final bool isVerified;
   final bool hideOnlineStatus;
@@ -35,6 +37,7 @@ class UserProfile {
   const UserProfile({
     this.name = '',
     this.dob,
+    this.explicitAge,
     this.gender = '',
     this.photoUrl = '',
     this.galleryPhotos = const [],
@@ -44,27 +47,15 @@ class UserProfile {
     this.city = '',
     this.state = '',
     this.country = 'India',
-    this.lookingFor = 'Dating & Chat',
+    this.lookingFor = 'Friendship',
     this.height = '',
     this.job = '',
+    this.work = '',
     this.education = '',
     this.instagram = '',
     this.rating = 5.0,
     this.reviewCount = 0,
-    this.prompts = const [
-      {
-        'question': 'My perfect weekend is...',
-        'answer': 'Rooftop cafe hopping, sketching minimalist UI screens, and acoustic live music gigs.',
-      },
-      {
-        'question': 'The quickest way to my heart is...',
-        'answer': 'Deep late-night conversations, good filter coffee, and spontaneous city drives.',
-      },
-      {
-        'question': 'A non-negotiable for me is...',
-        'answer': 'Honesty, emotional maturity, kindness, and being passionate about whatever you do.',
-      },
-    ],
+    this.prompts = const [],
     this.isVerified = true,
     this.hideOnlineStatus = false,
     this.hideDistance = false,
@@ -77,8 +68,9 @@ class UserProfile {
     this.currentStep = 1,
   });
 
-  /// Computes real age from Date of Birth
+  /// Computes real age from explicitAge or Date of Birth
   int get age {
+    if (explicitAge != null && explicitAge! > 0) return explicitAge!;
     if (dob == null) return 0;
     final now = DateTime.now();
     int calculatedAge = now.year - dob!.year;
@@ -125,6 +117,7 @@ class UserProfile {
   UserProfile copyWith({
     String? name,
     DateTime? dob,
+    int? explicitAge,
     String? gender,
     String? photoUrl,
     List<String>? galleryPhotos,
@@ -137,6 +130,7 @@ class UserProfile {
     String? lookingFor,
     String? height,
     String? job,
+    String? work,
     String? education,
     String? instagram,
     double? rating,
@@ -156,6 +150,7 @@ class UserProfile {
     return UserProfile(
       name: name ?? this.name,
       dob: dob ?? this.dob,
+      explicitAge: explicitAge ?? this.explicitAge,
       gender: gender ?? this.gender,
       photoUrl: photoUrl ?? this.photoUrl,
       galleryPhotos: galleryPhotos ?? this.galleryPhotos,
@@ -168,6 +163,7 @@ class UserProfile {
       lookingFor: lookingFor ?? this.lookingFor,
       height: height ?? this.height,
       job: job ?? this.job,
+      work: work ?? this.work,
       education: education ?? this.education,
       instagram: instagram ?? this.instagram,
       rating: rating ?? this.rating,
@@ -190,6 +186,7 @@ class UserProfile {
     return {
       'name': name,
       'dob': dob?.toIso8601String(),
+      'age': age > 0 ? age : explicitAge,
       'gender': gender,
       'photoUrl': photoUrl,
       'galleryPhotos': galleryPhotos,
@@ -202,6 +199,7 @@ class UserProfile {
       'lookingFor': lookingFor,
       'height': height,
       'job': job,
+      'work': work.isNotEmpty ? work : job,
       'education': education,
       'instagram': instagram,
       'rating': rating,
@@ -221,53 +219,51 @@ class UserProfile {
   }
 
   factory UserProfile.fromMap(Map<String, dynamic> map) {
+    final rawPrompts = map['prompts'];
+    final List<Map<String, String>> parsedPrompts = [];
+    if (rawPrompts is List) {
+      for (final item in rawPrompts) {
+        if (item is Map) {
+          final q = item['question']?.toString().trim() ?? '';
+          final a = item['answer']?.toString().trim() ?? '';
+          if (q.isNotEmpty && a.isNotEmpty) {
+            parsedPrompts.add({'question': q, 'answer': a});
+          }
+        }
+      }
+    }
+
+    final parsedAge = map['age'] is int
+        ? map['age'] as int
+        : int.tryParse(map['age']?.toString() ?? '');
+    final parsedWork = (map['work'] as String?) ?? (map['job'] as String?) ?? '';
+
     return UserProfile(
       name: map['name'] as String? ?? '',
-      dob: map['dob'] != null ? DateTime.tryParse(map['dob'] as String) : null,
+      dob: map['dob'] != null ? DateTime.tryParse(map['dob'].toString()) : null,
+      explicitAge: parsedAge,
       gender: map['gender'] as String? ?? '',
-      photoUrl: map['photoUrl'] as String? ?? '',
-      galleryPhotos: List<String>.from(map['galleryPhotos'] as List? ?? [
-        'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=600&q=80',
-        'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=600&q=80',
-        'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=600&q=80',
-        'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=600&q=80',
-        'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=600&q=80',
-        'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&w=600&q=80',
-      ]),
+      photoUrl: (map['photoUrl'] as String?) ?? (map['avatarUrl'] as String?) ?? '',
+      galleryPhotos: List<String>.from(map['galleryPhotos'] as List? ?? const []),
       bio: map['bio'] as String? ?? '',
-      interests: List<String>.from(map['interests'] as List? ?? []),
-      languages: List<String>.from(map['languages'] as List? ?? []),
+      interests: List<String>.from(map['interests'] as List? ?? const []),
+      languages: List<String>.from(map['languages'] as List? ?? const []),
       city: map['city'] as String? ?? '',
       state: map['state'] as String? ?? '',
       country: map['country'] as String? ?? 'India',
-      lookingFor: map['lookingFor'] as String? ?? 'Dating & Chat',
-      height: map['height'] as String? ?? '5\' 10" (178 cm)',
-      job: map['job'] as String? ?? 'UI/UX Designer',
-      education: map['education'] as String? ?? 'B.Tech, Anna University',
-      instagram: map['instagram'] as String? ?? 'pradeep.design',
-      rating: (map['rating'] as num?)?.toDouble() ?? 4.9,
-      reviewCount: map['reviewCount'] as int? ?? 18,
-      prompts: (map['prompts'] as List?)
-              ?.map((e) => Map<String, String>.from(e as Map))
-              .toList() ??
-          const [
-            {
-              'question': 'My perfect weekend is...',
-              'answer': 'Rooftop cafe hopping, sketching minimalist UI screens, and acoustic live music gigs.',
-            },
-            {
-              'question': 'The quickest way to my heart is...',
-              'answer': 'Deep late-night conversations, good filter coffee, and spontaneous city drives.',
-            },
-            {
-              'question': 'A non-negotiable for me is...',
-              'answer': 'Honesty, emotional maturity, kindness, and being passionate about whatever you do.',
-            },
-          ],
+      lookingFor: map['lookingFor'] as String? ?? '',
+      height: map['height'] as String? ?? '',
+      job: parsedWork,
+      work: parsedWork,
+      education: map['education'] as String? ?? '',
+      instagram: map['instagram'] as String? ?? '',
+      rating: (map['rating'] as num?)?.toDouble() ?? 5.0,
+      reviewCount: map['reviewCount'] as int? ?? 0,
+      prompts: parsedPrompts,
       isVerified: map['isVerified'] as bool? ?? true,
       hideOnlineStatus: map['hideOnlineStatus'] as bool? ?? false,
       hideDistance: map['hideDistance'] as bool? ?? false,
-      blockedUsers: List<String>.from(map['blockedUsers'] as List? ?? []),
+      blockedUsers: List<String>.from(map['blockedUsers'] as List? ?? const []),
       appLanguage: map['appLanguage'] as String? ?? 'English',
       notificationsEnabled: map['notificationsEnabled'] as bool? ?? true,
       cameraEnabled: map['cameraEnabled'] as bool? ?? true,

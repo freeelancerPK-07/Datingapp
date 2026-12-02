@@ -73,17 +73,66 @@ profileRouter.put('/onboarding', async (req, res) => {
       return res.status(400).json({ error: 'userId is required' });
     }
 
-    const parsedAge = age !== undefined ? Number(age) : undefined;
+    let validatedAge: number | undefined;
+    if (age !== undefined && age !== null && String(age).trim() !== '') {
+      const n = Number(age);
+      if (!Number.isInteger(n) || n < 18 || n > 99) {
+        return res.status(400).json({ success: false, error: 'Age must be an integer between 18 and 99' });
+      }
+      validatedAge = n;
+    }
+
+    let validatedWork: string | undefined;
+    if (work !== undefined && work !== null) {
+      const w = String(work).trim();
+      if (w.length > 60) {
+        return res.status(400).json({ success: false, error: 'Work must be at most 60 characters' });
+      }
+      validatedWork = w;
+    }
+
+    let validatedLookingFor: string | undefined;
+    if (lookingFor !== undefined && lookingFor !== null) {
+      validatedLookingFor = String(lookingFor).trim().slice(0, 40);
+    }
+
+    let validatedPrompts: Array<{ question: string; answer: string }> | undefined;
+    if (prompts !== undefined && prompts !== null) {
+      if (!Array.isArray(prompts)) {
+        return res.status(400).json({ success: false, error: 'Prompts must be an array' });
+      }
+      if (prompts.length > 3) {
+        return res.status(400).json({ success: false, error: 'Maximum 3 prompts are allowed' });
+      }
+      validatedPrompts = [];
+      for (const p of prompts) {
+        const q = String(p?.question || '').trim();
+        const a = String(p?.answer || '').trim();
+        if (!q || !a) {
+          return res.status(400).json({
+            success: false,
+            error: 'Each selected prompt must include both a question and a non-empty answer',
+          });
+        }
+        if (a.length > 150) {
+          return res.status(400).json({
+            success: false,
+            error: 'Prompt answer must be at most 150 characters',
+          });
+        }
+        validatedPrompts.push({ question: q, answer: a });
+      }
+    }
 
     const profile = await prisma.userProfile.upsert({
       where: { userId },
       update: {
         ...(name !== undefined && { name }),
-        ...(parsedAge !== undefined && !Number.isNaN(parsedAge) && { age: parsedAge }),
+        ...(validatedAge !== undefined && { age: validatedAge }),
         ...(bio !== undefined && { bio }),
-        ...(work !== undefined && { work }),
-        ...(lookingFor !== undefined && { lookingFor }),
-        ...(prompts !== undefined && { prompts }),
+        ...(validatedWork !== undefined && { work: validatedWork }),
+        ...(validatedLookingFor !== undefined && { lookingFor: validatedLookingFor }),
+        ...(validatedPrompts !== undefined && { prompts: validatedPrompts }),
         ...(city !== undefined && { city }),
         ...(state !== undefined && { state }),
         ...(country !== undefined && { country }),
@@ -97,11 +146,11 @@ profileRouter.put('/onboarding', async (req, res) => {
       create: {
         userId,
         name: name || '',
-        age: parsedAge && !Number.isNaN(parsedAge) ? parsedAge : 22,
+        age: validatedAge ?? 22,
         bio: bio || '',
-        work: work || '',
-        lookingFor: lookingFor || 'Video Hangouts',
-        prompts: prompts ?? undefined,
+        work: validatedWork ?? '',
+        lookingFor: validatedLookingFor ?? 'Video Hangouts',
+        prompts: validatedPrompts ?? undefined,
         city: city || '',
         state: state || '',
         country: country || 'India',
