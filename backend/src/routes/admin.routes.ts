@@ -1,8 +1,12 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { deleteUserPermanently } from '../lib/userCleanup.js';
+import { ensureDefaultCoinPacks, logStructured, requireAdmin } from '../lib/settings.js';
+import { sendGenericPushNotification } from '../lib/firebaseAdmin.js';
 
 export const adminRouter = Router();
+adminRouter.use(requireAdmin);
 
 // =============================================================================
 // COLUMN 1: WALLET & APP SETTINGS
@@ -30,30 +34,74 @@ adminRouter.get('/settings', async (_req, res) => {
   }
 });
 
+const settingsUpdateSchema = z.object({
+  isFreezeBalance: z.boolean().optional(),
+  isVideoConnectionEnabled: z.boolean().optional(),
+  paymentUpiId: z.string().trim().min(3).max(100).optional(),
+  creatorSharePercent: z.number().int().min(1).max(99).optional(),
+  commissionPercent: z.number().int().min(1).max(99).optional(),
+  withdrawRateInrPerCoin: z.number().positive().max(100).optional(),
+  minWithdrawInr: z.number().int().min(10).max(100000).optional(),
+  minCallRate: z.number().int().min(1).max(1000).optional(),
+  maxCallRate: z.number().int().min(1).max(1000).optional(),
+  minBalanceMinutes: z.number().int().min(1).max(30).optional(),
+  maxCallDurationMinutes: z.number().int().min(1).max(240).optional(),
+  inviteExpirySeconds: z.number().int().min(15).max(600).optional(),
+  creatorFeeMonthlyInr: z.number().int().min(1).max(100000).optional(),
+  creatorFeeYearlyInr: z.number().int().min(1).max(500000).optional(),
+  boostDurationMinutes: z.number().int().min(5).max(1440).optional(),
+  boostCooldownHours: z.number().int().min(0).max(72).optional(),
+  boostMaxPerDay: z.number().int().min(1).max(50).optional(),
+  boostCostCoins: z.number().int().min(0).max(10000).optional(),
+  happyHourDiscountPercent: z.number().int().min(5).max(80).optional(),
+  happyHourDurationMinutes: z.number().int().min(5).max(1440).optional(),
+  happyHourMaxPerDay: z.number().int().min(1).max(50).optional(),
+});
+
 /**
  * PUT /api/v1/admin/settings
- * Update global app settings
+ * Update global app & economy settings
  */
 adminRouter.put('/settings', async (req, res) => {
   try {
-    const { isFreezeBalance, isVideoConnectionEnabled, paymentUpiId } = req.body;
+    const parsed = settingsUpdateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ success: false, error: parsed.error.issues[0]?.message || 'Invalid settings' });
+    }
 
-    const settings = await prisma.adminSetting.upsert({
+    const current = await prisma.adminSetting.upsert({
       where: { id: 1 },
-      update: {
-        ...(typeof isFreezeBalance === 'boolean' && { isFreezeBalance }),
-        ...(typeof isVideoConnectionEnabled === 'boolean' && { isVideoConnectionEnabled }),
-        ...(paymentUpiId !== undefined && { paymentUpiId: String(paymentUpiId).trim() }),
-      },
-      create: {
-        id: 1,
-        isFreezeBalance: isFreezeBalance ?? false,
-        isVideoConnectionEnabled: isVideoConnectionEnabled ?? true,
-        paymentUpiId: paymentUpiId ? String(paymentUpiId).trim() : 'linkupapp@ybl',
+      update: {},
+      create: { id: 1 },
+    });
+
+    const data = parsed.data;
+    const nextShare = data.creatorSharePercent ?? current.creatorSharePercent;
+    const nextCommission = data.commissionPercent ?? current.commissionPercent;
+    if (nextShare + nextCommission !== 100) {
+      return res.status(400).json({
+        success: false,
+        error: `creatorSharePercent (${nextShare}) + commissionPercent (${nextCommission}) must equal 100`,
+      });
+    }
+
+    const nextMinRate = data.minCallRate ?? current.minCallRate;
+    const nextMaxRate = data.maxCallRate ?? current.maxCallRate;
+    if (nextMaxRate < nextMinRate) {
+      return res.status(400).json({
+        success: false,
+        error: `maxCallRate (${nextMaxRate}) must be >= minCallRate (${nextMinRate})`,
+      });
+    }
+
+    const settings = await prisma.adminSetting.update({
+      where: { id: 1 },
+      data: {
+        ...data,
       },
     });
 
-    console.log('[ADMIN] App settings updated:', settings);
+    logStructured('ADMIN', 'SETTINGS_UPDATED', { creatorSharePercent: nextShare, commissionPercent: nextCommission });
     return res.json({ success: true, settings, message: 'Settings saved successfully' });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: error.message });
@@ -746,6 +794,339 @@ adminRouter.get('/calls', async (req, res) => {
     }));
 
     return res.json({ success: true, count: formatted.length, data: formatted });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// =============================================================================
+// COLUMN 6: COIN PACKS CRUD (MAX 6 ACTIVE PACKS)
+// =============================================================================
+
+const coinPackSchema = z.object({
+  name: z.string().trim().min(1).max(40),
+  priceInr: z.number().int().positive(),
+  coins: z.number().int().positive(),
+  bonusLabel: z.string().trim().max(40).optional().default(''),
+  isActive: z.boolean().optional().default(true),
+  showOnHome: z.boolean().optional().default(true),
+  sortOrder: z.number().int().min(0).optional().default(0),
+});
+
+adminRouter.get('/coin-packs', async (_req, res) => {
+  try {
+    await ensureDefaultCoinPacks();
+    const packs = await prisma.coinPack.findMany({
+      orderBy: [{ sortOrder: 'asc' }, { priceInr: 'asc' }],
+    });
+    return res.json({ success: true, packs });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+adminRouter.post('/coin-packs', async (req, res) => {
+  try {
+    const parsed = coinPackSchema.safeParse({
+      ...req.body,
+      priceInr: Number(req.body?.priceInr),
+      coins: Number(req.body?.coins),
+      sortOrder: req.body?.sortOrder !== undefined ? Number(req.body.sortOrder) : 0,
+    });
+    if (!parsed.success) {
+      return res.status(400).json({ success: false, error: parsed.error.issues[0]?.message || 'Invalid coin pack' });
+    }
+
+    if (parsed.data.isActive) {
+      const activeCount = await prisma.coinPack.count({ where: { isActive: true } });
+      if (activeCount >= 6) {
+        return res.status(400).json({ success: false, error: 'Maximum 6 active coin packs allowed. Disable an existing pack first.' });
+      }
+    }
+
+    const pack = await prisma.coinPack.create({ data: parsed.data });
+    logStructured('ADMIN', 'COIN_PACK_CREATED', { packId: pack.id, name: pack.name });
+    return res.json({ success: true, pack });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+adminRouter.put('/coin-packs/:id', async (req, res) => {
+  try {
+    const id = String(req.params.id);
+    const partial = coinPackSchema.partial().safeParse({
+      ...req.body,
+      ...(req.body?.priceInr !== undefined && { priceInr: Number(req.body.priceInr) }),
+      ...(req.body?.coins !== undefined && { coins: Number(req.body.coins) }),
+      ...(req.body?.sortOrder !== undefined && { sortOrder: Number(req.body.sortOrder) }),
+    });
+    if (!partial.success) {
+      return res.status(400).json({ success: false, error: partial.error.issues[0]?.message || 'Invalid update' });
+    }
+
+    if (partial.data.isActive === true) {
+      const activeCount = await prisma.coinPack.count({
+        where: { isActive: true, id: { not: id } },
+      });
+      if (activeCount >= 6) {
+        return res.status(400).json({ success: false, error: 'Maximum 6 active coin packs allowed.' });
+      }
+    }
+
+    const pack = await prisma.coinPack.update({
+      where: { id },
+      data: partial.data,
+    });
+    logStructured('ADMIN', 'COIN_PACK_UPDATED', { packId: id });
+    return res.json({ success: true, pack });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+adminRouter.delete('/coin-packs/:id', async (req, res) => {
+  try {
+    await prisma.coinPack.delete({ where: { id: String(req.params.id) } });
+    return res.json({ success: true });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// =============================================================================
+// COLUMN 7: CREATOR PAYOUTS (WITHDRAWAL REQUESTS)
+// =============================================================================
+
+adminRouter.get('/payouts', async (req, res) => {
+  try {
+    const statusParam = req.query.status?.toString().toUpperCase();
+    const where: any = {};
+    if (statusParam && ['PENDING', 'PAID', 'REJECTED'].includes(statusParam)) {
+      where.status = statusParam;
+    }
+
+    const payouts = await prisma.withdrawalRequest.findMany({
+      where,
+      include: {
+        creator: {
+          include: {
+            user: { include: { profile: true } },
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+
+    const data = payouts.map((p) => ({
+      id: p.id,
+      creatorId: p.creatorId,
+      creatorName: p.creator.user.profile?.name || 'Creator',
+      upiId: p.upiId,
+      coins: p.coins,
+      rateSnapshot: Number(p.rateSnapshot),
+      amountInrPaise: p.amountInrPaise,
+      amountInr: (p.amountInrPaise / 100).toFixed(2),
+      status: p.status,
+      utr: p.utr,
+      rejectReason: p.rejectReason,
+      createdAt: p.createdAt,
+      processedAt: p.processedAt,
+    }));
+
+    return res.json({ success: true, data });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+adminRouter.post('/payouts/:id/pay', async (req, res) => {
+  try {
+    const id = String(req.params.id);
+    const utr = String(req.body?.utr || '').trim();
+    if (!utr || utr.length < 4) {
+      return res.status(400).json({ success: false, error: 'Valid UTR reference is required' });
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const payout = await tx.withdrawalRequest.findUnique({
+        where: { id },
+        include: { creator: { include: { user: true } } },
+      });
+      if (!payout) throw new Error('Payout request not found');
+      if (payout.status !== 'PENDING') throw new Error(`Payout is already ${payout.status}`);
+
+      const resPayout = await tx.withdrawalRequest.update({
+        where: { id },
+        data: { status: 'PAID', utr, processedAt: new Date() },
+      });
+
+      await tx.walletTransaction.updateMany({
+        where: { refId: id, type: 'WITHDRAW_HOLD' },
+        data: { status: 'COMPLETED', referenceId: utr },
+      });
+
+      return { resPayout, creatorUser: payout.creator.user };
+    });
+
+    logStructured('ADMIN', 'PAYOUT_PAID', { payoutId: id, utr });
+
+    if (updated.creatorUser.fcmToken) {
+      sendGenericPushNotification({
+        fcmToken: updated.creatorUser.fcmToken,
+        title: 'Payout Sent',
+        body: `INR ${(updated.resPayout.amountInrPaise / 100).toFixed(2)} credited to ${updated.resPayout.upiId} (UTR: ${utr})`,
+        data: { type: 'PAYOUT_PAID', payoutId: id },
+      }).catch(() => {});
+    }
+
+    return res.json({ success: true, payout: updated.resPayout });
+  } catch (error: any) {
+    return res.status(400).json({ success: false, error: error.message });
+  }
+});
+
+adminRouter.post('/payouts/:id/reject', async (req, res) => {
+  try {
+    const id = String(req.params.id);
+    const reason = String(req.body?.reason || req.body?.rejectReason || '').trim();
+    if (!reason || reason.length < 3) {
+      return res.status(400).json({ success: false, error: 'Reject reason is required' });
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const payout = await tx.withdrawalRequest.findUnique({
+        where: { id },
+        include: { creator: { include: { user: true } } },
+      });
+      if (!payout) throw new Error('Payout request not found');
+      if (payout.status !== 'PENDING') throw new Error(`Payout is already ${payout.status}`);
+
+      const resPayout = await tx.withdrawalRequest.update({
+        where: { id },
+        data: { status: 'REJECTED', rejectReason: reason, processedAt: new Date() },
+      });
+
+      const wallet = await tx.wallet.findUnique({ where: { userId: payout.creator.userId } });
+      if (wallet) {
+        const refunded = await tx.wallet.update({
+          where: { id: wallet.id },
+          data: { balance: { increment: payout.coins }, version: { increment: 1 } },
+        });
+        await tx.walletTransaction.updateMany({
+          where: { refId: id, type: 'WITHDRAW_HOLD' },
+          data: { status: 'REVERTED' },
+        });
+        await tx.walletTransaction.create({
+          data: {
+            walletId: wallet.id,
+            userId: payout.creator.userId,
+            type: 'WITHDRAW_REFUND',
+            coins: payout.coins,
+            inrPaise: payout.amountInrPaise,
+            amountInr: payout.amountInrPaise / 100,
+            balanceAfter: refunded.balance,
+            status: 'COMPLETED',
+            refId: id,
+            minuteIndex: 0,
+            description: `Payout rejected (${reason}) - refunded ${payout.coins} Coins`,
+          },
+        });
+      }
+
+      return { resPayout, creatorUser: payout.creator.user };
+    });
+
+    logStructured('ADMIN', 'PAYOUT_REJECTED', { payoutId: id, reason });
+
+    if (updated.creatorUser.fcmToken) {
+      sendGenericPushNotification({
+        fcmToken: updated.creatorUser.fcmToken,
+        title: 'Payout Rejected',
+        body: `Your withdrawal of ${updated.resPayout.coins} Coins was rejected (${reason}). Coins refunded to your wallet.`,
+        data: { type: 'PAYOUT_REJECTED', payoutId: id },
+      }).catch(() => {});
+    }
+
+    return res.json({ success: true, payout: updated.resPayout });
+  } catch (error: any) {
+    return res.status(400).json({ success: false, error: error.message });
+  }
+});
+
+// =============================================================================
+// COLUMN 8: LEDGER REVENUE SUMMARY (SEPARATE PURCHASES & SUBSCRIPTIONS)
+// =============================================================================
+
+adminRouter.get('/revenue-summary', async (req, res) => {
+  try {
+    const fromRaw = req.query.from?.toString();
+    const toRaw = req.query.to?.toString();
+    const dateFilter: any = {};
+    if (fromRaw) dateFilter.gte = new Date(fromRaw);
+    if (toRaw) dateFilter.lte = new Date(toRaw);
+    const createdAtFilter = Object.keys(dateFilter).length > 0 ? { createdAt: dateFilter } : {};
+
+    const [
+      coinPurchases,
+      creatorSubscriptions,
+      commissions,
+      pendingPayouts,
+      paidPayouts,
+      creators,
+    ] = await Promise.all([
+      prisma.walletTransaction.aggregate({
+        where: { type: 'PURCHASE', status: 'COMPLETED', ...createdAtFilter },
+        _sum: { inrPaise: true, coins: true },
+        _count: true,
+      }),
+      prisma.walletTransaction.aggregate({
+        where: { type: 'CREATOR_FEE', status: 'COMPLETED', ...createdAtFilter },
+        _sum: { inrPaise: true },
+        _count: true,
+      }),
+      prisma.walletTransaction.aggregate({
+        where: { type: 'COMMISSION', status: 'COMPLETED', ...createdAtFilter },
+        _sum: { coins: true, inrPaise: true },
+        _count: true,
+      }),
+      prisma.withdrawalRequest.aggregate({
+        where: { status: 'PENDING', ...createdAtFilter },
+        _sum: { amountInrPaise: true, coins: true },
+        _count: true,
+      }),
+      prisma.withdrawalRequest.aggregate({
+        where: { status: 'PAID', ...createdAtFilter },
+        _sum: { amountInrPaise: true, coins: true },
+        _count: true,
+      }),
+      prisma.creator.findMany({ select: { userId: true } }),
+    ]);
+
+    const creatorUserIds = creators.map((c) => c.userId);
+    const creatorWallets = await prisma.wallet.aggregate({
+      where: { userId: { in: creatorUserIds } },
+      _sum: { balance: true },
+    });
+
+    return res.json({
+      success: true,
+      summary: {
+        coinPurchaseTotalPaise: coinPurchases._sum.inrPaise ?? 0,
+        coinPurchaseCoins: coinPurchases._sum.coins ?? 0,
+        coinPurchaseCount: coinPurchases._count,
+        creatorSubscriptionTotalPaise: creatorSubscriptions._sum.inrPaise ?? 0,
+        creatorSubscriptionCount: creatorSubscriptions._count,
+        commissionCoins: commissions._sum.coins ?? 0,
+        commissionCount: commissions._count,
+        pendingPayoutsPaise: pendingPayouts._sum.amountInrPaise ?? 0,
+        pendingPayoutsCount: pendingPayouts._count,
+        paidPayoutsPaise: paidPayouts._sum.amountInrPaise ?? 0,
+        paidPayoutsCount: paidPayouts._count,
+        totalCreatorBalancesCoins: creatorWallets._sum.balance ?? 0,
+      },
+    });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: error.message });
   }

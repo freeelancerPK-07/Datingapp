@@ -191,3 +191,32 @@ export async function sendIncomingCallPushNotification(params: {
     return { sent: false, reason: err?.message || 'fcm-send-error' };
   }
 }
+
+export async function sendGenericPushNotification(params: {
+  fcmToken: string;
+  title: string;
+  body: string;
+  data?: Record<string, string>;
+}): Promise<{ sent: boolean; reason?: string }> {
+  const token = (params.fcmToken || '').trim();
+  if (!token) return { sent: false, reason: 'missing-fcm-token' };
+
+  const app = getFirebaseAdminApp();
+  if (!app) return { sent: false, reason: 'firebase-admin-not-configured' };
+
+  try {
+    await getMessaging(app).send({
+      token,
+      notification: {
+        title: params.title,
+        body: params.body,
+      },
+      data: params.data || {},
+      android: { priority: 'high' },
+    });
+    return { sent: true };
+  } catch (err: any) {
+    console.warn('[FirebaseAdmin] Generic FCM send failed:', err?.message || err);
+    return { sent: false, reason: err?.message || 'fcm-send-error' };
+  }
+}

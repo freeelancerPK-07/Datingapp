@@ -21,7 +21,9 @@ enum CallType {
 enum CallStatus {
   INITIATED
   RINGING
+  ACTIVE
   CONNECTED
+  ENDED
   COMPLETED
   MISSED
   REJECTED
@@ -34,6 +36,36 @@ enum TransactionType {
   PHOTO_PURCHASE
   REFUND
   SESSION_HOLD
+  CALL_DEBIT
+  CREATOR_CREDIT
+  COMMISSION
+  WITHDRAW_HOLD
+  WITHDRAW_REFUND
+  CREATOR_FEE
+  BOOST_FEE
+}
+
+enum WithdrawalStatus {
+  PENDING
+  PAID
+  REJECTED
+}
+
+enum PaymentType {
+  COIN_PURCHASE
+  CREATOR_SUBSCRIPTION
+}
+
+enum PaymentStatus {
+  CREATED
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum SubscriptionPlan {
+  MONTHLY
+  YEARLY
 }
 
 enum TransactionStatus {
@@ -111,8 +143,8 @@ model Creator {
   isApproved         Boolean       @default(true)
   isFeatured         Boolean       @default(false)
   age                Int           @default(22)
-  videoCallPrice     Int           @default(500)
-  voiceCallPrice     Int           @default(300)
+  videoCallPrice     Int           @default(50)
+  voiceCallPrice     Int           @default(30)
   photoPrice         Int           @default(200)
   videoGreetingPrice Int           @default(400)
   rating             Decimal       @default(5.0) @db.Decimal(3, 2)
@@ -123,11 +155,19 @@ model Creator {
   responseTime       String        @default("Under 5m")
   tags               String[]      @default(["Fashion", "PastelAesthetic", "Coffee", "Art"])
   languages          String[]      @default(["English", "Tamil", "Hindi"])
+  boostUntil         DateTime?
+  happyHourUntil     DateTime?
+  lastBoostAt        DateTime?
+  boostCountToday    Int           @default(0)
+  happyHourCountToday Int          @default(0)
+  lastCountResetDate DateTime?
   createdAt          DateTime      @default(now())
   updatedAt          DateTime      @updatedAt
 
   incomingCalls      CallSession[] @relation("CreatorCalls")
   interactions       CreatorInteraction[]
+  withdrawalRequests WithdrawalRequest[]
+  subscriptions      CreatorSubscription[]
 
   @@map("creators")
 }
@@ -199,38 +239,53 @@ model WalletTransaction {
   id           String            @id @default(uuid()) @db.Uuid
   walletId     String            @db.Uuid
   wallet       Wallet            @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  userId       String?           @db.Uuid
   type         TransactionType   @default(PURCHASE)
   coins        Int
+  inrPaise     Int               @default(0)
   amountInr    Decimal?          @db.Decimal(10, 2)
   balanceAfter Int
   status       TransactionStatus @default(COMPLETED)
   referenceId  String?
+  refId        String?
+  minuteIndex  Int?
   description  String            @default("")
   createdAt    DateTime          @default(now())
 
+  @@unique([refId, type, minuteIndex])
   @@index([walletId])
+  @@index([userId])
   @@map("wallet_transactions")
 }
 
 model CallSession {
-  id           String     @id @default(uuid()) @db.Uuid
-  callerId     String     @db.Uuid
-  caller       User       @relation("CallerUser", fields: [callerId], references: [id])
-  creatorId    String     @db.Uuid
-  creator      Creator    @relation("CreatorCalls", fields: [creatorId], references: [id])
-  callType     CallType   @default(VIDEO)
-  ratePerMin   Int        @default(500)
-  status       CallStatus @default(INITIATED)
-  startedAt    DateTime?
-  endedAt      DateTime?
-  durationSecs Int        @default(0)
-  totalCoins   Int        @default(0)
-  agoraChannel String     @unique
-  endReason    String?
-  createdAt    DateTime   @default(now())
+  id                          String     @id @default(uuid()) @db.Uuid
+  callerId                    String     @db.Uuid
+  caller                      User       @relation("CallerUser", fields: [callerId], references: [id])
+  creatorId                   String     @db.Uuid
+  creator                     Creator    @relation("CreatorCalls", fields: [creatorId], references: [id])
+  callType                    CallType   @default(VIDEO)
+  ratePerMin                  Int        @default(50)
+  status                      CallStatus @default(INITIATED)
+  durationMinutes             Int        @default(10)
+  startedAt                   DateTime?
+  endsAt                      DateTime?
+  endedAt                     DateTime?
+  durationSecs                Int        @default(0)
+  totalCoins                  Int        @default(0)
+  agoraChannel                String     @unique
+  endReason                   String?
+  payerId                     String?    @db.Uuid
+  ratePerMinSnapshot          Int?
+  creatorSharePercentSnapshot Int?
+  commissionPercentSnapshot   Int?
+  billedMinutes               Int        @default(0)
+  initiatedBy                 String     @default("USER")
+  createdAt                   DateTime   @default(now())
 
   @@index([callerId])
   @@index([creatorId])
+  @@index([status])
   @@map("call_sessions")
 }
 
@@ -257,9 +312,93 @@ model AdminSetting {
   isFreezeBalance          Boolean  @default(false)
   isVideoConnectionEnabled Boolean  @default(true)
   paymentUpiId             String   @default("linkup@ybl")
+  creatorSharePercent      Int      @default(70)
+  commissionPercent        Int      @default(30)
+  withdrawRateInrPerCoin   Decimal  @default(1.0) @db.Decimal(10, 2)
+  minWithdrawInr           Int      @default(500)
+  minCallRate              Int      @default(10)
+  maxCallRate              Int      @default(100)
+  minBalanceMinutes        Int      @default(2)
+  maxCallDurationMinutes   Int      @default(60)
+  inviteExpirySeconds      Int      @default(120)
+  creatorFeeMonthlyInr     Int      @default(299)
+  creatorFeeYearlyInr      Int      @default(2499)
+  boostDurationMinutes     Int      @default(30)
+  boostCooldownHours       Int      @default(6)
+  boostMaxPerDay           Int      @default(3)
+  boostCostCoins           Int      @default(0)
+  happyHourDiscountPercent Int      @default(20)
+  happyHourDurationMinutes Int      @default(60)
+  happyHourMaxPerDay       Int      @default(2)
   updatedAt                DateTime @updatedAt
 
   @@map("admin_settings")
+}
+
+model CoinPack {
+  id         String   @id @default(uuid()) @db.Uuid
+  name       String
+  priceInr   Int
+  coins      Int
+  bonusLabel String   @default("")
+  isActive   Boolean  @default(true)
+  showOnHome Boolean  @default(true)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@map("coin_packs")
+}
+
+model WithdrawalRequest {
+  id             String           @id @default(uuid()) @db.Uuid
+  creatorId      String           @db.Uuid
+  creator        Creator          @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  upiId          String
+  coins          Int
+  rateSnapshot   Decimal          @db.Decimal(10, 2)
+  amountInrPaise Int
+  status         WithdrawalStatus @default(PENDING)
+  utr            String?
+  rejectReason   String?
+  createdAt      DateTime         @default(now())
+  processedAt    DateTime?
+
+  @@index([creatorId])
+  @@index([status])
+  @@map("withdrawal_requests")
+}
+
+model Payment {
+  id                String        @id @default(uuid()) @db.Uuid
+  userId            String        @db.Uuid
+  type              PaymentType
+  razorpayOrderId   String        @unique
+  razorpayPaymentId String?       @unique
+  amountPaise       Int
+  status            PaymentStatus @default(CREATED)
+  packId            String?       @db.Uuid
+  plan              String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@index([userId])
+  @@index([status])
+  @@map("payments")
+}
+
+model CreatorSubscription {
+  id        String           @id @default(uuid()) @db.Uuid
+  creatorId String           @db.Uuid
+  creator   Creator          @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  plan      SubscriptionPlan
+  startsAt  DateTime         @default(now())
+  expiresAt DateTime
+  paymentId String?          @db.Uuid
+  createdAt DateTime         @default(now())
+
+  @@index([creatorId])
+  @@map("creator_subscriptions")
 }
 
 model OtpRequest {

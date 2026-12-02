@@ -2,6 +2,8 @@ import 'dotenv/config';
 import express from 'express';
 import http from 'http';
 import cors from 'cors';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
 import { Server as SocketIOServer } from 'socket.io';
 import { prisma } from './lib/prisma.js';
@@ -12,6 +14,9 @@ import { walletRouter } from './routes/wallet.routes.js';
 import { callRouter } from './routes/call.routes.js';
 import { adminRouter } from './routes/admin.routes.js';
 import { uploadRouter } from './routes/upload.routes.js';
+import { configRouter } from './routes/config.routes.js';
+import { paymentRouter, razorpayWebhookHandler } from './routes/payment.routes.js';
+import { clampExistingCreatorRates, ensureDefaultCoinPacks } from './lib/settings.js';
 import { callBillingManager } from './services/call-billing.manager.js';
 
 dotenv.config();
@@ -28,12 +33,31 @@ export const io = new SocketIOServer(server, {
 });
 app.set('io', io);
 
-// Middleware
+// Security & Raw Webhook Middleware (must precede express.json)
+app.use(helmet());
 app.use(cors());
+app.post('/api/v1/payments/webhook', express.raw({ type: 'application/json' }), razorpayWebhookHandler);
+
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
+// Rate Limiters on sensitive routes
+const sensitiveLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Too many requests. Please try again shortly.' },
+});
+
+app.use('/api/v1/auth', sensitiveLimiter);
+app.use('/api/v1/payments', sensitiveLimiter);
+app.use('/api/v1/creators/withdraw', sensitiveLimiter);
+app.use('/api/v1/calls/initiate', sensitiveLimiter);
+
 // API Routes
+app.use('/api/v1/config', configRouter);
+app.use('/api/v1/payments', paymentRouter);
 app.use('/api/v1/upload', uploadRouter);
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/profile', profileRouter);
@@ -80,12 +104,16 @@ app.get('/', (_req, res) => {
 
 // Sockets Connection Handler
 io.on('connection', (socket) => {
+  let connectedUserId: string | null = null;
   console.log(`[Socket Connected]: ${socket.id}`);
 
   // Join User Private Room
   socket.on('user:join', (userId: string) => {
-    socket.join(`user_${userId}`);
-    console.log(`[Socket] User ${userId} joined room user_${userId}`);
+    const uid = String(userId || '').trim();
+    if (!uid) return;
+    connectedUserId = uid;
+    socket.join(`user_${uid}`);
+    callBillingManager.cancelDisconnectCheck(uid);
   });
 
   // Join Call Room (for live call events & billing ticks)
@@ -93,48 +121,52 @@ io.on('connection', (socket) => {
     const callId = typeof payload === 'string' ? payload : payload?.callId;
     if (!callId) return;
     socket.join(`call_${callId}`);
-    console.log(`[Socket] ${socket.id} joined call room call_${callId}`);
+    socket.join(`call:${callId}`);
   });
 
   // Call Signaling: Invite
   socket.on('call:invite', (data: { callerId: string; creatorId: string; callType: string; callId: string }) => {
-    console.log(`[Socket Call Invite]: From ${data.callerId} to ${data.creatorId}`);
     socket.join(`call_${data.callId}`);
+    socket.join(`call:${data.callId}`);
     io.to(`user_${data.creatorId}`).emit('call:incoming', data);
   });
 
-  // Call Signaling: Accept (Starts Live 60-Second Billing Engine)
-  socket.on('call:accept', async (data: { callId: string; callerId: string }) => {
-    console.log(`[Socket Call Accept]: Call ${data.callId} accepted`);
+  // Call Signaling: Accept (Single atomic activation path)
+  socket.on('call:accept', async (data: { callId: string; callerId?: string }) => {
+    if (!data?.callId) return;
     socket.join(`call_${data.callId}`);
-    await callBillingManager.startCallBilling(data.callId, io);
+    socket.join(`call:${data.callId}`);
+    await callBillingManager.activateCall(data.callId, io);
   });
 
   // Call Signaling: Reject
-  socket.on('call:reject', (data: { callId: string; callerId: string; reason?: string }) => {
-    console.log(`[Socket Call Reject]: Call ${data.callId} rejected`);
-    io.to(`user_${data.callerId}`).emit('call:rejected', data);
+  socket.on('call:reject', async (data: { callId: string; callerId?: string; reason?: string }) => {
+    if (!data?.callId) return;
+    await callBillingManager.endCall(data.callId, data.reason || 'REJECTED', io);
   });
 
   // Call Signaling: Hangup / End Call
   socket.on('call:end', async (data: { callId: string; reason?: string }) => {
-    console.log(`[Socket Call End]: Call ${data.callId} ended by client`);
-    await callBillingManager.endCall(data.callId, data.reason || 'USER_HANGUP', io);
+    if (!data?.callId) return;
+    await callBillingManager.endCall(data.callId, data.reason || 'COMPLETED', io);
   });
 
   socket.on('disconnect', () => {
-    console.log(`[Socket Disconnected]: ${socket.id}`);
+    if (connectedUserId) {
+      callBillingManager.scheduleDisconnectCheck(connectedUserId, io);
+    }
   });
 });
 
 const PORT = process.env.PORT || 5000;
 
-server.listen(Number(PORT), '0.0.0.0', () => {
-  console.log(`====================================================`);
-  console.log(`🚀 LinkUp Full Backend Server running on port ${PORT}`);
-  console.log(`🔗 Health check: http://localhost:${PORT}/health`);
-  console.log(`🌐 LAN Access:   http://10.186.14.158:${PORT}/api/v1`);
-  console.log(`👥 Creators API: http://localhost:${PORT}/api/v1/creators`);
-  console.log(`💰 Wallet API:   http://localhost:${PORT}/api/v1/wallet/packages`);
-  console.log(`====================================================`);
+server.listen(Number(PORT), '0.0.0.0', async () => {
+  console.log(`LinkUp Backend Server running on port ${PORT}`);
+  try {
+    await ensureDefaultCoinPacks();
+    await clampExistingCreatorRates();
+    callBillingManager.startReconciliationLoop(io);
+  } catch (err) {
+    console.error('[Startup] Init error:', err);
+  }
 });

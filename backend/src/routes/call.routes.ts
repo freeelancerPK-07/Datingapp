@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { prisma } from '../lib/prisma.js';
 import { generateAgoraTokens, generateAgoraTokenForChannel, getAgoraConfig } from '../lib/agora.js';
 import { sendIncomingCallPushNotification } from '../lib/firebaseAdmin.js';
+import { getAppSettings, logStructured } from '../lib/settings.js';
+import { callBillingManager } from '../services/call-billing.manager.js';
 
 export const callRouter = Router();
 
@@ -11,16 +13,18 @@ export const callRouter = Router();
  */
 callRouter.post('/initiate', async (req, res) => {
   try {
-    const { callerId, creatorId, callType = 'VIDEO' } = req.body;
+    const { callerId, creatorId, callType = 'VIDEO', durationMinutes = 10 } = req.body;
 
     if (!callerId || !creatorId) {
-      return res.status(400).json({ error: 'callerId and creatorId are required' });
+      return res.status(400).json({ success: false, error: 'callerId and creatorId are required' });
     }
 
+    const settings = await getAppSettings();
+
     // 1. Check Global Admin Killswitch
-    const adminSettings = await prisma.adminSetting.findUnique({ where: { id: 1 } });
-    if (adminSettings && !adminSettings.isVideoConnectionEnabled) {
+    if (!settings.isVideoConnectionEnabled) {
       return res.status(403).json({
+        success: false,
         error: 'Video connections are temporarily disabled for administrative maintenance',
       });
     }
@@ -37,32 +41,36 @@ callRouter.post('/initiate', async (req, res) => {
     });
 
     if (!creator) {
-      return res.status(404).json({ error: 'Creator not found' });
+      return res.status(404).json({ success: false, error: 'Creator not found' });
     }
 
     if (!creator.isOnline || !creator.isAvailable) {
-      return res.status(400).json({ error: 'Creator is currently busy or offline' });
+      return res.status(400).json({ success: false, error: 'Creator is currently busy or offline' });
     }
 
-    const ratePerMin = callType === 'VIDEO' ? creator.videoCallPrice : creator.voiceCallPrice;
+    const normalizedType = callType === 'VOICE' ? 'VOICE' : 'VIDEO';
+    const ratePerMin = await callBillingManager.computeEffectiveRate(creator.id, normalizedType);
+    const minRequiredCoins = ratePerMin * settings.minBalanceMinutes;
 
-    // 3. Fetch Caller Wallet & Check Balance
+    // 3. Fetch Caller Wallet & Check Balance (>= effectiveRate * minBalanceMinutes)
     const callerWallet = await prisma.wallet.findUnique({
       where: { userId: callerId },
     });
 
     if (!callerWallet) {
-      return res.status(404).json({ error: 'Caller wallet not found' });
+      return res.status(404).json({ success: false, error: 'Caller wallet not found' });
     }
 
-    if (callerWallet.isFrozen || (adminSettings && adminSettings.isFreezeBalance)) {
-      return res.status(403).json({ error: 'Your diamond balance is currently frozen' });
+    if (callerWallet.isFrozen || settings.isFreezeBalance) {
+      return res.status(403).json({ success: false, error: 'Your coin balance is currently frozen' });
     }
 
-    if (callerWallet.balance < ratePerMin) {
+    if (callerWallet.balance < minRequiredCoins) {
       return res.status(402).json({
-        error: 'Insufficient coins to start this connection',
-        requiredCoins: ratePerMin,
+        success: false,
+        code: 'INSUFFICIENT_COINS',
+        error: `Minimum ${minRequiredCoins} Coins (${settings.minBalanceMinutes} mins) required to start call.`,
+        requiredCoins: minRequiredCoins,
         currentBalance: callerWallet.balance,
       });
     }
@@ -72,17 +80,29 @@ callRouter.post('/initiate', async (req, res) => {
     const safeCreatorId = String(creatorId).replace(/[^a-zA-Z0-9]/g, '').substring(0, 8);
     const agoraChannel = `call_${safeCallerId}_${safeCreatorId}_${Date.now()}`;
     const tokens = generateAgoraTokens(agoraChannel, 0, 0, 7200);
+    const cappedDuration = Math.min(Math.max(Number(durationMinutes) || 10, 1), settings.maxCallDurationMinutes);
 
-    // 5. Create CallSession in Database
+    // 5. Create CallSession in Database (status: RINGING)
     const callSession = await prisma.callSession.create({
       data: {
-        callerId,
+        callerId: String(callerId),
+        payerId: String(callerId),
         creatorId: creator.id,
-        callType: callType === 'VOICE' ? 'VOICE' : 'VIDEO',
+        callType: normalizedType,
         ratePerMin,
-        status: 'INITIATED',
+        durationMinutes: cappedDuration,
+        status: 'RINGING',
         agoraChannel,
+        initiatedBy: 'USER',
       },
+    });
+
+    logStructured('CALL', 'CALL_INITIATED', {
+      callId: callSession.id,
+      callerId,
+      creatorId: creator.id,
+      ratePerMin,
+      durationMinutes: cappedDuration,
     });
 
     // 6. Emit real-time Socket.IO incoming call + FCM Push Notification (WhatsApp-style ringing)
@@ -175,7 +195,9 @@ callRouter.post('/invite-user', async (req, res) => {
       return res.status(404).json({ success: false, error: 'Target user not found' });
     }
 
-    const ratePerMin = callType === 'VOICE' ? creator.voiceCallPrice : creator.videoCallPrice;
+    const settings = await getAppSettings();
+    const normalizedType = callType === 'VOICE' ? 'VOICE' : 'VIDEO';
+    const ratePerMin = await callBillingManager.computeEffectiveRate(creator.id, normalizedType);
     const safeCreator = creator.userId.replace(/[^a-zA-Z0-9]/g, '').substring(0, 8);
     const safeTarget = targetUser.id.replace(/[^a-zA-Z0-9]/g, '').substring(0, 8);
     const agoraChannel = `invite_${safeCreator}_${safeTarget}_${Date.now()}`;
@@ -184,11 +206,14 @@ callRouter.post('/invite-user', async (req, res) => {
     const callSession = await prisma.callSession.create({
       data: {
         callerId: targetUser.id,
+        payerId: targetUser.id,
         creatorId: creator.id,
-        callType: callType === 'VOICE' ? 'VOICE' : 'VIDEO',
+        callType: normalizedType,
         ratePerMin,
-        status: 'INITIATED',
+        durationMinutes: Math.min(10, settings.maxCallDurationMinutes),
+        status: 'RINGING',
         agoraChannel,
+        initiatedBy: 'CREATOR',
       },
     });
 
@@ -266,7 +291,8 @@ callRouter.get('/incoming', async (req, res) => {
       },
     });
 
-    const cutoff = new Date(Date.now() - 120 * 1000); // 2 minute window for ringing
+    const settings = await getAppSettings();
+    const cutoff = new Date(Date.now() - settings.inviteExpirySeconds * 1000);
     const candidateIds = [searchId];
     if (creator) {
       candidateIds.push(creator.id);
@@ -398,15 +424,38 @@ callRouter.get('/:id/status', async (req, res) => {
       return res.status(404).json({ success: false, error: 'Call session not found' });
     }
 
+    const now = new Date();
+    const payerId = call.payerId || call.callerId;
+    const payerWallet = await prisma.wallet.findUnique({ where: { userId: payerId } });
+    const remainingSeconds = call.endsAt
+      ? Math.max(0, Math.floor((call.endsAt.getTime() - now.getTime()) / 1000))
+      : 0;
+    const rate = call.ratePerMinSnapshot ?? call.ratePerMin;
+
     return res.json({
       success: true,
+      status: call.status,
+      startedAt: call.startedAt?.toISOString() ?? null,
+      endsAt: call.endsAt?.toISOString() ?? null,
+      serverNow: now.toISOString(),
+      remainingSeconds,
+      ratePerMin: rate,
+      balance: payerWallet?.balance ?? 0,
+      endReason: call.endReason,
+      billedMinutes: call.billedMinutes,
       data: {
         id: call.id,
         status: call.status,
-        startedAt: call.startedAt,
+        startedAt: call.startedAt?.toISOString() ?? null,
+        endsAt: call.endsAt?.toISOString() ?? null,
+        serverNow: now.toISOString(),
+        remainingSeconds,
         durationSecs: call.durationSecs,
+        billedMinutes: call.billedMinutes,
+        endReason: call.endReason,
         agoraChannel: call.agoraChannel,
-        ratePerMin: call.ratePerMin,
+        ratePerMin: rate,
+        balance: payerWallet?.balance ?? 0,
         caller: {
           id: call.callerId,
           name: call.caller.profile?.name || 'User',
@@ -427,30 +476,36 @@ callRouter.get('/:id/status', async (req, res) => {
 
 /**
  * POST /api/v1/calls/:id/accept
- * Creator accepts incoming call
+ * Single atomic activation path (shared with Socket.IO call:accept)
  */
 callRouter.post('/:id/accept', async (req, res) => {
   try {
     const { id } = req.params;
-    const call = await prisma.callSession.findUnique({ where: { id } });
+    const io = req.app.get('io');
+    const result = await callBillingManager.activateCall(id, io);
 
-    if (!call) {
-      return res.status(404).json({ success: false, error: 'Call not found' });
+    if (!result.activated) {
+      const codeStatus = result.code === 'INSUFFICIENT_COINS' ? 402 : 400;
+      return res.status(codeStatus).json({
+        success: false,
+        code: result.code,
+        error: result.error || `Call cannot be accepted in status ${result.status}`,
+        balance: result.balance,
+        ratePerMin: result.ratePerMin,
+      });
     }
 
-    if (call.status !== 'INITIATED' && call.status !== 'RINGING') {
-      return res.status(400).json({ success: false, error: `Call cannot be accepted in status ${call.status}` });
-    }
-
-    const updated = await prisma.callSession.update({
-      where: { id },
-      data: {
-        status: 'CONNECTED',
-        startedAt: new Date(),
-      },
+    return res.json({
+      success: true,
+      status: result.status,
+      startedAt: result.startedAt,
+      endsAt: result.endsAt,
+      serverNow: result.serverNow,
+      remainingSeconds: result.remainingSeconds,
+      ratePerMin: result.ratePerMin,
+      balance: result.balance,
+      data: result,
     });
-
-    return res.json({ success: true, data: updated });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: error.message });
   }
@@ -463,18 +518,11 @@ callRouter.post('/:id/accept', async (req, res) => {
 callRouter.post('/:id/reject', async (req, res) => {
   try {
     const { id } = req.params;
-    const { reason = 'CREATOR_DECLINED' } = req.body;
-
-    const updated = await prisma.callSession.update({
-      where: { id },
-      data: {
-        status: 'REJECTED',
-        endedAt: new Date(),
-        endReason: reason,
-      },
-    });
-
-    return res.json({ success: true, data: updated });
+    const { reason = 'REJECTED' } = req.body || {};
+    const io = req.app.get('io');
+    const mappedReason = reason === 'CALLER_CANCELLED' || reason === 'NO_ANSWER' ? reason : 'REJECTED';
+    await callBillingManager.endCall(id, mappedReason, io);
+    return res.json({ success: true, status: 'ENDED', endReason: mappedReason });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: error.message });
   }
@@ -482,107 +530,29 @@ callRouter.post('/:id/reject', async (req, res) => {
 
 /**
  * POST /api/v1/calls/:id/end
- * Clean call settlement (atomic coin deduction & creator split)
+ * Idempotent call end delegating to CallBillingManager (single source of truth)
  */
 callRouter.post('/:id/end', async (req, res) => {
   try {
     const { id } = req.params;
-    const { durationSeconds, endReason = 'USER_HANGUP' } = req.body;
+    const { endReason = 'COMPLETED', reason } = req.body || {};
+    const io = req.app.get('io');
+    await callBillingManager.endCall(id, String(reason || endReason || 'COMPLETED'), io);
 
-    const call = await prisma.callSession.findUnique({
-      where: { id },
-      include: { creator: { include: { user: true } } },
-    });
-
-    if (!call) {
-      return res.status(404).json({ error: 'Call session not found' });
-    }
-
-    if (call.status === 'COMPLETED') {
-      return res.json({ success: true, message: 'Call already settled' });
-    }
-
-    const duration = Number(durationSeconds || 0);
-    // Calculate minutes (e.g. 1 - 60s = 1 min; 61s - 120s = 2 min)
-    const billableMinutes = duration > 0 ? Math.ceil(duration / 60) : 0;
-    const totalCoins = billableMinutes * call.ratePerMin;
-
-    // Atomic settlement: debit user, credit creator (70%), platform (30%)
-    const result = await prisma.$transaction(async (tx) => {
-      let updatedUserWallet = null;
-
-      if (totalCoins > 0) {
-        // Debit Caller
-        const callerWallet = await tx.wallet.findUnique({ where: { userId: call.callerId } });
-        if (callerWallet) {
-          const newCallerBal = Math.max(0, callerWallet.balance - totalCoins);
-          updatedUserWallet = await tx.wallet.update({
-            where: { id: callerWallet.id },
-            data: { balance: newCallerBal, version: { increment: 1 } },
-          });
-
-          await tx.walletTransaction.create({
-            data: {
-              walletId: callerWallet.id,
-              type: 'CALL_USAGE',
-              coins: -totalCoins,
-              balanceAfter: newCallerBal,
-              status: 'COMPLETED',
-              referenceId: call.id,
-              description: `Call with ${call.creatorId} (${duration}s)`,
-            },
-          });
-        }
-
-        // Credit Creator (70%)
-        const creatorWallet = await tx.wallet.findUnique({ where: { userId: call.creator.userId } });
-        if (creatorWallet) {
-          const creatorShare = Math.floor(totalCoins * 0.7);
-          const newCreatorBal = creatorWallet.balance + creatorShare;
-          await tx.wallet.update({
-            where: { id: creatorWallet.id },
-            data: { balance: newCreatorBal, version: { increment: 1 } },
-          });
-
-          await tx.walletTransaction.create({
-            data: {
-              walletId: creatorWallet.id,
-              type: 'CALL_USAGE',
-              coins: creatorShare,
-              balanceAfter: newCreatorBal,
-              status: 'COMPLETED',
-              referenceId: call.id,
-              description: `Earnings from Call (${duration}s)`,
-            },
-          });
-        }
-      }
-
-      // Update CallSession
-      const updatedCall = await tx.callSession.update({
-        where: { id: call.id },
-        data: {
-          status: 'COMPLETED',
-          endedAt: new Date(),
-          durationSecs: duration,
-          totalCoins,
-          endReason,
-        },
-      });
-
-      return { updatedCall, updatedUserWallet };
-    });
+    const call = await prisma.callSession.findUnique({ where: { id } });
+    const payerId = call?.payerId || call?.callerId;
+    const wallet = payerId ? await prisma.wallet.findUnique({ where: { userId: payerId } }) : null;
 
     return res.json({
       success: true,
-      message: 'Call settled successfully',
-      durationSeconds: duration,
-      billableMinutes,
-      totalCoins,
-      remainingBalance: result.updatedUserWallet?.balance,
+      status: call?.status ?? 'ENDED',
+      billedMinutes: call?.billedMinutes ?? 0,
+      durationSeconds: call?.durationSecs ?? 0,
+      totalCoins: call?.totalCoins ?? 0,
+      remainingBalance: wallet?.balance ?? 0,
     });
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    return res.status(500).json({ success: false, error: error.message });
   }
 });
 
