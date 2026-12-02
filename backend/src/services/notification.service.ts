@@ -278,9 +278,9 @@ export async function notify(params: NotifyParams): Promise<void> {
           type: params.type,
         },
         android: {
-          priority: isHigh ? ('high' as const) : ('normal' as const),
+          priority: 'high' as const,
           notification: {
-            channelId: 'social_v1',
+            channelId: 'social_v2',
           },
         },
       }),

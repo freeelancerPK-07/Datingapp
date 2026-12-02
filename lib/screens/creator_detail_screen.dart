@@ -1354,11 +1354,19 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
     if (res['sent'] == true || res['success'] == true) {
       setState(() => _requestSent = true);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Request sent. You can request this creator once per hour.'),
+        SnackBar(
+          content: Text('Call request sent! ${widget.creator.name} will ring you once accepted.'),
           backgroundColor: LinkUpTheme.primaryTeal,
         ),
       );
+    } else if (res['statusCode'] == 402 || res['code'] == 'INSUFFICIENT_COINS') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res['error']?.toString() ?? 'Insufficient coins to request a call.'),
+          backgroundColor: const Color(0xFFD97706),
+        ),
+      );
+      RechargePackagesSheet.show(context);
     } else if (res['statusCode'] == 409 || res['code'] == 'CREATOR_ONLINE') {
       setState(() => _availability = 'ONLINE');
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1460,7 +1468,7 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
             ),
             child: ElevatedButton(
               key: const ValueKey('video_call_btn'),
-              onPressed: () => _openBookingFlow(initialServiceId: 'video_call'),
+              onPressed: (_isRequestingCall || _requestSent) ? null : _requestCreatorCall,
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.transparent,
                 shadowColor: Colors.transparent,
@@ -1471,22 +1479,41 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Icon(
-                    Icons.bolt_rounded,
-                    color: Colors.white,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 4),
-                  const CoinIcon(size: 14),
-                  const SizedBox(width: 4),
+                  if (_isRequestingCall)
+                    const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                    )
+                  else
+                    Icon(
+                      _requestSent ? Icons.check_circle_outline_rounded : Icons.videocam_rounded,
+                      color: Colors.white,
+                      size: 20,
+                    ),
+                  const SizedBox(width: 6),
+                  if (!_isRequestingCall && !_requestSent) ...[
+                    const CoinIcon(size: 14),
+                    const SizedBox(width: 4),
+                  ],
                   Flexible(
-                    child: widget.creator.isHappyHour &&
-                            widget.creator.originalRatePerMin > widget.creator.effectiveRatePerMin
-                        ? Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                'Book • ${widget.creator.effectiveRatePerMin}/m ',
+                    child: _requestSent
+                        ? Text(
+                            'Request Sent • Waiting to Accept',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          )
+                        : widget.creator.isHappyHour &&
+                                widget.creator.originalRatePerMin > widget.creator.effectiveRatePerMin
+                            ? Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    'Request Call • ${widget.creator.effectiveRatePerMin}/m ',
                                 style: GoogleFonts.plusJakartaSans(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w800,
@@ -1506,7 +1533,7 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
                             ],
                           )
                         : Text(
-                            'Book • ${widget.creator.effectiveRatePerMin} Coins/min',
+                            'Request Call • ${widget.creator.effectiveRatePerMin} Coins/min',
                             style: GoogleFonts.plusJakartaSans(
                               fontSize: 15,
                               fontWeight: FontWeight.w800,

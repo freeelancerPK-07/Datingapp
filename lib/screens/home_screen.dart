@@ -1186,7 +1186,9 @@ class _HomeScreenState extends State<HomeScreen> {
                           Navigator.push(
                             context,
                             MaterialPageRoute(
-                              builder: (_) => const LikedSavedScreen(),
+                              builder: (_) => LikedSavedScreen(
+                                initialTabIndex: appState.unreadNotificationCount > 0 ? 2 : 0,
+                              ),
                             ),
                           );
                         },
@@ -1211,7 +1213,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ),
                               ),
                             ),
-                            if (appState.likedCount > 0 || appState.savedCount > 0)
+                            if (appState.unreadNotificationCount > 0 ||
+                                appState.likedCount > 0 ||
+                                appState.savedCount > 0)
                               Positioned(
                                 top: -3,
                                 right: -3,
@@ -1232,7 +1236,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                   constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
                                   child: Center(
                                     child: Text(
-                                      '${appState.likedCount + appState.savedCount}',
+                                      appState.unreadNotificationCount > 0
+                                          ? '${appState.unreadNotificationCount > 99 ? '99+' : appState.unreadNotificationCount}'
+                                          : '${appState.likedCount + appState.savedCount}',
                                       style: GoogleFonts.plusJakartaSans(
                                         fontSize: 9.5,
                                         fontWeight: FontWeight.w900,

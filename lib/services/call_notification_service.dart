@@ -10,7 +10,7 @@ import 'package:version1/models/creator_model.dart';
 import 'package:version1/screens/active_call_screen.dart';
 import 'package:version1/screens/creator_detail_screen.dart';
 import 'package:version1/screens/creator_studio_screen.dart';
-import 'package:version1/screens/notification_center_screen.dart';
+import 'package:version1/screens/liked_saved_screen.dart';
 import 'package:version1/screens/user_dating_profile_screen.dart';
 import 'package:version1/screens/wallet_screen.dart';
 import 'package:version1/services/api_service.dart';
@@ -172,19 +172,21 @@ class CallNotificationService {
     final deepLink = data['deepLink']?.toString() ?? '';
 
     if (type == 'CALL_MISSED' || deepLink == 'missed_call') {
-      nav.push(MaterialPageRoute(builder: (_) => const NotificationCenterScreen()));
+      nav.push(MaterialPageRoute(builder: (_) => const LikedSavedScreen(initialTabIndex: 2)));
+    } else if (deepLink == 'creator_calls' || type == 'CALL_REQUEST') {
+      nav.push(MaterialPageRoute(builder: (_) => const CreatorStudioScreen(initialTabIndex: 0)));
     } else if (type == 'PAYOUT_PAID' || type == 'PAYOUT_REJECTED' || deepLink == 'creator_payouts') {
       nav.push(MaterialPageRoute(builder: (_) => const CreatorStudioScreen()));
     } else if (type == 'LOW_BALANCE' || deepLink == 'wallet') {
       nav.push(MaterialPageRoute(builder: (_) => const WalletScreen()));
-    } else if (type == 'CALL_REQUEST' || type == 'FOLLOW' || deepLink == 'fan_profile') {
+    } else if (type == 'FOLLOW' || deepLink == 'fan_profile') {
       final fanId = data['fanUserId']?.toString() ?? '';
       if (fanId.isNotEmpty) {
         nav.push(
           MaterialPageRoute(builder: (_) => UserDatingProfileScreen(fan: {'userId': fanId})),
         );
       } else {
-        nav.push(MaterialPageRoute(builder: (_) => const NotificationCenterScreen()));
+        nav.push(MaterialPageRoute(builder: (_) => const LikedSavedScreen(initialTabIndex: 2)));
       }
     } else if (type == 'CREATOR_ONLINE' || deepLink == 'creator_detail') {
       final creatorId = data['creatorId']?.toString() ?? '';
@@ -192,10 +194,10 @@ class CallNotificationService {
       if (matches.isNotEmpty) {
         nav.push(MaterialPageRoute(builder: (_) => CreatorDetailScreen(creator: matches.first)));
       } else {
-        nav.push(MaterialPageRoute(builder: (_) => const NotificationCenterScreen()));
+        nav.push(MaterialPageRoute(builder: (_) => const LikedSavedScreen(initialTabIndex: 2)));
       }
     } else {
-      nav.push(MaterialPageRoute(builder: (_) => const NotificationCenterScreen()));
+      nav.push(MaterialPageRoute(builder: (_) => const LikedSavedScreen(initialTabIndex: 2)));
     }
   }
 

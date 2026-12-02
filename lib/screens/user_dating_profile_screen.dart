@@ -674,28 +674,13 @@ class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
                       const SizedBox(height: 18),
                     ],
 
-                    // Prompts interleaved with photos (photo 2 + prompt 1, photo 3 + prompt 2, photo 4 + prompt 3)
+                    // Prompts (clean stacked cards, no duplicate interleaved photos)
                     if (prompts.isNotEmpty) ...[
-                      for (int i = 0; i < prompts.length; i++) ...[
-                        if (photos.length > i + 1) ...[
-                          GestureDetector(
-                            onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => ProfilePhotoGalleryViewer(photos: photos, initialIndex: i + 1),
-                              ),
-                            ),
-                            child: ProfileNetworkImage(
-                              url: photos[i + 1],
-                              height: 280,
-                              width: double.infinity,
-                              borderRadius: BorderRadius.circular(18),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                        ],
+                      _sectionTitle('Prompts'),
+                      const SizedBox(height: 8),
+                      for (int i = 0; i < prompts.length; i++)
                         Container(
-                          margin: const EdgeInsets.only(bottom: 16),
+                          margin: const EdgeInsets.only(bottom: 12),
                           padding: const EdgeInsets.all(16),
                           decoration: _cardDecoration(),
                           child: Column(
@@ -721,7 +706,7 @@ class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
                             ],
                           ),
                         ),
-                      ],
+                      const SizedBox(height: 6),
                     ],
 
                     // Rich Interests Section with Mutual Highlight
@@ -788,77 +773,64 @@ class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
                       const SizedBox(height: 18),
                     ],
 
-                    // Lifestyle & Basics Card (work, education, height, languages)
-                    if (work.isNotEmpty || education.isNotEmpty || heightCm != null || languages.isNotEmpty) ...[
-                      _sectionTitle('Basics & Languages'),
-                      const SizedBox(height: 8),
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: _cardDecoration(),
-                        child: Column(
-                          children: [
-                            if (work.isNotEmpty)
-                              _infoRow(Icons.work_outline_rounded, 'Work', work),
-                            if (education.isNotEmpty) ...[
-                              if (work.isNotEmpty) const Divider(height: 18, color: Color(0xFFF1F5F9)),
-                              _infoRow(Icons.school_outlined, 'Education', education),
-                            ],
-                            if (heightCm != null) ...[
-                              if (work.isNotEmpty || education.isNotEmpty)
-                                const Divider(height: 18, color: Color(0xFFF1F5F9)),
-                              _infoRow(Icons.height_rounded, 'Height', '$heightCm cm'),
-                            ],
-                            if (languages.isNotEmpty) ...[
-                              if (work.isNotEmpty || education.isNotEmpty || heightCm != null)
-                                const Divider(height: 18, color: Color(0xFFF1F5F9)),
-                              _infoRow(Icons.translate_rounded, 'Speaks', languages.join(', ')),
-                            ],
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-                    ],
+                    // Quick Facts 2-Column Grid (clean aligned profile details)
+                    Builder(
+                      builder: (context) {
+                        final myLangs = AppState.instance.userProfile.languages
+                            .map((e) => e.toLowerCase())
+                            .toSet();
+                        final hasMutualLang = languages.any((l) => myLangs.contains(l.toLowerCase()));
+                        final facts = <Widget>[
+                          if (work.isNotEmpty)
+                            _quickFactTile(Icons.work_outline_rounded, 'Work', work),
+                          if (education.isNotEmpty)
+                            _quickFactTile(Icons.school_outlined, 'Education', education),
+                          if (heightCm != null)
+                            _quickFactTile(Icons.height_rounded, 'Height', '$heightCm cm'),
+                          if (languages.isNotEmpty)
+                            _quickFactTile(
+                              Icons.translate_rounded,
+                              hasMutualLang ? 'Speaks (Mutual)' : 'Speaks',
+                              languages.join(', '),
+                              highlight: hasMutualLang,
+                            ),
+                          if (memberSinceDate != null)
+                            _quickFactTile(
+                              Icons.calendar_today_rounded,
+                              'Member Since',
+                              '${memberSinceDate.month}/${memberSinceDate.year}',
+                            ),
+                          _quickFactTile(Icons.call_rounded, 'Total Calls', '$totalCalls'),
+                          if (behaviorRating != null)
+                            _quickFactTile(
+                              Icons.star_rounded,
+                              'Behavior Rating',
+                              '$behaviorRating / 5.0',
+                            ),
+                        ];
 
-                    // Remaining Photos (5 & 6 or all photos) with Full-Screen Pinch Zoom
-                    if (photos.length > 1) ...[
-                      _sectionTitle('Photos (${photos.length})'),
-                      const SizedBox(height: 10),
-                      GridView.builder(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        itemCount: photos.length,
-                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 3,
-                          crossAxisSpacing: 8,
-                          mainAxisSpacing: 8,
-                        ),
-                        itemBuilder: (context, idx) {
-                          final selected = idx == _currentPhotoIndex;
-                          return GestureDetector(
-                            onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => ProfilePhotoGalleryViewer(photos: photos, initialIndex: idx),
-                              ),
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _sectionTitle('Quick Facts'),
+                            const SizedBox(height: 8),
+                            LayoutBuilder(
+                              builder: (context, constraints) {
+                                final tileWidth = (constraints.maxWidth - 10) / 2;
+                                return Wrap(
+                                  spacing: 10,
+                                  runSpacing: 10,
+                                  children: facts
+                                      .map((f) => SizedBox(width: tileWidth, child: f))
+                                      .toList(),
+                                );
+                              },
                             ),
-                            child: Container(
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: selected ? LinkUpTheme.primaryTeal : Colors.transparent,
-                                  width: 2.5,
-                                ),
-                              ),
-                              child: ProfileNetworkImage(
-                                url: photos[idx],
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 18),
-                    ],
+                            const SizedBox(height: 18),
+                          ],
+                        );
+                      },
+                    ),
 
                     // Trust & Verification Block
                     _sectionTitle('Trust & Verification'),
@@ -879,20 +851,6 @@ class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
                             'Photo Verified',
                             photoVerified ? 'Verified' : 'Pending',
                           ),
-                          if (memberSinceDate != null) ...[
-                            const Divider(height: 16, color: Color(0xFFF1F5F9)),
-                            _infoRow(
-                              Icons.calendar_today_rounded,
-                              'Member Since',
-                              '${memberSinceDate.month}/${memberSinceDate.year}',
-                            ),
-                          ],
-                          const Divider(height: 16, color: Color(0xFFF1F5F9)),
-                          _infoRow(Icons.call_rounded, 'Total Calls', '$totalCalls'),
-                          if (behaviorRating != null) ...[
-                            const Divider(height: 16, color: Color(0xFFF1F5F9)),
-                            _infoRow(Icons.star_rounded, 'Behavior Rating', '$behaviorRating / 5.0'),
-                          ],
                         ],
                       ),
                     ),
@@ -1018,6 +976,61 @@ class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
           border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
         ),
         child: Icon(icon, color: Colors.white, size: 18),
+      ),
+    );
+  }
+
+  Widget _quickFactTile(
+    IconData icon,
+    String label,
+    String value, {
+    bool highlight = false,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: highlight ? LinkUpTheme.primaryTeal.withValues(alpha: 0.08) : Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: highlight ? LinkUpTheme.primaryTeal.withValues(alpha: 0.35) : const Color(0xFFE2E8F0),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            icon,
+            size: 16,
+            color: highlight ? LinkUpTheme.primaryTeal : const Color(0xFF64748B),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF64748B),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: highlight ? LinkUpTheme.primaryTeal : LinkUpTheme.darkSlate,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

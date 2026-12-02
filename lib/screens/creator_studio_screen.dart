@@ -10,7 +10,8 @@ import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
 
 class CreatorStudioScreen extends StatefulWidget {
-  const CreatorStudioScreen({super.key});
+  final int initialTabIndex;
+  const CreatorStudioScreen({super.key, this.initialTabIndex = 0});
 
   @override
   State<CreatorStudioScreen> createState() => _CreatorStudioScreenState();
@@ -38,6 +39,8 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
   int? _effectiveRatePerMin;
   Timer? _promoTimer;
   List<Map<String, dynamic>> _withdrawals = [];
+  List<Map<String, dynamic>> _pendingCallRequests = [];
+  final Set<String> _processingRequestIds = {};
 
   // Track invited users in current session
   final Set<String> _invitedUserIds = {};
@@ -45,7 +48,11 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(
+      length: 3,
+      vsync: this,
+      initialIndex: widget.initialTabIndex.clamp(0, 2),
+    );
     _videoPriceController = TextEditingController(text: '500');
     _voicePriceController = TextEditingController(text: '300');
     _photoPriceController = TextEditingController(text: '200');
@@ -113,12 +120,18 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
       ApiService.instance.fetchCreatorStudioStats(userId),
       ApiService.instance.fetchCreatorMeStatus(),
       ApiService.instance.fetchWithdrawals(),
+      ApiService.instance.fetchCreatorCallRequests(),
     ]);
     if (!mounted) return;
 
-    final res = results[0];
-    final statusRes = results[1];
-    final withdrawRes = results[2];
+    final res = results[0] as Map<String, dynamic>;
+    final statusRes = results[1] as Map<String, dynamic>;
+    final withdrawRes = results[2] as Map<String, dynamic>;
+    final pendingRequests = results[3] as List<Map<String, dynamic>>;
+
+    setState(() {
+      _pendingCallRequests = pendingRequests;
+    });
 
     if (res['success'] == true && res['data'] != null) {
       final data = res['data'] as Map<String, dynamic>;
@@ -728,10 +741,15 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
                       unselectedLabelColor: const Color(0xFF64748B),
                       labelStyle: GoogleFonts.plusJakartaSans(fontSize: 12.5, fontWeight: FontWeight.w800),
                       unselectedLabelStyle: GoogleFonts.plusJakartaSans(fontSize: 12, fontWeight: FontWeight.w700),
-                      tabs: const [
-                        Tab(text: 'Calls', icon: Icon(Icons.call_received_rounded, size: 16)),
-                        Tab(text: 'Fans & Likes', icon: Icon(Icons.favorite_outline_rounded, size: 16)),
-                        Tab(text: 'Rates', icon: Icon(Icons.tune_rounded, size: 16)),
+                      tabs: [
+                        Tab(
+                          text: _pendingCallRequests.isNotEmpty
+                              ? 'Calls (${_pendingCallRequests.length})'
+                              : 'Calls',
+                          icon: const Icon(Icons.call_received_rounded, size: 16),
+                        ),
+                        const Tab(text: 'Fans & Likes', icon: Icon(Icons.favorite_outline_rounded, size: 16)),
+                        const Tab(text: 'Rates', icon: Icon(Icons.tune_rounded, size: 16)),
                       ],
                     ),
                   ),
@@ -910,13 +928,85 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
     );
   }
 
+  Future<void> _acceptCallRequest(Map<String, dynamic> req) async {
+    final requestId = req['id']?.toString() ?? '';
+    if (requestId.isEmpty || _processingRequestIds.contains(requestId)) return;
+
+    setState(() => _processingRequestIds.add(requestId));
+    final res = await ApiService.instance.acceptCreatorCallRequest(requestId);
+    if (!mounted) return;
+    setState(() => _processingRequestIds.remove(requestId));
+
+    if (res['success'] == true && res['callId'] != null) {
+      setState(() {
+        _pendingCallRequests.removeWhere((r) => r['id']?.toString() == requestId);
+      });
+      final userMap = (req['user'] is Map) ? Map<String, dynamic>.from(req['user'] as Map) : <String, dynamic>{};
+      final targetId = res['targetUserId']?.toString() ?? userMap['id']?.toString() ?? '';
+      final targetName = res['targetUserName']?.toString() ?? userMap['name']?.toString() ?? 'LinkUp Member';
+      final targetPhoto = CreatorModel.sanitizeImageUrl(
+        res['targetUserPhoto']?.toString() ?? userMap['photoUrl']?.toString() ?? '',
+      );
+      final targetAge = (userMap['age'] as num?)?.toInt() ?? 22;
+
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ActiveCallScreen(
+            creator: CreatorModel(
+              id: targetId,
+              userId: targetId,
+              name: targetName,
+              age: targetAge,
+              photoUrl: targetPhoto,
+            ),
+            isVideoCall: true,
+            callId: res['callId'].toString(),
+            isCaller: false,
+          ),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res['error']?.toString() ?? 'Could not accept call request'),
+          backgroundColor: const Color(0xFFDC2626),
+        ),
+      );
+    }
+  }
+
+  Future<void> _declineCallRequest(String requestId) async {
+    if (requestId.isEmpty || _processingRequestIds.contains(requestId)) return;
+    setState(() => _processingRequestIds.add(requestId));
+    final ok = await ApiService.instance.declineCreatorCallRequest(requestId);
+    if (!mounted) return;
+    setState(() {
+      _processingRequestIds.remove(requestId);
+      if (ok) {
+        _pendingCallRequests.removeWhere((r) => r['id']?.toString() == requestId);
+      }
+    });
+  }
+
+  String _formatRelativeTime(String? iso) {
+    if (iso == null || iso.isEmpty) return 'Just now';
+    final dt = DateTime.tryParse(iso);
+    if (dt == null) return 'Just now';
+    final diff = DateTime.now().difference(dt.toLocal());
+    if (diff.inMinutes < 1) return 'Just now';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+    if (diff.inHours < 24) return '${diff.inHours}h ago';
+    return '${diff.inDays}d ago';
+  }
+
   // ---------------------------------------------------------------------------
   // Tab 1: Call Requests & History
   // ---------------------------------------------------------------------------
   Widget _buildCallersTab() {
     final recent = (_studioData?['recentCallers'] as List<dynamic>?) ?? [];
 
-    if (recent.isEmpty) {
+    if (_pendingCallRequests.isEmpty && recent.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -938,7 +1028,7 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
               ),
               const SizedBox(height: 4),
               Text(
-                'Keep your status Online so users can connect on 1-on-1 video calls.',
+                'When a user requests a video call, it will appear here to Accept or Decline.',
                 textAlign: TextAlign.center,
                 style: GoogleFonts.plusJakartaSans(fontSize: 12.5, color: const Color(0xFF64748B)),
               ),
@@ -948,94 +1038,271 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
       );
     }
 
-    return ListView.separated(
+    return ListView(
       physics: const BouncingScrollPhysics(),
-      itemCount: recent.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 10),
-      itemBuilder: (context, index) {
-        final c = recent[index] as Map<String, dynamic>;
-        final callerName = c['callerName']?.toString() ?? 'LinkUp User';
-        final callerAvatar = CreatorModel.sanitizeImageUrl(c['callerAvatar']?.toString() ?? '');
-        final duration = c['durationFormatted']?.toString() ?? '0m 0s';
-        final coins = c['coinsEarned'] ?? 0;
-        final callType = c['callType']?.toString() ?? 'VIDEO';
-
-        return Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
+      children: [
+        if (_pendingCallRequests.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              'Pending Call Requests (${_pendingCallRequests.length})',
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+                color: LinkUpTheme.primaryTeal,
+              ),
+            ),
           ),
-          child: Row(
-            children: [
-              CircleAvatar(
-                radius: 21,
-                backgroundColor: const Color(0xFFE0F2FE),
-                child: ClipOval(
-                  child: callerAvatar.isNotEmpty
-                      ? Image.network(
-                          callerAvatar,
-                          width: 42,
-                          height: 42,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => _buildAvatarFallback(callerName),
-                        )
-                      : _buildAvatarFallback(callerName),
-                ),
+          ..._pendingCallRequests.map((req) {
+            final requestId = req['id']?.toString() ?? '';
+            final userMap = (req['user'] is Map) ? Map<String, dynamic>.from(req['user'] as Map) : <String, dynamic>{};
+            final userName = userMap['name']?.toString() ?? 'LinkUp Member';
+            final userAge = (userMap['age'] as num?)?.toInt() ?? 22;
+            final userCity = userMap['city']?.toString() ?? '';
+            final userPhoto = CreatorModel.sanitizeImageUrl(userMap['photoUrl']?.toString() ?? '');
+            final isBusy = _processingRequestIds.contains(requestId);
+            final timeAgo = _formatRelativeTime(req['createdAt']?.toString());
+
+            return Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF0FDFA),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: LinkUpTheme.primaryTeal.withValues(alpha: 0.35)),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      callerName,
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w800,
-                        color: LinkUpTheme.darkSlate,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        Icon(
-                          callType == 'VIDEO' ? Icons.videocam_rounded : Icons.call_rounded,
-                          size: 13,
-                          color: const Color(0xFF64748B),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          '$callType Call  |  $duration',
-                          style: GoogleFonts.plusJakartaSans(fontSize: 11.5, color: const Color(0xFF64748B)),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
+              child: Column(
                 children: [
-                  Text(
-                    '+$coins Coins',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w900,
-                      color: const Color(0xFF059669),
-                    ),
+                  Row(
+                    children: [
+                      GestureDetector(
+                        onTap: () {
+                          final uid = userMap['id']?.toString() ?? '';
+                          if (uid.isNotEmpty) {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (_) => UserDatingProfileScreen(fan: {'userId': uid})),
+                            );
+                          }
+                        },
+                        child: CircleAvatar(
+                          radius: 22,
+                          backgroundColor: const Color(0xFFCCFBF1),
+                          child: ClipOval(
+                            child: userPhoto.isNotEmpty
+                                ? Image.network(
+                                    userPhoto,
+                                    width: 44,
+                                    height: 44,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, _, _) => _buildAvatarFallback(userName),
+                                  )
+                                : _buildAvatarFallback(userName),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    '$userName, $userAge',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                      color: LinkUpTheme.darkSlate,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF10B981).withValues(alpha: 0.15),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    'Ready to call',
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      color: const Color(0xFF047857),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              userCity.isNotEmpty ? '$userCity • $timeAgo' : timeAgo,
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 11.5,
+                                color: const Color(0xFF64748B),
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                  Text(
-                    'Earned',
-                    style: GoogleFonts.plusJakartaSans(fontSize: 10, color: const Color(0xFF94A3B8)),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: isBusy ? null : () => _declineCallRequest(requestId),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFF64748B),
+                            side: const BorderSide(color: Color(0xFFCBD5E1)),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                          ),
+                          child: Text(
+                            'Decline',
+                            style: GoogleFonts.plusJakartaSans(fontSize: 12.5, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 2,
+                        child: ElevatedButton.icon(
+                          onPressed: isBusy ? null : () => _acceptCallRequest(req),
+                          icon: isBusy
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                                )
+                              : const Icon(Icons.videocam_rounded, size: 16, color: Colors.white),
+                          label: Text(
+                            isBusy ? 'Connecting...' : 'Accept & Ring',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: LinkUpTheme.primaryTeal,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
-            ],
-          ),
-        );
-      },
+            );
+          }),
+          if (recent.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Recent Completed Calls',
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+                color: const Color(0xFF64748B),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ],
+        ...recent.map((raw) {
+          final c = raw as Map<String, dynamic>;
+          final callerName = c['callerName']?.toString() ?? 'LinkUp User';
+          final callerAvatar = CreatorModel.sanitizeImageUrl(c['callerAvatar']?.toString() ?? '');
+          final duration = c['durationFormatted']?.toString() ?? '0m 0s';
+          final coins = c['coinsEarned'] ?? 0;
+          final callType = c['callType']?.toString() ?? 'VIDEO';
+
+          return Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 21,
+                  backgroundColor: const Color(0xFFE0F2FE),
+                  child: ClipOval(
+                    child: callerAvatar.isNotEmpty
+                        ? Image.network(
+                            callerAvatar,
+                            width: 42,
+                            height: 42,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => _buildAvatarFallback(callerName),
+                          )
+                        : _buildAvatarFallback(callerName),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        callerName,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                          color: LinkUpTheme.darkSlate,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          Icon(
+                            callType == 'VIDEO' ? Icons.videocam_rounded : Icons.call_rounded,
+                            size: 13,
+                            color: const Color(0xFF64748B),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '$callType Call  |  $duration',
+                            style: GoogleFonts.plusJakartaSans(fontSize: 11.5, color: const Color(0xFF64748B)),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '+$coins Coins',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w900,
+                        color: const Color(0xFF059669),
+                      ),
+                    ),
+                    Text(
+                      'Earned',
+                      style: GoogleFonts.plusJakartaSans(fontSize: 10, color: const Color(0xFF94A3B8)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        }),
+      ],
     );
   }
 

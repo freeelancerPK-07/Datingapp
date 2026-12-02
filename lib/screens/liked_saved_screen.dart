@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/constants/svg_assets.dart';
 import 'package:version1/models/creator_model.dart';
 import 'package:version1/screens/creator_detail_screen.dart';
+import 'package:version1/screens/notification_center_screen.dart';
 import 'package:version1/services/app_state.dart';
 import 'package:version1/widgets/coin_icon.dart';
 
@@ -23,9 +24,9 @@ class _LikedSavedScreenState extends State<LikedSavedScreen>
   void initState() {
     super.initState();
     _tabController = TabController(
-      length: 2,
+      length: 3,
       vsync: this,
-      initialIndex: widget.initialTabIndex.clamp(0, 1),
+      initialIndex: widget.initialTabIndex.clamp(0, 2),
     );
   }
 
@@ -132,6 +133,20 @@ class _LikedSavedScreenState extends State<LikedSavedScreen>
                         ],
                       ),
                     ),
+                    Tab(
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.notifications_rounded, size: 16),
+                          const SizedBox(width: 5),
+                          Text(
+                            appState.unreadNotificationCount > 0
+                                ? 'Alerts (${appState.unreadNotificationCount})'
+                                : 'Alerts',
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -154,6 +169,7 @@ class _LikedSavedScreenState extends State<LikedSavedScreen>
                 emptySubtitle:
                     'Connect with creators to follow their stories and reach them easily anytime.',
               ),
+              const NotificationCenterScreen(embedded: true),
             ],
           ),
         );

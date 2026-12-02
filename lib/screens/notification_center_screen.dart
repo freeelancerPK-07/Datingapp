@@ -14,7 +14,8 @@ import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
 
 class NotificationCenterScreen extends StatefulWidget {
-  const NotificationCenterScreen({super.key});
+  final bool embedded;
+  const NotificationCenterScreen({super.key, this.embedded = false});
 
   @override
   State<NotificationCenterScreen> createState() => _NotificationCenterScreenState();
@@ -229,6 +230,93 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
     final todayItems = _items.where((i) => !i.createdAt.isBefore(todayStart)).toList();
     final earlierItems = _items.where((i) => i.createdAt.isBefore(todayStart)).toList();
 
+    final bodyContent = _isLoading
+        ? const Center(child: CircularProgressIndicator(color: LinkUpTheme.primaryTeal))
+        : RefreshIndicator(
+            onRefresh: _loadInitial,
+            child: _items.isEmpty
+                ? ListView(
+                    children: [
+                      const SizedBox(height: 120),
+                      const Icon(Icons.notifications_none_rounded, size: 52, color: Color(0xFF94A3B8)),
+                      const SizedBox(height: 12),
+                      Center(
+                        child: Text(
+                          "You're all caught up",
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFF475569),
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                : ListView(
+                    controller: _scrollController,
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      if (widget.embedded)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Row(
+                            children: [
+                              Text(
+                                'Activity & Notifications',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: const Color(0xFF64748B),
+                                ),
+                              ),
+                              const Spacer(),
+                              if (_items.any((i) => i.isUnread))
+                                TextButton(
+                                  onPressed: _markAllRead,
+                                  style: TextButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                                    minimumSize: const Size(0, 32),
+                                  ),
+                                  child: const Text('Mark all read'),
+                                ),
+                              IconButton(
+                                icon: const Icon(Icons.settings_outlined, size: 20, color: LinkUpTheme.darkSlate),
+                                tooltip: 'Notification settings',
+                                onPressed: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(builder: (_) => const NotificationSettingsScreen()),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (todayItems.isNotEmpty) ...[
+                        _groupHeader('Today'),
+                        const SizedBox(height: 8),
+                        ...todayItems.map(_buildTile),
+                        const SizedBox(height: 16),
+                      ],
+                      if (earlierItems.isNotEmpty) ...[
+                        _groupHeader('Earlier'),
+                        const SizedBox(height: 8),
+                        ...earlierItems.map(_buildTile),
+                      ],
+                      if (_isLoadingMore)
+                        const Padding(
+                          padding: EdgeInsets.all(16),
+                          child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                        ),
+                    ],
+                  ),
+          );
+
+    if (widget.embedded) {
+      return Container(
+        color: const Color(0xFFF8FAFC),
+        child: bodyContent,
+      );
+    }
+
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
@@ -261,51 +349,7 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
           ),
         ],
       ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: LinkUpTheme.primaryTeal))
-          : RefreshIndicator(
-              onRefresh: _loadInitial,
-              child: _items.isEmpty
-                  ? ListView(
-                      children: [
-                        const SizedBox(height: 140),
-                        const Icon(Icons.notifications_none_rounded, size: 52, color: Color(0xFF94A3B8)),
-                        const SizedBox(height: 12),
-                        Center(
-                          child: Text(
-                            "You're all caught up",
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              color: const Color(0xFF475569),
-                            ),
-                          ),
-                        ),
-                      ],
-                    )
-                  : ListView(
-                      controller: _scrollController,
-                      padding: const EdgeInsets.all(16),
-                      children: [
-                        if (todayItems.isNotEmpty) ...[
-                          _groupHeader('Today'),
-                          const SizedBox(height: 8),
-                          ...todayItems.map(_buildTile),
-                          const SizedBox(height: 16),
-                        ],
-                        if (earlierItems.isNotEmpty) ...[
-                          _groupHeader('Earlier'),
-                          const SizedBox(height: 8),
-                          ...earlierItems.map(_buildTile),
-                        ],
-                        if (_isLoadingMore)
-                          const Padding(
-                            padding: EdgeInsets.all(16),
-                            child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                          ),
-                      ],
-                    ),
-            ),
+      body: bodyContent,
     );
   }
 

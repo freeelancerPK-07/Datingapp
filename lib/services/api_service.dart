@@ -1088,4 +1088,52 @@ class ApiService {
       return {'success': false, 'error': e.toString()};
     }
   }
+
+  Future<List<Map<String, dynamic>>> fetchCreatorCallRequests() async {
+    try {
+      final res = await http.get(
+        Uri.parse('$baseUrl/creators/call-requests'),
+        headers: _headers,
+      );
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map<String, dynamic> && decoded['requests'] is List) {
+          return (decoded['requests'] as List)
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  Future<Map<String, dynamic>> acceptCreatorCallRequest(String requestId) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/creators/call-requests/$requestId/accept'),
+        headers: _headers,
+      );
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic>) {
+        decoded['statusCode'] = res.statusCode;
+        return decoded;
+      }
+      return {'success': false, 'statusCode': res.statusCode};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  Future<bool> declineCreatorCallRequest(String requestId) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/creators/call-requests/$requestId/decline'),
+        headers: _headers,
+      );
+      return res.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
 }

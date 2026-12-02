@@ -5,6 +5,8 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { extractBearerUserId, getAppSettings, logStructured, requireAuth } from '../lib/settings.js';
 import { getBlockedUserIds, isBlockedBetween } from '../lib/profileHelpers.js';
+import { generateAgoraTokens } from '../lib/agora.js';
+import { callBillingManager } from '../services/call-billing.manager.js';
 import { notify } from '../services/notification.service.js';
 
 export const creatorRouter = Router();
@@ -556,6 +558,245 @@ creatorRouter.get('/me/status', requireAuth, async (req, res) => {
       videoCallPrice: creator.videoCallPrice,
       voiceCallPrice: creator.voiceCallPrice,
     });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * GET /api/v1/creators/call-requests
+ * Returns pending call requests sent to the authenticated creator.
+ */
+creatorRouter.get('/call-requests', requireAuth, async (req, res) => {
+  try {
+    const authUserId = (req as any).authUserId as string;
+    const creator = await prisma.creator.findUnique({ where: { userId: authUserId } });
+    if (!creator) {
+      return res.status(404).json({ success: false, error: 'Creator profile not found' });
+    }
+
+    const requests = await prisma.callRequest.findMany({
+      where: {
+        creatorId: creator.id,
+        status: 'PENDING',
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+    });
+
+    const userIds = Array.from(new Set(requests.map((r) => r.fromUserId)));
+    const users = await prisma.user.findMany({
+      where: { id: { in: userIds }, isActive: true },
+      include: { profile: true },
+    });
+    const userMap = new Map(users.map((u) => [u.id, u]));
+
+    const items = requests
+      .map((r) => {
+        const u = userMap.get(r.fromUserId);
+        if (!u) return null;
+        const p = u.profile;
+        const photo = p?.avatarUrl || p?.galleryPhotos?.[0] || '';
+        return {
+          id: r.id,
+          fromUserId: r.fromUserId,
+          status: r.status,
+          createdAt: r.createdAt.toISOString(),
+          user: {
+            id: u.id,
+            name: p?.name || 'LinkUp Member',
+            age: p?.age ?? 22,
+            city: p?.city || '',
+            photoUrl: photo,
+            isVerified: Boolean(p?.phoneVerified),
+            readyToCall: true,
+          },
+        };
+      })
+      .filter(Boolean);
+
+    return res.json({ success: true, requests: items });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/v1/creators/call-requests/:requestId/accept
+ * Creator accepts a pending call request: creates CallSession and rings the fan's phone.
+ */
+creatorRouter.post('/call-requests/:requestId/accept', requireAuth, async (req, res) => {
+  try {
+    const authUserId = (req as any).authUserId as string;
+    const requestId = String(req.params.requestId);
+
+    const creator = await prisma.creator.findUnique({
+      where: { userId: authUserId },
+      include: { user: { include: { profile: true } } },
+    });
+    if (!creator || !creator.user.isActive) {
+      return res.status(404).json({ success: false, error: 'Creator profile not found' });
+    }
+
+    const callRequest = await prisma.callRequest.findUnique({
+      where: { id: requestId },
+    });
+    if (!callRequest || callRequest.creatorId !== creator.id) {
+      return res.status(404).json({ success: false, error: 'Call request not found' });
+    }
+    if (callRequest.status !== 'PENDING') {
+      return res.status(409).json({ success: false, error: 'Call request is no longer pending' });
+    }
+
+    const fanUser = await prisma.user.findUnique({
+      where: { id: callRequest.fromUserId },
+      include: { profile: true },
+    });
+    if (!fanUser || !fanUser.isActive) {
+      return res.status(404).json({ success: false, error: 'User not found' });
+    }
+
+    if (await isBlockedBetween(creator.userId, fanUser.id)) {
+      return res.status(403).json({ success: false, error: 'Cannot call this user' });
+    }
+
+    const settings = await getAppSettings();
+    if (!settings.isVideoConnectionEnabled) {
+      return res.status(403).json({
+        success: false,
+        error: 'Video connections are temporarily disabled for administrative maintenance',
+      });
+    }
+
+    const ratePerMin = await callBillingManager.computeEffectiveRate(creator.id, 'VIDEO');
+    const minRequiredCoins = ratePerMin * settings.minBalanceMinutes;
+    const fanWallet = await prisma.wallet.findUnique({ where: { userId: fanUser.id } });
+    if (!fanWallet) {
+      return res.status(404).json({ success: false, error: 'User wallet not found' });
+    }
+    if (fanWallet.isFrozen || settings.isFreezeBalance) {
+      return res.status(403).json({ success: false, error: 'User coin balance is currently frozen' });
+    }
+    if (fanWallet.balance < minRequiredCoins) {
+      return res.status(402).json({
+        success: false,
+        code: 'INSUFFICIENT_COINS',
+        error: `User needs at least ${minRequiredCoins} Coins to start this call.`,
+        requiredCoins: minRequiredCoins,
+        currentBalance: fanWallet.balance,
+      });
+    }
+
+    await prisma.callRequest.update({
+      where: { id: callRequest.id },
+      data: { status: 'NOTIFIED', notifiedAt: new Date() },
+    });
+
+    const safeCreator = creator.userId.replace(/[^a-zA-Z0-9]/g, '').substring(0, 8);
+    const safeTarget = fanUser.id.replace(/[^a-zA-Z0-9]/g, '').substring(0, 8);
+    const agoraChannel = `req_${safeCreator}_${safeTarget}_${Date.now()}`;
+    const tokens = generateAgoraTokens(agoraChannel, 0, 0, 7200);
+
+    const callSession = await prisma.callSession.create({
+      data: {
+        callerId: fanUser.id,
+        payerId: fanUser.id,
+        creatorId: creator.id,
+        callType: 'VIDEO',
+        ratePerMin,
+        durationMinutes: Math.min(10, settings.maxCallDurationMinutes),
+        status: 'RINGING',
+        agoraChannel,
+        initiatedBy: 'CREATOR',
+      },
+    });
+
+    const creatorName = creator.user.profile?.name || 'LinkUp Creator';
+    const creatorAvatar = creator.user.profile?.avatarUrl || creator.user.profile?.galleryPhotos?.[0] || '';
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`user_${fanUser.id}`).emit('call:incoming', {
+        callId: callSession.id,
+        callerId: creator.userId,
+        callerName: creatorName,
+        callerAvatar: creatorAvatar,
+        creatorId: creator.id,
+        callType: callSession.callType,
+        agoraAppId: tokens.appId,
+        agoraChannel: tokens.channelName,
+        agoraToken: tokens.callerToken,
+        ratePerMin,
+        isCreatorInvite: true,
+      });
+    }
+
+    await notify({
+      userId: fanUser.id,
+      type: 'INCOMING_CALL',
+      title: 'Incoming video call',
+      body: `${creatorName} accepted your call request`,
+      actorUserId: creator.userId,
+      channel: 'CALL',
+      data: {
+        callId: callSession.id,
+        callerId: creator.userId,
+        callerName: creatorName,
+        callerPhoto: creatorAvatar,
+        callerAge: String(creator.age ?? 22),
+        isInvite: 'true',
+        rateLabel: `${ratePerMin} Coins/min`,
+        readyToCall: 'true',
+      },
+    });
+
+    logStructured('CALL', 'CALL_REQUEST_ACCEPTED', {
+      requestId: callRequest.id,
+      callId: callSession.id,
+      creatorId: creator.id,
+      fanUserId: fanUser.id,
+    });
+
+    return res.json({
+      success: true,
+      callId: callSession.id,
+      agoraAppId: tokens.appId,
+      agoraChannel: tokens.channelName,
+      agoraToken: tokens.creatorToken,
+      ratePerMin,
+      targetUserId: fanUser.id,
+      targetUserName: fanUser.profile?.name || 'LinkUp Member',
+      targetUserPhoto: fanUser.profile?.avatarUrl || fanUser.profile?.galleryPhotos?.[0] || '',
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/v1/creators/call-requests/:requestId/decline
+ * Creator declines a pending call request.
+ */
+creatorRouter.post('/call-requests/:requestId/decline', requireAuth, async (req, res) => {
+  try {
+    const authUserId = (req as any).authUserId as string;
+    const requestId = String(req.params.requestId);
+    const creator = await prisma.creator.findUnique({ where: { userId: authUserId } });
+    if (!creator) {
+      return res.status(404).json({ success: false, error: 'Creator profile not found' });
+    }
+
+    const callRequest = await prisma.callRequest.findUnique({ where: { id: requestId } });
+    if (!callRequest || callRequest.creatorId !== creator.id) {
+      return res.status(404).json({ success: false, error: 'Call request not found' });
+    }
+
+    await prisma.callRequest.update({
+      where: { id: requestId },
+      data: { status: 'CANCELLED' },
+    });
+
+    return res.json({ success: true });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: error.message });
   }
@@ -1272,16 +1513,23 @@ creatorRouter.post('/:id/request-call', requireAuth, async (req, res) => {
       return res.status(403).json({ success: false, error: 'Cannot request a call with this creator' });
     }
 
-    const activeCall = await prisma.callSession.findFirst({
-      where: { creatorId: creator.id, status: { in: ['ACTIVE', 'CONNECTED'] } },
-      select: { id: true },
-    });
-    const isOnlineAvailable = creator.isOnline && !activeCall;
-    if (isOnlineAvailable) {
-      return res.status(409).json({
+    const settings = await getAppSettings();
+    const ratePerMin = await callBillingManager.computeEffectiveRate(creator.id, 'VIDEO');
+    const minRequiredCoins = ratePerMin * settings.minBalanceMinutes;
+    const fanWallet = await prisma.wallet.findUnique({ where: { userId: fanUserId } });
+    if (!fanWallet) {
+      return res.status(404).json({ success: false, error: 'Wallet not found' });
+    }
+    if (fanWallet.isFrozen || settings.isFreezeBalance) {
+      return res.status(403).json({ success: false, error: 'Your coin balance is currently frozen' });
+    }
+    if (fanWallet.balance < minRequiredCoins) {
+      return res.status(402).json({
         success: false,
-        code: 'CREATOR_ONLINE',
-        error: 'Creator is currently online. You can book a call directly.',
+        code: 'INSUFFICIENT_COINS',
+        error: `Minimum ${minRequiredCoins} Coins (${settings.minBalanceMinutes} mins) required to request a call.`,
+        requiredCoins: minRequiredCoins,
+        currentBalance: fanWallet.balance,
       });
     }
 
@@ -1342,7 +1590,7 @@ creatorRouter.post('/:id/request-call', requireAuth, async (req, res) => {
       body: `${fanName} wants to call you`,
       actorUserId: fanUserId,
       channel: 'SOCIAL',
-      data: { deepLink: 'fan_profile', fanUserId },
+      data: { deepLink: 'creator_calls', fanUserId },
     }).catch(() => {});
 
     const nextAllowedAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
