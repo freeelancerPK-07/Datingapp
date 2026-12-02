@@ -153,12 +153,72 @@ interface AdminSettings {
   isFreezeBalance: boolean;
   isVideoConnectionEnabled: boolean;
   paymentUpiId: string;
+  creatorSharePercent: number;
+  commissionPercent: number;
+  withdrawRateInrPerCoin: number;
+  minWithdrawInr: number;
+  minCallRate: number;
+  maxCallRate: number;
+  minBalanceMinutes: number;
+  maxCallDurationMinutes: number;
+  inviteExpirySeconds: number;
+  creatorFeeMonthlyInr: number;
+  creatorFeeYearlyInr: number;
+  boostDurationMinutes: number;
+  boostCooldownHours: number;
+  boostMaxPerDay: number;
+  boostCostCoins: number;
+  happyHourDiscountPercent: number;
+  happyHourDurationMinutes: number;
+  happyHourMaxPerDay: number;
+}
+
+interface CoinPackRecord {
+  id: string;
+  name: string;
+  priceInr: number;
+  coins: number;
+  bonusLabel: string;
+  isActive: boolean;
+  showOnHome: boolean;
+  sortOrder: number;
+}
+
+interface PayoutRecord {
+  id: string;
+  creatorId: string;
+  creatorName: string;
+  upiId: string;
+  coins: number;
+  rateSnapshot: number;
+  amountInrPaise: number;
+  amountInr: string;
+  status: 'PENDING' | 'PAID' | 'REJECTED';
+  utr?: string | null;
+  rejectReason?: string | null;
+  createdAt: string;
+  processedAt?: string | null;
+}
+
+interface RevenueSummary {
+  coinPurchaseTotalPaise: number;
+  coinPurchaseCoins: number;
+  coinPurchaseCount: number;
+  creatorSubscriptionTotalPaise: number;
+  creatorSubscriptionCount: number;
+  commissionCoins: number;
+  commissionCount: number;
+  pendingPayoutsPaise: number;
+  pendingPayoutsCount: number;
+  paidPayoutsPaise: number;
+  paidPayoutsCount: number;
+  totalCreatorBalancesCoins: number;
 }
 
 export default function App() {
   // Navigation State
   const [activeMenu, setActiveMenu] = useState<
-    'dashboard' | 'users' | 'creators' | 'wallet' | 'calls' | 'settings'
+    'dashboard' | 'users' | 'creators' | 'wallet' | 'payouts' | 'calls' | 'settings'
   >('dashboard');
 
   // Time Period State for Charts
@@ -191,13 +251,57 @@ export default function App() {
   const [creatorsList, setCreatorsList] = useState<Creator[]>([]);
   const [allTxns, setAllTxns] = useState<any[]>([]);
   const [allCalls, setAllCalls] = useState<any[]>([]);
+  const [coinPacks, setCoinPacks] = useState<CoinPackRecord[]>([]);
+  const [payouts, setPayouts] = useState<PayoutRecord[]>([]);
+  const [payoutFilter, setPayoutFilter] = useState<'ALL' | 'PENDING' | 'PAID' | 'REJECTED'>('ALL');
+  const [revenueSummary, setRevenueSummary] = useState<RevenueSummary | null>(null);
+  const [revDateFrom, setRevDateFrom] = useState('');
+  const [revDateTo, setRevDateTo] = useState('');
+
+  // Coin Pack Modal State
+  const [packModalOpen, setPackModalOpen] = useState(false);
+  const [editingPack, setEditingPack] = useState<CoinPackRecord | null>(null);
+  const [packForm, setPackForm] = useState({
+    name: '',
+    priceInr: 99,
+    coins: 105,
+    bonusLabel: '',
+    isActive: true,
+    showOnHome: true,
+    sortOrder: 0,
+  });
+
+  // Payout Action Modal State
+  const [payingPayout, setPayingPayout] = useState<PayoutRecord | null>(null);
+  const [payoutUtr, setPayoutUtr] = useState('');
+  const [rejectingPayout, setRejectingPayout] = useState<PayoutRecord | null>(null);
+  const [payoutRejectReason, setPayoutRejectReason] = useState('');
 
   // Settings State
   const [settings, setSettings] = useState<AdminSettings>({
     isFreezeBalance: false,
     isVideoConnectionEnabled: true,
     paymentUpiId: 'XYX12438383@ybl',
+    creatorSharePercent: 70,
+    commissionPercent: 30,
+    withdrawRateInrPerCoin: 1.0,
+    minWithdrawInr: 500,
+    minCallRate: 10,
+    maxCallRate: 100,
+    minBalanceMinutes: 2,
+    maxCallDurationMinutes: 60,
+    inviteExpirySeconds: 120,
+    creatorFeeMonthlyInr: 299,
+    creatorFeeYearlyInr: 2499,
+    boostDurationMinutes: 30,
+    boostCooldownHours: 6,
+    boostMaxPerDay: 3,
+    boostCostCoins: 0,
+    happyHourDiscountPercent: 20,
+    happyHourDurationMinutes: 60,
+    happyHourMaxPerDay: 2,
   });
+  const [settingsDraft, setSettingsDraft] = useState<AdminSettings | null>(null);
   const [upiInput, setUpiInput] = useState('XYX12438383@ybl');
 
   // Creator Sub-Tabs & Modals
@@ -292,6 +396,7 @@ export default function App() {
         const s = await setRes.json();
         if (s.settings) {
           setSettings(s.settings);
+          setSettingsDraft((prev) => prev ?? s.settings);
           setUpiInput(s.settings.paymentUpiId || 'XYX12438383@ybl');
         }
       }
@@ -330,6 +435,30 @@ export default function App() {
         const cl = await clRes.json();
         setAllCalls(cl.data || []);
       }
+
+      // 8. Coin Packs
+      const pkRes = await fetch(`${API_BASE}/admin/coin-packs`);
+      if (pkRes.ok) {
+        const pk = await pkRes.json();
+        setCoinPacks(pk.packs || []);
+      }
+
+      // 9. Payouts
+      const poRes = await fetch(`${API_BASE}/admin/payouts`);
+      if (poRes.ok) {
+        const po = await poRes.json();
+        setPayouts(po.data || []);
+      }
+
+      // 10. Revenue Summary
+      const revParams = new URLSearchParams();
+      if (revDateFrom) revParams.set('from', revDateFrom);
+      if (revDateTo) revParams.set('to', revDateTo);
+      const revRes = await fetch(`${API_BASE}/admin/revenue-summary?${revParams.toString()}`);
+      if (revRes.ok) {
+        const rv = await revRes.json();
+        if (rv.summary) setRevenueSummary(rv.summary);
+      }
     } catch (e) {
       console.error('Error fetching admin data:', e);
       setApiConnected(false);
@@ -357,11 +486,148 @@ export default function App() {
       const data = await res.json();
       if (data.success) {
         setSettings(data.settings);
+        setSettingsDraft(data.settings);
         showToast('System settings updated successfully');
+      } else {
+        showToast(data.error || 'Failed to update system settings');
       }
     } catch (e) {
       showToast('Failed to update system settings');
     }
+  };
+
+  const handleSaveCoinPack = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const url = editingPack
+        ? `${API_BASE}/admin/coin-packs/${editingPack.id}`
+        : `${API_BASE}/admin/coin-packs`;
+      const method = editingPack ? 'PUT' : 'POST';
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(packForm),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(editingPack ? 'Coin pack updated' : 'Coin pack created');
+        setPackModalOpen(false);
+        setEditingPack(null);
+        loadDashboardData();
+      } else {
+        showToast(data.error || 'Failed to save coin pack');
+      }
+    } catch {
+      showToast('Error saving coin pack');
+    }
+  };
+
+  const handleToggleCoinPack = async (pack: CoinPackRecord, field: 'isActive' | 'showOnHome') => {
+    try {
+      const res = await fetch(`${API_BASE}/admin/coin-packs/${pack.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [field]: !pack[field] }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast('Coin pack updated');
+        loadDashboardData();
+      } else {
+        showToast(data.error || 'Failed to update coin pack');
+      }
+    } catch {
+      showToast('Error updating coin pack');
+    }
+  };
+
+  const handleDeleteCoinPack = async (id: string) => {
+    try {
+      const res = await fetch(`${API_BASE}/admin/coin-packs/${id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (data.success) {
+        showToast('Coin pack deleted');
+        loadDashboardData();
+      } else {
+        showToast(data.error || 'Failed to delete coin pack');
+      }
+    } catch {
+      showToast('Error deleting coin pack');
+    }
+  };
+
+  const handleMarkPayoutPaid = async () => {
+    if (!payingPayout) return;
+    if (payoutUtr.trim().length < 4) {
+      showToast('Please enter a valid UTR reference');
+      return;
+    }
+    try {
+      const res = await fetch(`${API_BASE}/admin/payouts/${payingPayout.id}/pay`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ utr: payoutUtr.trim() }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast('Payout marked as PAID and creator notified');
+        setPayingPayout(null);
+        setPayoutUtr('');
+        loadDashboardData();
+      } else {
+        showToast(data.error || 'Failed to mark payout paid');
+      }
+    } catch {
+      showToast('Error marking payout paid');
+    }
+  };
+
+  const handleRejectPayout = async () => {
+    if (!rejectingPayout) return;
+    if (payoutRejectReason.trim().length < 3) {
+      showToast('Please enter a rejection reason');
+      return;
+    }
+    try {
+      const res = await fetch(`${API_BASE}/admin/payouts/${rejectingPayout.id}/reject`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: payoutRejectReason.trim() }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast('Payout rejected and coins refunded to creator');
+        setRejectingPayout(null);
+        setPayoutRejectReason('');
+        loadDashboardData();
+      } else {
+        showToast(data.error || 'Failed to reject payout');
+      }
+    } catch {
+      showToast('Error rejecting payout');
+    }
+  };
+
+  const handleExportTransactionsCsv = () => {
+    const headers = ['ID', 'User', 'Contact', 'Type', 'Coins', 'AmountINR', 'Status', 'Date'];
+    const rows = allTxns.map((t) => [
+      t.id,
+      `"${String(t.userName || '').replace(/"/g, '""')}"`,
+      `"${String(t.userContact || '').replace(/"/g, '""')}"`,
+      t.type,
+      t.coins,
+      t.amountInr,
+      t.status,
+      new Date(t.createdAt).toISOString(),
+    ]);
+    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `linkup-transactions-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleApproveCreator = async (appId: string) => {
@@ -573,6 +839,14 @@ export default function App() {
               label="Store & Wallet"
               active={activeMenu === 'wallet'}
               onClick={() => setActiveMenu('wallet')}
+            />
+            <SidebarPill
+              icon={<CircleDollarSign className="w-4 h-4" />}
+              label="Creator Payouts"
+              active={activeMenu === 'payouts'}
+              badge={payouts.filter((p) => p.status === 'PENDING').length || undefined}
+              badgeColor="bg-amber-500 text-white"
+              onClick={() => setActiveMenu('payouts')}
             />
             <SidebarPill
               icon={<Video className="w-4 h-4" />}
@@ -1586,39 +1860,240 @@ export default function App() {
             </div>
           )}
 
-          {/* VIEW 4: STORE & WALLET */}
+          {/* VIEW 4: STORE, COIN PACKS & REVENUE */}
           {activeMenu === 'wallet' && (
             <div className="space-y-6 max-w-7xl mx-auto">
-              <div>
-                <h3 className="text-2xl font-black text-slate-900">Wallet & Diamonds Store</h3>
-                <p className="text-xs font-semibold text-slate-400">Manage virtual coin packages, user purchases, and wallet controls</p>
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h3 className="text-2xl font-black text-slate-900">Store, Coin Packs & Revenue</h3>
+                  <p className="text-xs font-semibold text-slate-400">Manage coin packages, ledger revenue summary, and wallet transactions</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="date"
+                    value={revDateFrom}
+                    onChange={(e) => setRevDateFrom(e.target.value)}
+                    className="bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-700"
+                  />
+                  <span className="text-xs text-slate-400 font-bold">to</span>
+                  <input
+                    type="date"
+                    value={revDateTo}
+                    onChange={(e) => setRevDateTo(e.target.value)}
+                    className="bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-700"
+                  />
+                  <button
+                    onClick={loadDashboardData}
+                    className="bg-black text-white text-xs font-black px-3.5 py-1.5 rounded-xl hover:bg-slate-800"
+                  >
+                    Filter
+                  </button>
+                  {(revDateFrom || revDateTo) && (
+                    <button
+                      onClick={() => {
+                        setRevDateFrom('');
+                        setRevDateTo('');
+                      }}
+                      className="bg-slate-100 text-slate-700 text-xs font-bold px-3 py-1.5 rounded-xl hover:bg-slate-200"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
               </div>
 
-              {/* Diamond Packages Row */}
+              {/* Ledger Revenue Summary */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm">
+                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Coin Purchases Revenue</p>
+                  <p className="text-2xl font-black text-slate-900 mt-1">
+                    ₹{((revenueSummary?.coinPurchaseTotalPaise ?? 0) / 100).toFixed(2)}
+                  </p>
+                  <p className="text-xs font-semibold text-emerald-600 mt-1">
+                    {revenueSummary?.coinPurchaseCoins ?? 0} Coins · {revenueSummary?.coinPurchaseCount ?? 0} orders
+                  </p>
+                </div>
+
+                <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm">
+                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Creator Subscriptions</p>
+                  <p className="text-2xl font-black text-slate-900 mt-1">
+                    ₹{((revenueSummary?.creatorSubscriptionTotalPaise ?? 0) / 100).toFixed(2)}
+                  </p>
+                  <p className="text-xs font-semibold text-indigo-600 mt-1">
+                    {revenueSummary?.creatorSubscriptionCount ?? 0} paid subscriptions
+                  </p>
+                </div>
+
+                <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm">
+                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Call Commission Earned</p>
+                  <p className="text-2xl font-black text-slate-900 mt-1">
+                    {revenueSummary?.commissionCoins ?? 0} Coins
+                  </p>
+                  <p className="text-xs font-semibold text-slate-500 mt-1">
+                    Across {revenueSummary?.commissionCount ?? 0} billed minutes
+                  </p>
+                </div>
+
+                <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm">
+                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Pending Payouts</p>
+                  <p className="text-2xl font-black text-amber-600 mt-1">
+                    ₹{((revenueSummary?.pendingPayoutsPaise ?? 0) / 100).toFixed(2)}
+                  </p>
+                  <p className="text-xs font-semibold text-slate-500 mt-1">
+                    {revenueSummary?.pendingPayoutsCount ?? 0} requests awaiting UTR
+                  </p>
+                </div>
+
+                <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm">
+                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Paid Payouts</p>
+                  <p className="text-2xl font-black text-emerald-600 mt-1">
+                    ₹{((revenueSummary?.paidPayoutsPaise ?? 0) / 100).toFixed(2)}
+                  </p>
+                  <p className="text-xs font-semibold text-slate-500 mt-1">
+                    {revenueSummary?.paidPayoutsCount ?? 0} settled withdrawals
+                  </p>
+                </div>
+
+                <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm">
+                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Creator Balances</p>
+                  <p className="text-2xl font-black text-slate-900 mt-1">
+                    {revenueSummary?.totalCreatorBalancesCoins ?? 0} Coins
+                  </p>
+                  <p className="text-xs font-semibold text-slate-500 mt-1">
+                    Held across all creator wallets
+                  </p>
+                </div>
+              </div>
+
+              {/* Coin Packs CRUD */}
               <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm">
-                <h4 className="text-base font-black text-slate-900 mb-4">Official Diamond Coin Packages</h4>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-                  {[
-                    { diamonds: 200, inr: 100 },
-                    { diamonds: 300, inr: 150 },
-                    { diamonds: 500, inr: 250 },
-                    { diamonds: 800, inr: 400 },
-                    { diamonds: 1000, inr: 500 },
-                    { diamonds: 2000, inr: 1000 },
-                  ].map((pkg) => (
-                    <div key={pkg.diamonds} className="p-4 rounded-2xl border border-slate-200 bg-slate-50 text-center">
-                      <Coins className="w-6 h-6 text-amber-500 mx-auto mb-1.5" />
-                      <p className="font-black text-slate-900 text-base">{pkg.diamonds}</p>
-                      <p className="text-[11px] text-slate-400 font-bold">Diamonds</p>
-                      <p className="text-xs font-black text-indigo-600 mt-2">₹{pkg.inr}</p>
-                    </div>
-                  ))}
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                  <div>
+                    <h4 className="text-base font-black text-slate-900">Coin Packs ({coinPacks.filter((p) => p.isActive).length}/6 Active)</h4>
+                    <p className="text-[11px] font-semibold text-slate-400">Synced live to app /api/v1/config (max 6 active packs allowed)</p>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setEditingPack(null);
+                      setPackForm({
+                        name: '',
+                        priceInr: 99,
+                        coins: 105,
+                        bonusLabel: '5% Bonus',
+                        isActive: true,
+                        showOnHome: true,
+                        sortOrder: coinPacks.length,
+                      });
+                      setPackModalOpen(true);
+                    }}
+                    className="bg-black hover:bg-slate-800 text-white text-xs font-black px-4 py-2 rounded-xl flex items-center gap-1.5"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Add Coin Pack</span>
+                  </button>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-100 text-slate-400 font-extrabold uppercase tracking-wider text-[10px]">
+                        <th className="pb-3 px-3">Order</th>
+                        <th className="pb-3 px-3">Name</th>
+                        <th className="pb-3 px-3">Price</th>
+                        <th className="pb-3 px-3">Coins</th>
+                        <th className="pb-3 px-3">Bonus Label</th>
+                        <th className="pb-3 px-3">Active</th>
+                        <th className="pb-3 px-3">Show On Home</th>
+                        <th className="pb-3 px-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {coinPacks.map((pkg) => (
+                        <tr key={pkg.id} className="hover:bg-slate-50/70 transition-all">
+                          <td className="py-3 px-3 font-mono text-slate-500">#{pkg.sortOrder}</td>
+                          <td className="py-3 px-3 font-black text-slate-900">{pkg.name}</td>
+                          <td className="py-3 px-3 font-black text-indigo-600">₹{pkg.priceInr}</td>
+                          <td className="py-3 px-3 font-bold text-slate-800">{pkg.coins}</td>
+                          <td className="py-3 px-3">
+                            {pkg.bonusLabel ? (
+                              <span className="bg-amber-50 text-amber-700 text-[10px] font-bold px-2 py-0.5 rounded-md">
+                                {pkg.bonusLabel}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">-</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-3">
+                            <button
+                              onClick={() => handleToggleCoinPack(pkg, 'isActive')}
+                              className={`text-[10px] font-black px-2.5 py-1 rounded-full ${
+                                pkg.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'
+                              }`}
+                            >
+                              {pkg.isActive ? 'Active' : 'Disabled'}
+                            </button>
+                          </td>
+                          <td className="py-3 px-3">
+                            <button
+                              onClick={() => handleToggleCoinPack(pkg, 'showOnHome')}
+                              className={`text-[10px] font-black px-2.5 py-1 rounded-full ${
+                                pkg.showOnHome ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-500'
+                              }`}
+                            >
+                              {pkg.showOnHome ? 'Home' : 'More'}
+                            </button>
+                          </td>
+                          <td className="py-3 px-3 text-right space-x-2">
+                            <button
+                              onClick={() => {
+                                setEditingPack(pkg);
+                                setPackForm({
+                                  name: pkg.name,
+                                  priceInr: pkg.priceInr,
+                                  coins: pkg.coins,
+                                  bonusLabel: pkg.bonusLabel || '',
+                                  isActive: pkg.isActive,
+                                  showOnHome: pkg.showOnHome,
+                                  sortOrder: pkg.sortOrder,
+                                });
+                                setPackModalOpen(true);
+                              }}
+                              className="text-xs font-bold text-indigo-600 hover:underline"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              onClick={() => handleDeleteCoinPack(pkg.id)}
+                              className="text-xs font-bold text-rose-600 hover:underline"
+                            >
+                              Delete
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                      {coinPacks.length === 0 && (
+                        <tr>
+                          <td colSpan={8} className="py-8 text-center text-slate-400 font-semibold">
+                            No coin packs configured.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
                 </div>
               </div>
 
               {/* Transactions Ledger */}
               <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm">
-                <h4 className="text-base font-black text-slate-900 mb-4">Recent Wallet Transactions</h4>
+                <div className="flex items-center justify-between mb-4">
+                  <h4 className="text-base font-black text-slate-900">Wallet Ledger Transactions</h4>
+                  <button
+                    onClick={handleExportTransactionsCsv}
+                    className="bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-black px-3.5 py-1.5 rounded-xl"
+                  >
+                    Export CSV
+                  </button>
+                </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead>
@@ -1632,14 +2107,14 @@ export default function App() {
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {allTxns.length > 0 ? (
-                        allTxns.slice(0, 10).map((t) => (
+                        allTxns.slice(0, 50).map((t) => (
                           <tr key={t.id} className="hover:bg-slate-50/70 transition-all">
                             <td className="py-3 px-4">
                               <p className="font-bold text-slate-900">{t.userName || 'Customer'}</p>
                               <p className="text-[10px] text-slate-400 font-mono">TXN: {t.id.substring(0, 8)}</p>
                             </td>
                             <td className="py-3 px-4 font-black text-slate-900">
-                              {t.coins} Diamonds (₹{t.amountInr})
+                              {t.coins} Coins (₹{t.amountInr})
                             </td>
                             <td className="py-3 px-4">
                               <span className="bg-slate-100 text-slate-700 text-[10px] font-bold px-2 py-0.5 rounded-md">
@@ -1660,6 +2135,118 @@ export default function App() {
                         <tr>
                           <td colSpan={5} className="py-8 text-center text-slate-400 font-semibold">
                             No wallet transactions yet.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* VIEW 4B: CREATOR PAYOUTS */}
+          {activeMenu === 'payouts' && (
+            <div className="space-y-6 max-w-7xl mx-auto">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h3 className="text-2xl font-black text-slate-900">Creator Payouts</h3>
+                  <p className="text-xs font-semibold text-slate-400">Review withdrawal requests, record UTRs, or reject with instant coin refund</p>
+                </div>
+                <div className="flex items-center gap-2 bg-white p-1 rounded-2xl border border-slate-200">
+                  {(['ALL', 'PENDING', 'PAID', 'REJECTED'] as const).map((statusTab) => (
+                    <button
+                      key={statusTab}
+                      onClick={() => setPayoutFilter(statusTab)}
+                      className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all ${
+                        payoutFilter === statusTab ? 'bg-black text-white' : 'text-slate-500 hover:text-black'
+                      }`}
+                    >
+                      {statusTab}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-100 text-slate-400 font-extrabold uppercase tracking-wider text-[10px]">
+                        <th className="pb-3 px-4">Creator</th>
+                        <th className="pb-3 px-4">UPI ID</th>
+                        <th className="pb-3 px-4">Coins / Rate</th>
+                        <th className="pb-3 px-4">Payout INR</th>
+                        <th className="pb-3 px-4">Status</th>
+                        <th className="pb-3 px-4">Reference / Reason</th>
+                        <th className="pb-3 px-4 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {payouts
+                        .filter((p) => payoutFilter === 'ALL' || p.status === payoutFilter)
+                        .map((p) => (
+                          <tr key={p.id} className="hover:bg-slate-50/70 transition-all">
+                            <td className="py-3.5 px-4">
+                              <p className="font-bold text-slate-900">{p.creatorName}</p>
+                              <p className="text-[10px] text-slate-400">{new Date(p.createdAt).toLocaleString()}</p>
+                            </td>
+                            <td className="py-3.5 px-4 font-mono font-bold text-slate-700">{p.upiId}</td>
+                            <td className="py-3.5 px-4">
+                              <span className="font-black text-slate-900">{p.coins}</span>
+                              <span className="text-[10px] text-slate-400 ml-1">(@ ₹{p.rateSnapshot})</span>
+                            </td>
+                            <td className="py-3.5 px-4 font-black text-indigo-600">₹{p.amountInr}</td>
+                            <td className="py-3.5 px-4">
+                              <span
+                                className={`text-[10px] font-black px-2.5 py-0.5 rounded-full ${
+                                  p.status === 'PAID'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : p.status === 'REJECTED'
+                                    ? 'bg-rose-100 text-rose-800'
+                                    : 'bg-amber-100 text-amber-800'
+                                }`}
+                              >
+                                {p.status}
+                              </span>
+                            </td>
+                            <td className="py-3.5 px-4 text-[11px] text-slate-600">
+                              {p.utr ? `UTR: ${p.utr}` : p.rejectReason ? `Reason: ${p.rejectReason}` : '-'}
+                            </td>
+                            <td className="py-3.5 px-4 text-right">
+                              {p.status === 'PENDING' ? (
+                                <div className="flex items-center justify-end gap-2">
+                                  <button
+                                    onClick={() => {
+                                      setPayingPayout(p);
+                                      setPayoutUtr('');
+                                    }}
+                                    className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black px-3 py-1.5 rounded-xl"
+                                  >
+                                    Mark Paid
+                                  </button>
+                                  <button
+                                    onClick={() => {
+                                      setRejectingPayout(p);
+                                      setPayoutRejectReason('');
+                                    }}
+                                    className="bg-rose-50 hover:bg-rose-100 text-rose-600 text-[11px] font-black px-3 py-1.5 rounded-xl"
+                                  >
+                                    Reject
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="text-[10px] text-slate-400">
+                                  {p.processedAt ? new Date(p.processedAt).toLocaleDateString() : 'Done'}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      {payouts.filter((p) => payoutFilter === 'ALL' || p.status === payoutFilter).length === 0 && (
+                        <tr>
+                          <td colSpan={7} className="py-8 text-center text-slate-400 font-semibold">
+                            No payout requests found.
                           </td>
                         </tr>
                       )}
@@ -1831,10 +2418,384 @@ export default function App() {
                   </p>
                 </div>
               </div>
+
+              {/* Setting D: Economy, Call Engine, Subscriptions & Boost Controls */}
+              {settingsDraft && (
+                <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-6">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h4 className="text-sm font-black text-slate-900">D. Economy, Call Engine & Promotions</h4>
+                      <p className="text-[11px] text-slate-400">Live configuration served to the app via /api/v1/config</p>
+                    </div>
+                    <button
+                      onClick={() => handleUpdateSettings(settingsDraft)}
+                      className="bg-black hover:bg-slate-800 text-white font-black text-xs px-5 py-2.5 rounded-xl transition-all"
+                    >
+                      Save Economy Settings
+                    </button>
+                  </div>
+
+                  {(settingsDraft.commissionPercent < 10 || settingsDraft.withdrawRateInrPerCoin > 1.0) && (
+                    <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 text-xs font-bold text-amber-800 space-y-1">
+                      {settingsDraft.commissionPercent < 10 && (
+                        <p>Warning: Commission is below 10% ({settingsDraft.commissionPercent}%). Platform margin may be negative after payment gateway fees.</p>
+                      )}
+                      {settingsDraft.withdrawRateInrPerCoin > 1.0 && (
+                        <p>Warning: Withdraw rate (₹{settingsDraft.withdrawRateInrPerCoin}/coin) exceeds ₹1.00/coin purchase value, which can cause a loss.</p>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Creator Share (%)</label>
+                      <input
+                        type="number"
+                        value={settingsDraft.creatorSharePercent}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          setSettingsDraft({
+                            ...settingsDraft,
+                            creatorSharePercent: v,
+                            commissionPercent: Math.max(0, 100 - v),
+                          });
+                        }}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Platform Commission (%)</label>
+                      <input
+                        type="number"
+                        value={settingsDraft.commissionPercent}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          setSettingsDraft({
+                            ...settingsDraft,
+                            commissionPercent: v,
+                            creatorSharePercent: Math.max(0, 100 - v),
+                          });
+                        }}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Withdraw Rate (INR / Coin)</label>
+                      <input
+                        type="number"
+                        step="0.05"
+                        value={settingsDraft.withdrawRateInrPerCoin}
+                        onChange={(e) => setSettingsDraft({ ...settingsDraft, withdrawRateInrPerCoin: Number(e.target.value) })}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Min Withdraw (INR)</label>
+                      <input
+                        type="number"
+                        value={settingsDraft.minWithdrawInr}
+                        onChange={(e) => setSettingsDraft({ ...settingsDraft, minWithdrawInr: Number(e.target.value) })}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Min Call Rate (Coins/min)</label>
+                      <input
+                        type="number"
+                        value={settingsDraft.minCallRate}
+                        onChange={(e) => setSettingsDraft({ ...settingsDraft, minCallRate: Number(e.target.value) })}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Max Call Rate (Coins/min)</label>
+                      <input
+                        type="number"
+                        value={settingsDraft.maxCallRate}
+                        onChange={(e) => setSettingsDraft({ ...settingsDraft, maxCallRate: Number(e.target.value) })}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Min Balance Minutes</label>
+                      <input
+                        type="number"
+                        value={settingsDraft.minBalanceMinutes}
+                        onChange={(e) => setSettingsDraft({ ...settingsDraft, minBalanceMinutes: Number(e.target.value) })}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Max Call Duration (mins)</label>
+                      <input
+                        type="number"
+                        value={settingsDraft.maxCallDurationMinutes}
+                        onChange={(e) => setSettingsDraft({ ...settingsDraft, maxCallDurationMinutes: Number(e.target.value) })}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Invite Expiry (secs)</label>
+                      <input
+                        type="number"
+                        value={settingsDraft.inviteExpirySeconds}
+                        onChange={(e) => setSettingsDraft({ ...settingsDraft, inviteExpirySeconds: Number(e.target.value) })}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Creator Monthly Fee (INR)</label>
+                      <input
+                        type="number"
+                        value={settingsDraft.creatorFeeMonthlyInr}
+                        onChange={(e) => setSettingsDraft({ ...settingsDraft, creatorFeeMonthlyInr: Number(e.target.value) })}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Creator Yearly Fee (INR)</label>
+                      <input
+                        type="number"
+                        value={settingsDraft.creatorFeeYearlyInr}
+                        onChange={(e) => setSettingsDraft({ ...settingsDraft, creatorFeeYearlyInr: Number(e.target.value) })}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Boost Duration (mins)</label>
+                      <input
+                        type="number"
+                        value={settingsDraft.boostDurationMinutes}
+                        onChange={(e) => setSettingsDraft({ ...settingsDraft, boostDurationMinutes: Number(e.target.value) })}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Boost Cooldown (hours)</label>
+                      <input
+                        type="number"
+                        value={settingsDraft.boostCooldownHours}
+                        onChange={(e) => setSettingsDraft({ ...settingsDraft, boostCooldownHours: Number(e.target.value) })}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Boost Max / Day</label>
+                      <input
+                        type="number"
+                        value={settingsDraft.boostMaxPerDay}
+                        onChange={(e) => setSettingsDraft({ ...settingsDraft, boostMaxPerDay: Number(e.target.value) })}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Boost Cost (Coins)</label>
+                      <input
+                        type="number"
+                        value={settingsDraft.boostCostCoins}
+                        onChange={(e) => setSettingsDraft({ ...settingsDraft, boostCostCoins: Number(e.target.value) })}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Happy Hour Discount (%)</label>
+                      <input
+                        type="number"
+                        value={settingsDraft.happyHourDiscountPercent}
+                        onChange={(e) => setSettingsDraft({ ...settingsDraft, happyHourDiscountPercent: Number(e.target.value) })}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Happy Hour Duration (mins)</label>
+                      <input
+                        type="number"
+                        value={settingsDraft.happyHourDurationMinutes}
+                        onChange={(e) => setSettingsDraft({ ...settingsDraft, happyHourDurationMinutes: Number(e.target.value) })}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Happy Hour Max / Day</label>
+                      <input
+                        type="number"
+                        value={settingsDraft.happyHourMaxPerDay}
+                        onChange={(e) => setSettingsDraft({ ...settingsDraft, happyHourMaxPerDay: Number(e.target.value) })}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </main>
       </div>
+
+      {/* Coin Pack Modal */}
+      {packModalOpen && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <form onSubmit={handleSaveCoinPack} className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4">
+            <h4 className="text-base font-black text-slate-900">
+              {editingPack ? 'Edit Coin Pack' : 'Create Coin Pack'}
+            </h4>
+            <div className="space-y-3">
+              <div>
+                <label className="text-xs font-bold text-slate-700 block mb-1">Pack Name</label>
+                <input
+                  required
+                  type="text"
+                  value={packForm.name}
+                  onChange={(e) => setPackForm({ ...packForm, name: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">Price (INR)</label>
+                  <input
+                    required
+                    type="number"
+                    value={packForm.priceInr}
+                    onChange={(e) => setPackForm({ ...packForm, priceInr: Number(e.target.value) })}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">Coins</label>
+                  <input
+                    required
+                    type="number"
+                    value={packForm.coins}
+                    onChange={(e) => setPackForm({ ...packForm, coins: Number(e.target.value) })}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">Bonus Label</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 10% Extra"
+                    value={packForm.bonusLabel}
+                    onChange={(e) => setPackForm({ ...packForm, bonusLabel: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">Sort Order</label>
+                  <input
+                    type="number"
+                    value={packForm.sortOrder}
+                    onChange={(e) => setPackForm({ ...packForm, sortOrder: Number(e.target.value) })}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                  />
+                </div>
+              </div>
+              <div className="flex items-center gap-6 pt-1">
+                <label className="flex items-center gap-2 text-xs font-bold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={packForm.isActive}
+                    onChange={(e) => setPackForm({ ...packForm, isActive: e.target.checked })}
+                  />
+                  Active
+                </label>
+                <label className="flex items-center gap-2 text-xs font-bold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={packForm.showOnHome}
+                    onChange={(e) => setPackForm({ ...packForm, showOnHome: e.target.checked })}
+                  />
+                  Show on Home
+                </label>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setPackModalOpen(false)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl text-xs font-black bg-black text-white hover:bg-slate-800"
+              >
+                Save Pack
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Mark Payout Paid Modal */}
+      {payingPayout && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4">
+            <h4 className="text-base font-black text-slate-900">Confirm Payout Settlement</h4>
+            <p className="text-xs text-slate-500">
+              Send <strong>₹{payingPayout.amountInr}</strong> to <strong>{payingPayout.upiId}</strong> ({payingPayout.creatorName}), then enter the bank UTR reference below.
+            </p>
+            <input
+              type="text"
+              value={payoutUtr}
+              onChange={(e) => setPayoutUtr(e.target.value)}
+              placeholder="Enter UTR / Transaction Ref"
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setPayingPayout(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleMarkPayoutPaid}
+                className="px-4 py-2 rounded-xl text-xs font-black bg-emerald-600 text-white hover:bg-emerald-700"
+              >
+                Mark Paid
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reject Payout Modal */}
+      {rejectingPayout && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4">
+            <h4 className="text-base font-black text-slate-900">Reject Payout Request</h4>
+            <p className="text-xs text-slate-500">
+              Rejecting will immediately refund <strong>{rejectingPayout.coins} Coins</strong> back to {rejectingPayout.creatorName}'s wallet.
+            </p>
+            <textarea
+              rows={3}
+              value={payoutRejectReason}
+              onChange={(e) => setPayoutRejectReason(e.target.value)}
+              placeholder="Reason (e.g. Invalid UPI ID)"
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs font-semibold"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setRejectingPayout(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleRejectPayout}
+                className="px-4 py-2 rounded-xl text-xs font-black bg-rose-600 text-white hover:bg-rose-700"
+              >
+                Reject & Refund
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Reject Modal */}
       {rejectingAppId && (
