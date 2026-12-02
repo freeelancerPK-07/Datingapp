@@ -340,29 +340,33 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
 
     final userId = await _resolveUserId();
 
-    final planKey = _selectedPlan == 'MONTHLY_299' ? 'MONTHLY' : 'YEARLY';
-    final planInr = planKey == 'MONTHLY'
-        ? AppState.instance.creatorFeeMonthlyInr
-        : AppState.instance.creatorFeeYearlyInr;
-    final payRes = await RazorpayService.startPayment(
-      plan: planKey,
-      description: 'LinkUp Creator Subscription (₹$planInr)',
-    );
-    if (!payRes.success) {
-      if (mounted) {
-        setState(() => _isSubmitting = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              payRes.message ?? 'Creator subscription payment cancelled',
-              style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+    // Temporarily paused until Razorpay keys are configured on Render
+    const enableCreatorRazorpayCheckout = bool.fromEnvironment('ENABLE_CREATOR_RAZORPAY', defaultValue: false);
+    if (enableCreatorRazorpayCheckout) {
+      final planKey = _selectedPlan == 'MONTHLY_299' ? 'MONTHLY' : 'YEARLY';
+      final planInr = planKey == 'MONTHLY'
+          ? AppState.instance.creatorFeeMonthlyInr
+          : AppState.instance.creatorFeeYearlyInr;
+      final payRes = await RazorpayService.startPayment(
+        plan: planKey,
+        description: 'LinkUp Creator Subscription (₹$planInr)',
+      );
+      if (!payRes.success) {
+        if (mounted) {
+          setState(() => _isSubmitting = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                payRes.message ?? 'Creator subscription payment cancelled',
+                style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+              ),
+              backgroundColor: const Color(0xFFDC2626),
+              behavior: SnackBarBehavior.floating,
             ),
-            backgroundColor: const Color(0xFFDC2626),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+          );
+        }
+        return;
       }
-      return;
     }
 
     final res = await ApiService.instance.applyForCreator(
