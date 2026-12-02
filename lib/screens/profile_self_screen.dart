@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/constants/svg_assets.dart';
 import 'package:version1/screens/become_creator_screen.dart';
 import 'package:version1/screens/edit_profile_screen.dart';
+import 'package:version1/screens/notification_center_screen.dart';
 import 'package:version1/screens/notification_settings_screen.dart';
 import 'package:version1/screens/recharge_packages_sheet.dart';
 import 'package:version1/screens/user_dating_profile_screen.dart';
@@ -1007,6 +1008,37 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
               ),
             ),
             actions: [
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.notifications_none_rounded, color: Color(0xFF0F2B32)),
+                    tooltip: 'Notifications',
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const NotificationCenterScreen()),
+                    ),
+                  ),
+                  if (appState.unreadNotificationCount > 0)
+                    Positioned(
+                      right: 8,
+                      top: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEF4444),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          appState.unreadNotificationCount > 99
+                              ? '99+'
+                              : '${appState.unreadNotificationCount}',
+                          style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
               IconButton(
                 icon: const Icon(Icons.edit_outlined, color: Color(0xFF0F2B32)),
                 tooltip: 'Edit Profile',
@@ -1293,14 +1325,19 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          'Profile Completeness (${profile.profileCompleteness}%)',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w800,
-                            color: const Color(0xFF0F2B32),
+                        Expanded(
+                          child: Text(
+                            'Profile Completeness (${profile.profileCompleteness}%)',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: const Color(0xFF0F2B32),
+                            ),
                           ),
                         ),
+                        const SizedBox(width: 8),
                         TextButton(
                           onPressed: () {
                             Navigator.push(

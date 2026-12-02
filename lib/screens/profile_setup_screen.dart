@@ -367,13 +367,26 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
       } catch (_) {}
     }
 
+    final List<String> uploadedPhotos = [];
+    for (final p in _galleryPhotos) {
+      if (p.trim().isEmpty) continue;
+      if (p.startsWith('http')) {
+        uploadedPhotos.add(p);
+      } else {
+        final up = await ApiService.instance.uploadImage(p);
+        uploadedPhotos.add((up != null && up.isNotEmpty) ? up : p);
+      }
+    }
+    final mainPhoto = uploadedPhotos.isNotEmpty ? uploadedPhotos.first : _selectedPhotoUrl;
+
     final workText = _workController.text.trim();
     final finalProfile = UserProfile(
       name: _nameController.text.trim(),
       dob: _selectedDob,
       explicitAge: _resolvedExplicitAge,
       gender: _selectedGender,
-      photoUrl: _selectedPhotoUrl,
+      photoUrl: mainPhoto,
+      galleryPhotos: uploadedPhotos,
       bio: _bioController.text.trim(),
       work: workText,
       job: workText,
@@ -1086,17 +1099,24 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
         : await AppImagePickerService.pickFromGallery();
 
     if (!mounted) return;
-    setState(() => _isUploadingPhoto = false);
 
     if (pickedPath != null) {
+      String finalPath = pickedPath;
+      if (!pickedPath.startsWith('http')) {
+        final uploaded = await ApiService.instance.uploadImage(pickedPath);
+        if (!mounted) return;
+        if (uploaded != null && uploaded.isNotEmpty) {
+          finalPath = uploaded;
+        }
+      }
       setState(() {
-        _galleryPhotos[targetSlot] = pickedPath;
+        _isUploadingPhoto = false;
+        _galleryPhotos[targetSlot] = finalPath;
         if (targetSlot == 0 || _selectedPhotoUrl.isEmpty) {
-          _selectedPhotoUrl = pickedPath;
+          _selectedPhotoUrl = finalPath;
         }
       });
       _saveDraft();
-
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -1107,6 +1127,8 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
           backgroundColor: const Color(0xFF007A78),
         ),
       );
+    } else {
+      setState(() => _isUploadingPhoto = false);
     }
   }
 

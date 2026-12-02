@@ -592,23 +592,8 @@ class AppState extends ChangeNotifier {
 
     bool syncSuccess = true;
     if (_backendUserId != null) {
-      syncSuccess = await ApiService.instance.syncProfileOnboarding(_backendUserId!, {
-        'name': _userProfile.name,
-        'age': _userProfile.age >= 18 ? _userProfile.age : 22,
-        'bio': _userProfile.bio,
-        'work': _userProfile.work.isNotEmpty ? _userProfile.work : _userProfile.job,
-        'lookingFor': _userProfile.lookingFor,
-        'prompts': _userProfile.prompts,
-        'city': _userProfile.city,
-        'state': _userProfile.state,
-        'country': _userProfile.country,
-        'avatarUrl': _userProfile.photoUrl,
-        'galleryPhotos': _userProfile.galleryPhotos,
-        'interests': _userProfile.interests,
-        'languages': _userProfile.languages,
-        'isCompleted': true,
-        'currentStep': 10,
-      });
+      final res = await syncProfileWithResult(publish: _userProfile.galleryPhotos.length == 6);
+      syncSuccess = res['success'] == true;
     }
 
     try {

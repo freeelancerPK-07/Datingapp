@@ -97,9 +97,19 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
   void initState() {
     super.initState();
     final appState = AppState.instance;
+    final profile = appState.userProfile;
+
+    // Pre-fill 6 photos & profile photo from existing UserProfile
+    if (profile.galleryPhotos.isNotEmpty) {
+      _showcasePhotos.addAll(profile.galleryPhotos.take(6));
+      _profilePhoto = profile.photoUrl.isNotEmpty ? profile.photoUrl : profile.galleryPhotos.first;
+    } else if (profile.photoUrl.isNotEmpty) {
+      _profilePhoto = profile.photoUrl;
+      _showcasePhotos.add(profile.photoUrl);
+    }
 
     _selectedCategory = _categories.first;
-    _photoUrlController = TextEditingController(text: appState.userPhoto);
+    _photoUrlController = TextEditingController(text: _profilePhoto.isNotEmpty ? _profilePhoto : appState.userPhoto);
     _legalNameController = TextEditingController(text: appState.userName.isNotEmpty ? appState.userName : '');
     _ageController = TextEditingController(text: '22');
     _payoutUpiController = TextEditingController(text: '');
@@ -339,6 +349,16 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
     }
 
     final userId = await _resolveUserId();
+
+    // Immediately sync any updated photos back to UserProfile so profile stays in sync everywhere
+    if (finalGallery.isNotEmpty || finalPhoto.isNotEmpty) {
+      final mergedPhotos = <String>[
+        if (finalPhoto.isNotEmpty) finalPhoto,
+        ...finalGallery.where((p) => p != finalPhoto),
+      ].take(6).toList();
+      AppState.instance.updateFullProfile(galleryPhotos: mergedPhotos);
+      AppState.instance.syncProfileToBackend();
+    }
 
     // Temporarily paused until Razorpay keys are configured on Render
     const enableCreatorRazorpayCheckout = bool.fromEnvironment('ENABLE_CREATOR_RAZORPAY', defaultValue: false);
