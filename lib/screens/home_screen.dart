@@ -880,8 +880,99 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
 
-          // Instagram-Style Vertical Scrolling Profiles Feed or Empty State
-          if (filtered.isEmpty)
+          // Instagram-Style Vertical Scrolling Profiles Feed, Skeleton Loader, or Empty State
+          if (filtered.isEmpty && (appState.isSyncingCreators || appState.creatorsSyncFailed))
+            SliverList(
+              delegate: SliverChildListDelegate([
+                if (appState.creatorsSyncFailed)
+                  Container(
+                    margin: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF2F2),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFFECACA)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.wifi_off_rounded, size: 18, color: Color(0xFFDC2626)),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'No internet connection. Unable to load creators.',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF991B1B),
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => AppState.instance.syncCreatorsFromBackend(),
+                          child: Text(
+                            'Retry',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w800,
+                              color: LinkUpTheme.primaryTeal,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                for (int i = 0; i < 3; i++)
+                  Container(
+                    margin: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+                    height: 360,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Container(
+                            decoration: const BoxDecoration(
+                              color: Color(0xFFE2E8F0),
+                              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                            ),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                width: 140,
+                                height: 16,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFE2E8F0),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Container(
+                                width: 96,
+                                height: 12,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFE2E8F0),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 80),
+              ]),
+            )
+          else if (filtered.isEmpty)
             SliverToBoxAdapter(
               child: Container(
                 margin: const EdgeInsets.fromLTRB(20, 20, 20, 100),

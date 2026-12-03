@@ -53,19 +53,24 @@ class ApiService {
   // ---------------------------------------------------------------------------
   // 1. Creators API
   // ---------------------------------------------------------------------------
+  bool lastCreatorsFetchFailed = false;
+
   Future<List<CreatorModel>> fetchCreators() async {
     try {
       final res = await http.get(Uri.parse('$baseUrl/creators'), headers: _headers).timeout(
-            const Duration(seconds: 4),
+            const Duration(seconds: 6),
           );
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         if (data['success'] == true && data['data'] != null) {
+          lastCreatorsFetchFailed = false;
           final list = data['data'] as List;
           return list.map((c) => CreatorModel.fromJson(c)).toList();
         }
       }
+      lastCreatorsFetchFailed = true;
     } catch (e) {
+      lastCreatorsFetchFailed = true;
       debugPrint('[ApiService] Failed to fetch creators from backend: $e');
     }
     return [];

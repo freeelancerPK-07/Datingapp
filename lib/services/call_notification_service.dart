@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_callkit_incoming/entities/entities.dart';
 import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:version1/firebase_options.dart';
 import 'package:version1/models/creator_model.dart';
 import 'package:version1/screens/active_call_screen.dart';
@@ -55,9 +56,17 @@ class CallNotificationService {
   static final CallNotificationService instance = CallNotificationService._();
 
   bool _initialized = false;
+  bool isSplashCompleted = false;
+  Map<String, dynamic>? _pendingAcceptedCall;
   String? _currentFcmToken;
   StreamSubscription<CallEvent?>? _callkitSub;
   StreamSubscription<String>? _tokenRefreshSub;
+
+  Map<String, dynamic>? consumePendingAcceptedCall() {
+    final pending = _pendingAcceptedCall;
+    _pendingAcceptedCall = null;
+    return pending;
+  }
 
   Future<void> init() async {
     if (_initialized) return;
@@ -290,6 +299,20 @@ class CallNotificationService {
         await FlutterCallkitIncoming.endCall(callId);
         AppState.instance.dismissIncomingCall(callId: callId);
 
+        if (AppState.instance.backendUserId == null) {
+          try {
+            const storage = FlutterSecureStorage(aOptions: AndroidOptions(resetOnError: true));
+            final token = await storage.read(key: 'user_token');
+            final uid = await storage.read(key: 'user_id');
+            if (token != null && token.isNotEmpty) {
+              ApiService.instance.setAuthToken(token);
+            }
+            if (uid != null && uid.isNotEmpty) {
+              AppState.instance.setBackendUserId(uid);
+            }
+          } catch (_) {}
+        }
+
         final res = await ApiService.instance.acceptCall(callId);
         if (res['success'] != true) return;
 
@@ -314,7 +337,7 @@ class CallNotificationService {
         );
 
         final navState = rootNavigatorKey.currentState;
-        if (navState != null) {
+        if (isSplashCompleted && navState != null) {
           navState.push(
             MaterialPageRoute(
               builder: (_) => ActiveCallScreen(
@@ -329,6 +352,16 @@ class CallNotificationService {
               ),
             ),
           );
+        } else {
+          _pendingAcceptedCall = {
+            'creator': remoteCreator,
+            'isVideo': isVideo,
+            'callId': callId,
+            'remainingSeconds': remainingSeconds,
+            'startedAt': startedAt,
+            'endsAt': endsAt,
+            'serverNow': serverNow,
+          };
         }
         break;
 

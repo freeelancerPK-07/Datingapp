@@ -503,11 +503,49 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _isSyncingCreators = false;
+  bool get isSyncingCreators => _isSyncingCreators;
+
+  bool _creatorsSyncFailed = false;
+  bool get creatorsSyncFailed => _creatorsSyncFailed;
+
+  bool _isSyncingProfile = false;
+  bool get isSyncingProfile => _isSyncingProfile;
+
+  Future<void> syncUserProfileFromBackend() async {
+    if (_backendUserId == null || _isSyncingProfile) return;
+    _isSyncingProfile = true;
+    notifyListeners();
+    try {
+      final meRes = await ApiService.instance
+          .getMe(userId: _backendUserId!)
+          .timeout(const Duration(seconds: 8));
+      if (meRes['success'] == true && meRes['user'] != null) {
+        final userMap = meRes['user'] as Map<String, dynamic>;
+        final profile = userMap['profile'] as Map<String, dynamic>?;
+        if (profile != null) {
+          restoreUserProfileFromDb(profile);
+        }
+        if (userMap['isCreator'] == true) {
+          _isCreator = true;
+        }
+      }
+    } catch (_) {}
+    _isSyncingProfile = false;
+    notifyListeners();
+  }
+
   Future<void> syncCreatorsFromBackend() async {
+    _isSyncingCreators = true;
+    _creatorsSyncFailed = false;
+    notifyListeners();
     try {
       final live = await ApiService.instance.fetchCreators();
-      _allCreators.clear();
-      _allCreators.addAll(live);
+      _creatorsSyncFailed = ApiService.instance.lastCreatorsFetchFailed;
+      if (!_creatorsSyncFailed) {
+        _allCreators.clear();
+        _allCreators.addAll(live);
+      }
 
       if (_backendUserId != null) {
         final appStatus = await ApiService.instance.getCreatorApplicationStatus(_backendUserId!);
@@ -522,8 +560,12 @@ class AppState extends ChangeNotifier {
           ..clear()
           ..addAll(interactions['followedCreatorIds'] ?? const []);
       }
+    } catch (_) {
+      _creatorsSyncFailed = true;
+    } finally {
+      _isSyncingCreators = false;
       notifyListeners();
-    } catch (_) {}
+    }
   }
 
   void setCreatorStatus(bool val) {

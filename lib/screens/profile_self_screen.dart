@@ -20,6 +20,14 @@ class ProfileSelfScreen extends StatefulWidget {
 }
 
 class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
+  @override
+  void initState() {
+    super.initState();
+    final appState = AppState.instance;
+    if (appState.backendUserId != null && appState.userProfile.name.isEmpty) {
+      appState.syncUserProfileFromBackend();
+    }
+  }
 
   void _navigateToEditProfile() {
     Navigator.push(
@@ -982,13 +990,83 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
       listenable: appState,
       builder: (context, child) {
         final profile = appState.userProfile;
+        final isProfileLoading = appState.isSyncingProfile ||
+            (appState.backendUserId != null &&
+                profile.name.isEmpty &&
+                profile.photoUrl.isEmpty &&
+                profile.galleryPhotos.isEmpty);
+
+        if (isProfileLoading) {
+          return Scaffold(
+            backgroundColor: Colors.white,
+            appBar: AppBar(
+              backgroundColor: Colors.white,
+              elevation: 0,
+              title: Text(
+                'My Profile',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                  color: const Color(0xFF0F2B32),
+                  letterSpacing: -0.5,
+                ),
+              ),
+            ),
+            body: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+              children: [
+                Center(
+                  child: Column(
+                    children: [
+                      Container(
+                        width: 104,
+                        height: 104,
+                        decoration: const BoxDecoration(
+                          color: Color(0xFFE2E8F0),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Container(
+                        width: 160,
+                        height: 20,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE2E8F0),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        width: 110,
+                        height: 14,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 24),
+                for (int i = 0; i < 4; i++)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    height: 72,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        }
+
         final photoUrl = profile.photoUrl.isNotEmpty
             ? profile.photoUrl
-            : (profile.galleryPhotos.isNotEmpty
-                ? profile.galleryPhotos.first
-                : 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=300');
+            : (profile.galleryPhotos.isNotEmpty ? profile.galleryPhotos.first : '');
 
-        final ageDisplay = profile.age > 0 ? profile.age : 24;
+        final ageDisplay = profile.age > 0 ? profile.age : 18;
         final isOnlineHidden = profile.hideOnlineStatus;
         final isDistanceHidden = profile.hideDistance;
 

@@ -2,11 +2,15 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:version1/models/creator_model.dart';
+import 'package:version1/screens/active_call_screen.dart';
 import 'package:version1/screens/home_screen.dart';
 import 'package:version1/screens/profile_setup_screen.dart';
 import 'package:version1/screens/welcome_screen.dart';
 import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
+import 'package:version1/services/call_notification_service.dart';
+import 'package:version1/services/navigation_service.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -150,6 +154,27 @@ class _SplashScreenState extends State<SplashScreen>
         transitionDuration: const Duration(milliseconds: 400),
       ),
     );
+
+    CallNotificationService.instance.isSplashCompleted = true;
+    final pendingCall = CallNotificationService.instance.consumePendingAcceptedCall();
+    if (pendingCall != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        rootNavigatorKey.currentState?.push(
+          MaterialPageRoute(
+            builder: (_) => ActiveCallScreen(
+              creator: pendingCall['creator'] as CreatorModel,
+              isVideoCall: pendingCall['isVideo'] == true,
+              callId: pendingCall['callId']?.toString(),
+              isCaller: false,
+              initialDurationSeconds: pendingCall['remainingSeconds'] as int?,
+              startedAt: pendingCall['startedAt'] as DateTime?,
+              endsAt: pendingCall['endsAt'] as DateTime?,
+              serverNow: pendingCall['serverNow'] as DateTime?,
+            ),
+          ),
+        );
+      });
+    }
   }
 
   @override
