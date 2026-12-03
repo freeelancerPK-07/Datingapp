@@ -68,12 +68,41 @@ class AppState extends ChangeNotifier {
     _socket = io.io(
       baseOrigin,
       io.OptionBuilder()
-          .setTransports(['websocket'])
+          .setTransports(['websocket', 'polling'])
           .enableAutoConnect()
           .build(),
     );
     _socket!.onConnect((_) {
       _socket!.emit('user:join', userId);
+    });
+    _socket!.on('call:incoming', (data) {
+      if (data is Map) {
+        final map = Map<String, dynamic>.from(data);
+        final callId = map['callId']?.toString() ?? '';
+        if (callId.isNotEmpty) {
+          setIncomingCall({
+            'callId': callId,
+            'callType': map['callType']?.toString() ?? 'VIDEO',
+            'ratePerMin': int.tryParse('${map['ratePerMin'] ?? 50}') ?? 50,
+            'rateLabel': '${map['ratePerMin'] ?? 50} Coins/min',
+            'readyToCall': true,
+            'vibrate': true,
+            'agoraChannel': map['agoraChannel']?.toString() ?? '',
+            'isCreatorInvite': map['isCreatorInvite'] == true,
+            'caller': {
+              'id': map['callerId']?.toString() ?? 'caller',
+              'name': map['callerName']?.toString() ?? 'LinkUp Member',
+              'age': int.tryParse('${map['callerAge'] ?? 22}') ?? 22,
+              'photoUrl': CreatorModel.sanitizeImageUrl(
+                map['callerAvatar']?.toString() ?? map['callerPhoto']?.toString() ?? '',
+              ),
+            },
+          });
+        }
+      }
+    });
+    _socket!.on('call:request', (_) {
+      refreshUnreadNotifications();
     });
     _socket!.on('wallet:update', (data) {
       if (data is Map && data['balance'] != null) {
@@ -86,7 +115,12 @@ class AppState extends ChangeNotifier {
     });
     _socket!.on('call:ended', (data) {
       if (data is Map) {
-        _callEndedController.add(Map<String, dynamic>.from(data));
+        final map = Map<String, dynamic>.from(data);
+        final callId = map['callId']?.toString();
+        if (callId != null && callId.isNotEmpty) {
+          dismissIncomingCall(callId: callId);
+        }
+        _callEndedController.add(map);
       }
     });
     _socket!.on('call:accepted', (data) {

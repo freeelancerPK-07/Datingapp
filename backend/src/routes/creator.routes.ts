@@ -1583,6 +1583,15 @@ creatorRouter.post('/:id/request-call', requireAuth, async (req, res) => {
     });
     const fanName = fanProfile?.name || 'A LinkUp member';
 
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`user_${creator.userId}`).emit('call:request', {
+        fanUserId,
+        fanName,
+        creatorId: creator.id,
+      });
+    }
+
     notify({
       userId: creator.userId,
       type: 'CALL_REQUEST',
