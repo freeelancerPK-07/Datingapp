@@ -93,6 +93,24 @@ class CallNotificationService {
           }
         } else {
           AppState.instance.refreshUnreadNotifications();
+          final ctx = rootNavigatorKey.currentContext;
+          if (ctx != null && ctx.mounted && type.toUpperCase() == 'CALL_REQUEST') {
+            final title = message.notification?.title ?? 'New call request';
+            final body = message.notification?.body ?? 'A member wants to video call you';
+            ScaffoldMessenger.of(ctx).showSnackBar(
+              SnackBar(
+                behavior: SnackBarBehavior.floating,
+                backgroundColor: const Color(0xFF0F2B32),
+                duration: const Duration(seconds: 6),
+                content: Text('$title: $body'),
+                action: SnackBarAction(
+                  label: 'Open Calls',
+                  textColor: const Color(0xFF5EEAD4),
+                  onPressed: () => _handleNotificationDeepLink(data),
+                ),
+              ),
+            );
+          }
         }
       });
 
