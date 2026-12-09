@@ -52,10 +52,13 @@ class AppState extends ChangeNotifier {
       StreamController<Map<String, dynamic>>.broadcast();
   final StreamController<Map<String, dynamic>> _callLowBalanceController =
       StreamController<Map<String, dynamic>>.broadcast();
+  final StreamController<Map<String, dynamic>> _callRequestController =
+      StreamController<Map<String, dynamic>>.broadcast();
 
   Stream<Map<String, dynamic>> get onCallEnded => _callEndedController.stream;
   Stream<Map<String, dynamic>> get onCallAccepted => _callAcceptedController.stream;
   Stream<Map<String, dynamic>> get onCallLowBalance => _callLowBalanceController.stream;
+  Stream<Map<String, dynamic>> get onCallRequest => _callRequestController.stream;
 
   void _connectSocket(String userId) {
     if (userId.isEmpty) return;
@@ -101,8 +104,23 @@ class AppState extends ChangeNotifier {
         }
       }
     });
-    _socket!.on('call:request', (_) {
+    _socket!.on('call:request', (data) {
       refreshUnreadNotifications();
+      if (data is Map) {
+        _callRequestController.add(Map<String, dynamic>.from(data));
+      } else {
+        _callRequestController.add({});
+      }
+    });
+    _socket!.on('config:updated', (data) {
+      if (data is Map && data['settings'] is Map) {
+        _appConfig = {
+          ..._appConfig,
+          ...Map<String, dynamic>.from(data['settings'] as Map),
+        };
+        notifyListeners();
+      }
+      syncCreatorsFromBackend();
     });
     _socket!.on('wallet:update', (data) {
       if (data is Map && data['balance'] != null) {

@@ -2167,33 +2167,6 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
                     ),
                     const Divider(height: 1, indent: 16, endIndent: 16, color: Color(0xFFE5E7EB)),
 
-                    // Notification Settings
-                    ListTile(
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-                      leading: const Icon(Icons.notifications_outlined, color: Color(0xFF007A78), size: 20),
-                      title: Text(
-                        'Notification Settings',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF111111),
-                        ),
-                      ),
-                      subtitle: Text(
-                        'Call ringtone, quiet hours & alerts',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 11.5,
-                          color: const Color(0xFF6B7280),
-                        ),
-                      ),
-                      trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF9CA3AF)),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const NotificationSettingsScreen()),
-                      ),
-                    ),
-                    const Divider(height: 1, indent: 16, endIndent: 16, color: Color(0xFFE5E7EB)),
-
                     // Block List
                     ListTile(
                       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
@@ -2277,6 +2250,31 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
                     onChanged: (val) {
                       appState.saveOnboardingDraft(profile.copyWith(notificationsEnabled: val));
                     },
+                  ),
+                ),
+                const Divider(height: 1, indent: 16, endIndent: 16, color: Color(0xFFE5E7EB)),
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                  leading: const Icon(Icons.notifications_outlined, color: Color(0xFF007A78), size: 20),
+                  title: Text(
+                    'Notification Settings',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF111111),
+                    ),
+                  ),
+                  subtitle: Text(
+                    'Calls, followers, likes & quiet hours',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 11.5,
+                      color: const Color(0xFF6B7280),
+                    ),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF9CA3AF)),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const NotificationSettingsScreen()),
                   ),
                 ),
                 const Divider(height: 1, indent: 16, endIndent: 16, color: Color(0xFFE5E7EB)),

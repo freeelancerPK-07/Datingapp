@@ -1077,11 +1077,12 @@ class ApiService {
     } catch (_) {}
   }
 
-  Future<Map<String, dynamic>> requestCreatorCall(String creatorId) async {
+  Future<Map<String, dynamic>> requestCreatorCall(String creatorId, {int durationMinutes = 3}) async {
     try {
       final res = await http.post(
         Uri.parse('$baseUrl/creators/$creatorId/request-call'),
-        headers: _headers,
+        headers: {..._headers, 'Content-Type': 'application/json'},
+        body: jsonEncode({'durationMinutes': durationMinutes}),
       );
       final decoded = jsonDecode(res.body);
       if (decoded is Map<String, dynamic>) {
@@ -1113,11 +1114,12 @@ class ApiService {
     return [];
   }
 
-  Future<Map<String, dynamic>> acceptCreatorCallRequest(String requestId) async {
+  Future<Map<String, dynamic>> acceptCreatorCallRequest(String requestId, {int? durationMinutes}) async {
     try {
       final res = await http.post(
         Uri.parse('$baseUrl/creators/call-requests/$requestId/accept'),
-        headers: _headers,
+        headers: {..._headers, 'Content-Type': 'application/json'},
+        body: durationMinutes != null ? jsonEncode({'durationMinutes': durationMinutes}) : null,
       );
       final decoded = jsonDecode(res.body);
       if (decoded is Map<String, dynamic>) {

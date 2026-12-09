@@ -591,16 +591,38 @@ creatorRouter.get('/call-requests', requireAuth, async (req, res) => {
     });
     const userMap = new Map(users.map((u) => [u.id, u]));
 
+    const notifications = await prisma.notification.findMany({
+      where: {
+        userId: creator.userId,
+        type: 'CALL_REQUEST',
+        actorUserId: { in: userIds },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 60,
+    });
+    const durationMap = new Map<string, number>();
+    for (const n of notifications) {
+      if (n.actorUserId && !durationMap.has(n.actorUserId)) {
+        const d = (n.data as any)?.durationMinutes;
+        const parsed = Number(d);
+        if (parsed === 3 || parsed === 5 || parsed === 10) {
+          durationMap.set(n.actorUserId, parsed);
+        }
+      }
+    }
+
     const items = requests
       .map((r) => {
         const u = userMap.get(r.fromUserId);
         if (!u) return null;
         const p = u.profile;
         const photo = p?.avatarUrl || p?.galleryPhotos?.[0] || '';
+        const durationMinutes = durationMap.get(r.fromUserId) ?? 3;
         return {
           id: r.id,
           fromUserId: r.fromUserId,
           status: r.status,
+          durationMinutes,
           createdAt: r.createdAt.toISOString(),
           user: {
             id: u.id,
@@ -697,6 +719,17 @@ creatorRouter.post('/call-requests/:requestId/accept', requireAuth, async (req, 
     const agoraChannel = `req_${safeCreator}_${safeTarget}_${Date.now()}`;
     const tokens = generateAgoraTokens(agoraChannel, 0, 0, 7200);
 
+    const bodyDuration = Number(req.body?.durationMinutes);
+    let requestedDuration = (bodyDuration === 3 || bodyDuration === 5 || bodyDuration === 10) ? bodyDuration : 0;
+    if (!requestedDuration) {
+      const latestNotif = await prisma.notification.findFirst({
+        where: { userId: creator.userId, actorUserId: fanUser.id, type: 'CALL_REQUEST' },
+        orderBy: { createdAt: 'desc' },
+      });
+      const notifDuration = Number((latestNotif?.data as any)?.durationMinutes);
+      requestedDuration = (notifDuration === 3 || notifDuration === 5 || notifDuration === 10) ? notifDuration : 3;
+    }
+
     const callSession = await prisma.callSession.create({
       data: {
         callerId: fanUser.id,
@@ -704,7 +737,7 @@ creatorRouter.post('/call-requests/:requestId/accept', requireAuth, async (req, 
         creatorId: creator.id,
         callType: 'VIDEO',
         ratePerMin,
-        durationMinutes: Math.min(10, settings.maxCallDurationMinutes),
+        durationMinutes: Math.min(requestedDuration, settings.maxCallDurationMinutes),
         status: 'RINGING',
         agoraChannel,
         initiatedBy: 'CREATOR',
@@ -1514,8 +1547,10 @@ creatorRouter.post('/:id/request-call', requireAuth, async (req, res) => {
     }
 
     const settings = await getAppSettings();
+    const rawDuration = Number(req.body?.durationMinutes);
+    const durationMinutes = (rawDuration === 3 || rawDuration === 5 || rawDuration === 10) ? rawDuration : 3;
     const ratePerMin = await callBillingManager.computeEffectiveRate(creator.id, 'VIDEO');
-    const minRequiredCoins = ratePerMin * settings.minBalanceMinutes;
+    const minRequiredCoins = ratePerMin * durationMinutes;
     const fanWallet = await prisma.wallet.findUnique({ where: { userId: fanUserId } });
     if (!fanWallet) {
       return res.status(404).json({ success: false, error: 'Wallet not found' });
@@ -1527,7 +1562,7 @@ creatorRouter.post('/:id/request-call', requireAuth, async (req, res) => {
       return res.status(402).json({
         success: false,
         code: 'INSUFFICIENT_COINS',
-        error: `Minimum ${minRequiredCoins} Coins (${settings.minBalanceMinutes} mins) required to request a call.`,
+        error: `Minimum ${minRequiredCoins} Coins (${durationMinutes} mins) required to request a call.`,
         requiredCoins: minRequiredCoins,
         currentBalance: fanWallet.balance,
       });
@@ -1589,6 +1624,7 @@ creatorRouter.post('/:id/request-call', requireAuth, async (req, res) => {
         fanUserId,
         fanName,
         creatorId: creator.id,
+        durationMinutes,
       });
     }
 
@@ -1596,10 +1632,10 @@ creatorRouter.post('/:id/request-call', requireAuth, async (req, res) => {
       userId: creator.userId,
       type: 'CALL_REQUEST',
       title: 'New call request',
-      body: `${fanName} wants to call you`,
+      body: `${fanName} requested a ${durationMinutes}-min video call`,
       actorUserId: fanUserId,
       channel: 'SOCIAL',
-      data: { deepLink: 'creator_calls', fanUserId },
+      data: { deepLink: 'creator_calls', fanUserId, durationMinutes: String(durationMinutes) },
     }).catch(() => {});
 
     const nextAllowedAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();

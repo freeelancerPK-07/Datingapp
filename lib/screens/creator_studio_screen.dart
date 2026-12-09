@@ -25,22 +25,17 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
   bool _isOnline = true;
   bool _isTogglingOnline = false;
 
-  // Rate Editing Controllers
-  late final TextEditingController _videoPriceController;
-  late final TextEditingController _voicePriceController;
-  late final TextEditingController _photoPriceController;
-  bool _isSavingRates = false;
-
   // Boost Profile & Happy Hour state
   bool _isBoostActive = false;
   int _boostRemainingSeconds = 0;
-  bool _isHappyHourEnabled = false;
   int _happyHourRemainingSeconds = 0;
-  int? _effectiveRatePerMin;
+  int _currentVideoRate = 50;
   Timer? _promoTimer;
   List<Map<String, dynamic>> _withdrawals = [];
   List<Map<String, dynamic>> _pendingCallRequests = [];
   final Set<String> _processingRequestIds = {};
+  StreamSubscription<Map<String, dynamic>>? _callRequestSub;
+  StreamSubscription<Map<String, dynamic>>? _callEndedSub;
 
   // Track invited users in current session
   final Set<String> _invitedUserIds = {};
@@ -49,16 +44,19 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
   void initState() {
     super.initState();
     _tabController = TabController(
-      length: 3,
+      length: 2,
       vsync: this,
-      initialIndex: widget.initialTabIndex.clamp(0, 2),
+      initialIndex: widget.initialTabIndex.clamp(0, 1),
     );
-    _videoPriceController = TextEditingController(text: '500');
-    _voicePriceController = TextEditingController(text: '300');
-    _photoPriceController = TextEditingController(text: '200');
     _loadStudioStats();
 
     AppState.instance.addListener(_onAppStateChanged);
+    _callRequestSub = AppState.instance.onCallRequest.listen((_) {
+      if (mounted) _loadStudioStats();
+    });
+    _callEndedSub = AppState.instance.onCallEnded.listen((_) {
+      if (mounted) _loadStudioStats();
+    });
   }
 
   void _onAppStateChanged() {
@@ -68,11 +66,10 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
   @override
   void dispose() {
     AppState.instance.removeListener(_onAppStateChanged);
+    _callRequestSub?.cancel();
+    _callEndedSub?.cancel();
     _promoTimer?.cancel();
     _tabController.dispose();
-    _videoPriceController.dispose();
-    _voicePriceController.dispose();
-    _photoPriceController.dispose();
     super.dispose();
   }
 
@@ -91,19 +88,12 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
         }
         if (_happyHourRemainingSeconds > 0) {
           _happyHourRemainingSeconds--;
-          if (_happyHourRemainingSeconds == 0) _isHappyHourEnabled = false;
         }
         if (_boostRemainingSeconds <= 0 && _happyHourRemainingSeconds <= 0) {
           t.cancel();
         }
       });
     });
-  }
-
-  String _formatCountdown(int secs) {
-    final m = (secs ~/ 60).toString().padLeft(2, '0');
-    final s = (secs % 60).toString().padLeft(2, '0');
-    return '$m:$s';
   }
 
   Future<void> _loadStudioStats() async {
@@ -139,10 +129,8 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
       setState(() {
         _studioData = data;
         _isOnline = data['isOnline'] == true;
-        if (rates != null) {
-          _videoPriceController.text = rates['videoCallPrice']?.toString() ?? '50';
-          _voicePriceController.text = rates['voiceCallPrice']?.toString() ?? '50';
-          _photoPriceController.text = rates['photoPrice']?.toString() ?? '200';
+        if (rates != null && rates['videoCallPrice'] != null) {
+          _currentVideoRate = (rates['videoCallPrice'] as num?)?.toInt() ?? _currentVideoRate;
         }
       });
     }
@@ -151,9 +139,7 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
       setState(() {
         _isBoostActive = statusRes['isBoosted'] == true;
         _boostRemainingSeconds = (statusRes['boostRemainingSeconds'] as num?)?.toInt() ?? 0;
-        _isHappyHourEnabled = statusRes['isHappyHour'] == true;
         _happyHourRemainingSeconds = (statusRes['happyHourRemainingSeconds'] as num?)?.toInt() ?? 0;
-        _effectiveRatePerMin = (statusRes['effectiveRatePerMin'] as num?)?.toInt();
       });
       _startPromoCountdown();
     }
@@ -243,46 +229,6 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
     }
   }
 
-  Future<void> _saveRates() async {
-    final userId = AppState.instance.backendUserId;
-    if (userId == null) return;
-
-    final minRate = AppState.instance.minCallRate;
-    final maxRate = AppState.instance.maxCallRate;
-    final videoPrice = (int.tryParse(_videoPriceController.text.trim()) ?? minRate).clamp(minRate, maxRate);
-    final voicePrice = (int.tryParse(_voicePriceController.text.trim()) ?? minRate).clamp(minRate, maxRate);
-    final photoPrice = int.tryParse(_photoPriceController.text.trim()) ?? 200;
-
-    _videoPriceController.text = '$videoPrice';
-    _voicePriceController.text = '$voicePrice';
-
-    setState(() => _isSavingRates = true);
-
-    final success = await ApiService.instance.updateCreatorRates(
-      userId: userId,
-      videoCallPrice: videoPrice,
-      voiceCallPrice: voicePrice,
-      photoPrice: photoPrice,
-    );
-
-    if (!mounted) return;
-    setState(() => _isSavingRates = false);
-
-    if (success) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Calling rates updated successfully.',
-            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
-          ),
-          backgroundColor: LinkUpTheme.primaryTeal,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      _loadStudioStats();
-    }
-  }
-
   Future<void> _inviteFanToVideoCall(Map<String, dynamic> fan) async {
     final creatorUserId = AppState.instance.backendUserId;
     final targetUserId = fan['userId']?.toString() ?? fan['id']?.toString() ?? '';
@@ -304,7 +250,7 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
       final avatar = CreatorModel.sanitizeImageUrl(fan['avatar']?.toString() ?? '');
       final ratePerMin = (res['ratePerMin'] is int)
           ? res['ratePerMin'] as int
-          : int.tryParse(_videoPriceController.text.trim()) ?? 500;
+          : _currentVideoRate;
 
       final targetAsCreator = CreatorModel(
         id: targetUserId,
@@ -749,7 +695,6 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
                           icon: const Icon(Icons.call_received_rounded, size: 16),
                         ),
                         const Tab(text: 'Fans & Likes', icon: Icon(Icons.favorite_outline_rounded, size: 16)),
-                        const Tab(text: 'Rates', icon: Icon(Icons.tune_rounded, size: 16)),
                       ],
                     ),
                   ),
@@ -764,7 +709,6 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
                       children: [
                         _buildCallersTab(),
                         _buildLikesTab(),
-                        _buildRatesTab(),
                       ],
                     ),
                   ),
@@ -932,8 +876,12 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
     final requestId = req['id']?.toString() ?? '';
     if (requestId.isEmpty || _processingRequestIds.contains(requestId)) return;
 
+    final durationMinutes = (req['durationMinutes'] as num?)?.toInt();
     setState(() => _processingRequestIds.add(requestId));
-    final res = await ApiService.instance.acceptCreatorCallRequest(requestId);
+    final res = await ApiService.instance.acceptCreatorCallRequest(
+      requestId,
+      durationMinutes: durationMinutes,
+    );
     if (!mounted) return;
     setState(() => _processingRequestIds.remove(requestId));
 
@@ -1128,7 +1076,7 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                   child: Text(
-                                    'Ready to call',
+                                    '${(req['durationMinutes'] as num?)?.toInt() ?? 3} Mins',
                                     style: GoogleFonts.plusJakartaSans(
                                       fontSize: 10,
                                       fontWeight: FontWeight.w800,
@@ -1366,7 +1314,7 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
       );
     }
 
-    final videoRate = int.tryParse(_videoPriceController.text.trim()) ?? 500;
+    final videoRate = _currentVideoRate;
 
     return ListView.separated(
       physics: const BouncingScrollPhysics(),
@@ -1528,206 +1476,6 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
           ),
         );
       },
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // Tab 3: Live Rate Manager & Happy Hour Discount Toggle
-  // ---------------------------------------------------------------------------
-  Widget _buildRatesTab() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Manage Session Pricing',
-            style: GoogleFonts.plusJakartaSans(fontSize: 14, fontWeight: FontWeight.w800, color: LinkUpTheme.darkSlate),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Set the LinkUp Coins callers spend to connect with you.',
-            style: GoogleFonts.plusJakartaSans(fontSize: 12, color: const Color(0xFF64748B)),
-          ),
-          const SizedBox(height: 12),
-          _buildRateRow('Video Call (Coins/min)', _videoPriceController, Icons.videocam_rounded),
-          Slider(
-            value: (int.tryParse(_videoPriceController.text) ?? AppState.instance.minCallRate)
-                .clamp(AppState.instance.minCallRate, AppState.instance.maxCallRate)
-                .toDouble(),
-            min: AppState.instance.minCallRate.toDouble(),
-            max: AppState.instance.maxCallRate.toDouble(),
-            divisions: (AppState.instance.maxCallRate - AppState.instance.minCallRate).clamp(1, 200),
-            activeColor: LinkUpTheme.primaryTeal,
-            onChanged: (v) => setState(() => _videoPriceController.text = '${v.round()}'),
-          ),
-          const SizedBox(height: 6),
-          _buildRateRow('Voice Call (Coins/min)', _voicePriceController, Icons.call_rounded),
-          const SizedBox(height: 10),
-          _buildRateRow('Photo Unlock (Coins)', _photoPriceController, Icons.lock_open_rounded),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: _isHappyHourEnabled ? const Color(0xFFFEF3C7) : const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: _isHappyHourEnabled ? const Color(0xFFF59E0B) : const Color(0xFFE2E8F0),
-              ),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: _isHappyHourEnabled ? const Color(0xFFF59E0B) : const Color(0xFFCBD5E1),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(Icons.flash_on_rounded, color: Colors.white, size: 16),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Happy Hour Mode (${AppState.instance.happyHourDiscountPercent}% OFF)',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w800,
-                          color: LinkUpTheme.darkSlate,
-                        ),
-                      ),
-                      Text(
-                        _isHappyHourEnabled
-                            ? 'Active (${_formatCountdown(_happyHourRemainingSeconds)}): ${_effectiveRatePerMin ?? (((int.tryParse(_videoPriceController.text) ?? 50) * (100 - AppState.instance.happyHourDiscountPercent)) / 100).round()} Coins/min'
-                            : 'Offer ${AppState.instance.happyHourDiscountPercent}% discount for ${AppState.instance.happyHourDurationMinutes} min.${_isBoostActive ? ' Boost: ${_formatCountdown(_boostRemainingSeconds)}' : ''}',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 11,
-                          color: const Color(0xFF64748B),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Switch.adaptive(
-                  value: _isHappyHourEnabled,
-                  activeTrackColor: const Color(0xFFF59E0B),
-                  onChanged: (val) async {
-                    final res = await ApiService.instance.toggleCreatorHappyHour();
-                    if (!mounted) return;
-                    if (res['success'] == true) {
-                      setState(() {
-                        _isHappyHourEnabled = res['isHappyHour'] == true;
-                        _happyHourRemainingSeconds = (res['remainingSeconds'] as num?)?.toInt() ?? 0;
-                        _effectiveRatePerMin = (res['effectiveRatePerMin'] as num?)?.toInt();
-                      });
-                      _startPromoCountdown();
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            _isHappyHourEnabled
-                                ? 'Happy Hour activated. Rate discounted to ${_effectiveRatePerMin ?? ''} Coins/min.'
-                                : 'Happy Hour deactivated. Normal rates restored.',
-                            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
-                          ),
-                          backgroundColor: _isHappyHourEnabled ? const Color(0xFFD97706) : const Color(0xFF4B5563),
-                          behavior: SnackBarBehavior.floating,
-                        ),
-                      );
-                    } else {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            res['error']?.toString() ?? 'Could not toggle Happy Hour.',
-                            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
-                          ),
-                          backgroundColor: const Color(0xFFDC2626),
-                          behavior: SnackBarBehavior.floating,
-                        ),
-                      );
-                    }
-                  },
-                ),
-              ],
-            ),
-          ),
-          const Spacer(),
-          SizedBox(
-            width: double.infinity,
-            height: 46,
-            child: ElevatedButton(
-              onPressed: _isSavingRates ? null : _saveRates,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: LinkUpTheme.primaryTeal,
-                elevation: 0,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-              child: _isSavingRates
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                    )
-                  : Text(
-                      'Save Updated Pricing',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
-                      ),
-                    ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRateRow(String label, TextEditingController controller, IconData icon) {
-    return Row(
-      children: [
-        Icon(icon, size: 18, color: LinkUpTheme.primaryTeal),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            label,
-            style: GoogleFonts.plusJakartaSans(fontSize: 13, fontWeight: FontWeight.w700, color: LinkUpTheme.darkSlate),
-          ),
-        ),
-        SizedBox(
-          width: 90,
-          height: 38,
-          child: TextField(
-            controller: controller,
-            keyboardType: TextInputType.number,
-            textAlign: TextAlign.center,
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: 14,
-              fontWeight: FontWeight.w800,
-              color: LinkUpTheme.primaryTeal,
-            ),
-            decoration: InputDecoration(
-              contentPadding: EdgeInsets.zero,
-              filled: true,
-              fillColor: const Color(0xFFF8FAFC),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: LinkUpTheme.primaryTeal, width: 1.5),
-              ),
-            ),
-          ),
-        ),
-      ],
     );
   }
 

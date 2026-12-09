@@ -103,6 +103,11 @@ adminRouter.put('/settings', async (req, res) => {
       },
     });
 
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('config:updated', { settings });
+    }
+
     logStructured('ADMIN', 'SETTINGS_UPDATED', { creatorSharePercent: nextShare, commissionPercent: nextCommission });
     return res.json({ success: true, settings, message: 'Settings saved successfully' });
   } catch (error: any) {

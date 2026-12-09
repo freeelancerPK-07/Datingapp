@@ -7,7 +7,6 @@ import 'package:version1/screens/active_call_screen.dart';
 import 'package:version1/screens/calling_screen.dart';
 import 'package:version1/screens/creator_detail_screen.dart';
 import 'package:version1/screens/creator_studio_screen.dart';
-import 'package:version1/screens/notification_settings_screen.dart';
 import 'package:version1/screens/user_dating_profile_screen.dart';
 import 'package:version1/screens/wallet_screen.dart';
 import 'package:version1/services/api_service.dart';
@@ -279,14 +278,6 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
                                   ),
                                   child: const Text('Mark all read'),
                                 ),
-                              IconButton(
-                                icon: const Icon(Icons.settings_outlined, size: 20, color: LinkUpTheme.darkSlate),
-                                tooltip: 'Notification settings',
-                                onPressed: () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(builder: (_) => const NotificationSettingsScreen()),
-                                ),
-                              ),
                             ],
                           ),
                         ),
@@ -340,13 +331,6 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
               onPressed: _markAllRead,
               child: const Text('Mark all read'),
             ),
-          IconButton(
-            icon: const Icon(Icons.settings_outlined, color: LinkUpTheme.darkSlate),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const NotificationSettingsScreen()),
-            ),
-          ),
         ],
       ),
       body: bodyContent,

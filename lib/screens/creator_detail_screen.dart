@@ -66,6 +66,7 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
   String? _targetUserId;
   bool _isRequestingCall = false;
   bool _requestSent = false;
+  int _selectedDurationMinutes = 3;
 
   // Platform Standard Services with Duration Options (PRD Section Pricing)
   late final List<ServiceOption> _services;
@@ -1347,7 +1348,10 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
   Future<void> _requestCreatorCall() async {
     if (_isRequestingCall || _requestSent) return;
     setState(() => _isRequestingCall = true);
-    final res = await ApiService.instance.requestCreatorCall(widget.creator.id);
+    final res = await ApiService.instance.requestCreatorCall(
+      widget.creator.id,
+      durationMinutes: _selectedDurationMinutes,
+    );
     if (!mounted) return;
     setState(() => _isRequestingCall = false);
 
@@ -1401,12 +1405,16 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
   // Bottom Sticky Action Bar: Chat + " Book Video Call • ₹500"
   Widget _buildBottomBar(double bottomPadding) {
     final isUnavailable = _availability == 'OFFLINE' || _availability == 'BUSY';
+    final ratePerMin = widget.creator.effectiveRatePerMin > 0
+        ? widget.creator.effectiveRatePerMin
+        : widget.creator.diamondsPerMin;
+    final packageTotal = ratePerMin * _selectedDurationMinutes;
     return Positioned(
       left: 0,
       right: 0,
       bottom: 0,
       child: Container(
-        padding: EdgeInsets.fromLTRB(16, 12, 16, bottomPadding > 0 ? bottomPadding + 6 : 16),
+        padding: EdgeInsets.fromLTRB(16, 10, 16, bottomPadding > 0 ? bottomPadding + 6 : 16),
         decoration: BoxDecoration(
           color: Colors.white,
           boxShadow: [
@@ -1417,7 +1425,69 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
             ),
           ],
         ),
-        child: isUnavailable
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [3, 5, 10].map((mins) {
+                final isSelected = _selectedDurationMinutes == mins;
+                final cost = ratePerMin * mins;
+                return Expanded(
+                  child: GestureDetector(
+                    onTap: _requestSent
+                        ? null
+                        : () {
+                            HapticFeedback.selectionClick();
+                            setState(() => _selectedDurationMinutes = mins);
+                          },
+                    child: Container(
+                      margin: EdgeInsets.only(right: mins == 10 ? 0 : 8),
+                      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? LinkUpTheme.primaryTeal.withValues(alpha: 0.12)
+                            : const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: isSelected ? LinkUpTheme.primaryTeal : const Color(0xFFE2E8F0),
+                          width: isSelected ? 1.5 : 1,
+                        ),
+                      ),
+                      child: Column(
+                        children: [
+                          Text(
+                            '$mins Mins',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: isSelected ? LinkUpTheme.primaryTeal : LinkUpTheme.darkSlate,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const CoinIcon(size: 11),
+                              const SizedBox(width: 3),
+                              Text(
+                                '$cost',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: isSelected ? LinkUpTheme.primaryTeal : const Color(0xFF64748B),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 10),
+            isUnavailable
             ? SizedBox(
                 width: double.infinity,
                 height: 52,
@@ -1436,8 +1506,8 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
                         ),
                   label: Text(
                     _requestSent
-                        ? 'Request sent (1/hr limit)'
-                        : 'Request a call',
+                        ? 'Request sent • $_selectedDurationMinutes Mins'
+                        : 'Request $_selectedDurationMinutes-Min Call ($packageTotal Coins)',
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 15,
                       fontWeight: FontWeight.w800,
@@ -1499,7 +1569,7 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
                   Flexible(
                     child: _requestSent
                         ? Text(
-                            'Request Sent • Waiting to Accept',
+                            'Request Sent ($_selectedDurationMinutes Mins) • Waiting',
                             style: GoogleFonts.plusJakartaSans(
                               fontSize: 14,
                               fontWeight: FontWeight.w800,
@@ -1507,38 +1577,12 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
                             ),
                             overflow: TextOverflow.ellipsis,
                           )
-                        : widget.creator.isHappyHour &&
-                                widget.creator.originalRatePerMin > widget.creator.effectiveRatePerMin
-                            ? Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    'Request Call • ${widget.creator.effectiveRatePerMin}/m ',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w800,
-                                  color: Colors.white,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              Text(
-                                '${widget.creator.originalRatePerMin}',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white70,
-                                  decoration: TextDecoration.lineThrough,
-                                ),
-                              ),
-                            ],
-                          )
                         : Text(
-                            'Request Call • ${widget.creator.effectiveRatePerMin} Coins/min',
+                            'Request $_selectedDurationMinutes-Min Call • $packageTotal Coins',
                             style: GoogleFonts.plusJakartaSans(
-                              fontSize: 15,
+                              fontSize: 14.5,
                               fontWeight: FontWeight.w800,
                               color: Colors.white,
-                              letterSpacing: 0.2,
                             ),
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -1547,6 +1591,8 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
               ),
             ),
           ),
+        ),
+          ],
         ),
       ),
     );
