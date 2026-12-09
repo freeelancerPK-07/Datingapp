@@ -1045,6 +1045,19 @@ class ApiService {
     }
   }
 
+  Future<Map<String, dynamic>> sendTestNotification() async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/notifications/test'),
+        headers: _headers,
+      );
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (e) {
+      debugPrint('[ApiService] sendTestNotification error: $e');
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
   Future<bool> registerDeviceToken({
     required String token,
     String platform = 'android',

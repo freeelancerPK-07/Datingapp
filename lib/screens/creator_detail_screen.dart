@@ -360,7 +360,7 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
         children: [
           // Scrollable Body
           SingleChildScrollView(
-            padding: EdgeInsets.only(bottom: bottomPadding + 90),
+            padding: EdgeInsets.only(bottom: bottomPadding + (_requestSent ? 210 : 140)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -436,8 +436,20 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
           if (_gallery.isEmpty)
             Container(
               color: const Color(0xFF0F2B32),
-              child: const Center(
-                child: Icon(Icons.person, size: 80, color: Color(0xFF00A896)),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(Icons.person_rounded, size: 72, color: Color(0xFF00A896)),
+                  const SizedBox(height: 8),
+                  Text(
+                    'No photos uploaded yet',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white70,
+                    ),
+                  ),
+                ],
               ),
             )
           else
@@ -591,7 +603,10 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
           // Back button
           _buildCircleIconButton(
             icon: Icons.arrow_back_ios_new_rounded,
-            onTap: () => Navigator.pop(context),
+            onTap: () {
+              HapticFeedback.lightImpact();
+              Navigator.pop(context);
+            },
           ),
 
           // Right action buttons (Heart & Share)
@@ -624,7 +639,10 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
               const SizedBox(width: 10),
               _buildCircleIconButton(
                 icon: Icons.share_rounded,
-                onTap: _showShareSheet,
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  _showShareSheet();
+                },
               ),
               const SizedBox(width: 8),
               Container(
@@ -842,7 +860,10 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
 
         // Tier Pricing Badge (Silver, Gold, Premium, VIP)
         InkWell(
-          onTap: _showTierInfoSheet,
+          onTap: () {
+            HapticFeedback.lightImpact();
+            _showTierInfoSheet();
+          },
           borderRadius: BorderRadius.circular(12),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -1103,11 +1124,16 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
         ),
         const SizedBox(height: 8),
         Text(
-          widget.creator.bio,
+          widget.creator.bio.trim().isNotEmpty
+              ? widget.creator.bio
+              : '${widget.creator.name} hasn\'t added a bio yet, but is ready to connect on LinkUp!',
           style: GoogleFonts.plusJakartaSans(
             fontSize: 13,
             height: 1.5,
-            color: const Color(0xFF4A6B74),
+            color: widget.creator.bio.trim().isNotEmpty
+                ? const Color(0xFF4A6B74)
+                : const Color(0xFF6B7280),
+            fontStyle: widget.creator.bio.trim().isNotEmpty ? FontStyle.normal : FontStyle.italic,
             fontWeight: FontWeight.w500,
           ),
         ),
@@ -1305,6 +1331,7 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
 
   Future<void> _requestCreatorCall() async {
     if (_isRequestingCall || _requestSent) return;
+    HapticFeedback.lightImpact();
     setState(() => _isRequestingCall = true);
     final res = await ApiService.instance.requestCreatorCall(
       widget.creator.id,
@@ -1314,6 +1341,7 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
     setState(() => _isRequestingCall = false);
 
     if (res['sent'] == true || res['success'] == true) {
+      HapticFeedback.lightImpact();
       setState(() => _requestSent = true);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -1386,6 +1414,45 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (_requestSent)
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF0FAF8),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xFF99E2D8)),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFCCFBF1),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.notifications_active_rounded,
+                        color: LinkUpTheme.primaryTeal,
+                        size: 16,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Call request sent! You will get a ringing call when ${widget.creator.name} accepts.',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: LinkUpTheme.darkSlate,
+                          height: 1.35,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             Row(
               children: [3, 5, 10].map((mins) {
                 final isSelected = _selectedDurationMinutes == mins;

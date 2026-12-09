@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/constants/app_icon_base64.dart';
 import 'package:version1/models/call_record_model.dart';
@@ -55,6 +56,7 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
   // Video Call Initiation Flow (PRD Section 5 & 7)
   // -------------------------------------------------------------
   void _initiateVideoCall(CreatorModel creator) {
+    HapticFeedback.lightImpact();
     if (!creator.isOnline) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -222,6 +224,7 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
                   height: 48,
                   child: ElevatedButton(
                     onPressed: () {
+                      HapticFeedback.lightImpact();
                       Navigator.pop(ctx);
                       if (!hasEnough) {
                         _showInsufficientBalanceSheet(creator, requiredCoins);
@@ -357,6 +360,7 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
               height: 50,
               child: ElevatedButton.icon(
                 onPressed: () {
+                  HapticFeedback.lightImpact();
                   Navigator.pop(ctx);
                   RechargePackagesSheet.show(context);
                 },
@@ -471,10 +475,16 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
         return Scaffold(
           backgroundColor: Colors.white,
           appBar: _buildTopBrandAppBar(context, appState),
-          body: ListView(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-            physics: const BouncingScrollPhysics(),
-            children: [
+          body: RefreshIndicator(
+            color: _primaryTeal,
+            onRefresh: () async {
+              await AppState.instance.syncCreatorsFromBackend();
+              if (mounted) setState(() {});
+            },
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+              physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+              children: [
               // ==========================================
               // 1. SCREEN HEADER (PRD Section 4)
               // ==========================================
@@ -575,22 +585,64 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
 
               if (onlineCreators.isEmpty)
                 Container(
-                  height: 110,
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
                   decoration: BoxDecoration(
                     color: _surfaceBg,
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(18),
                     border: Border.all(color: _borderGrey),
                   ),
-                  child: Center(
-                    child: Text(
-                      'No online creators matching search right now.',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12.5,
-                        color: _textSecondary,
-                        fontWeight: FontWeight.w500,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _searchQuery.isNotEmpty
+                            ? Icons.search_off_rounded
+                            : Icons.wifi_tethering_off_rounded,
+                        size: 28,
+                        color: _primaryTeal,
                       ),
-                    ),
+                      const SizedBox(height: 8),
+                      Text(
+                        _searchQuery.isNotEmpty
+                            ? 'No online creators match "$_searchQuery"'
+                            : 'Everyone\'s taking a breather',
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 13.5,
+                          color: _textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _searchQuery.isNotEmpty
+                            ? 'Try a different name or clear your search.'
+                            : 'No creators are online right now. Pull down to refresh or check back soon!',
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12,
+                          color: _textSecondary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      if (_searchQuery.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        TextButton(
+                          onPressed: () {
+                            HapticFeedback.lightImpact();
+                            _searchController.clear();
+                          },
+                          child: Text(
+                            'Clear Search',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: _primaryTeal,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 )
               else
@@ -656,20 +708,160 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
               ),
               const SizedBox(height: 10),
 
-              ListView.separated(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: suggestedCreators.length,
-                separatorBuilder: (context, index) => const SizedBox(height: 12),
-                itemBuilder: (context, i) {
-                  final creator = suggestedCreators[i];
-                  return _buildSuggestedPersonCard(creator);
-                },
-              ),
+              if (suggestedCreators.isEmpty && appState.isSyncingCreators)
+                Container(
+                  padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
+                  decoration: BoxDecoration(
+                    color: _surfaceBg,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: _borderGrey),
+                  ),
+                  child: Column(
+                    children: [
+                      const SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(strokeWidth: 2.5, color: _primaryTeal),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Finding creators for you...',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: _textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else if (suggestedCreators.isEmpty && appState.creatorsSyncFailed)
+                Container(
+                  padding: const EdgeInsets.symmetric(vertical: 26, horizontal: 20),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: const Color(0xFFFECACA)),
+                  ),
+                  child: Column(
+                    children: [
+                      const Icon(Icons.cloud_off_rounded, color: _missedRed, size: 32),
+                      const SizedBox(height: 10),
+                      Text(
+                        'Couldn\'t load creators',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: _textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Check your internet connection and tap Try Again.',
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12.5,
+                          color: _textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      ElevatedButton.icon(
+                        onPressed: () {
+                          HapticFeedback.lightImpact();
+                          AppState.instance.syncCreatorsFromBackend();
+                        },
+                        icon: const Icon(Icons.refresh_rounded, color: Colors.white, size: 16),
+                        label: Text(
+                          'Try Again',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _primaryTeal,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          elevation: 0,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else if (suggestedCreators.isEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(vertical: 26, horizontal: 20),
+                  decoration: BoxDecoration(
+                    color: _surfaceBg,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: _borderGrey),
+                  ),
+                  child: Column(
+                    children: [
+                      const Icon(Icons.people_outline_rounded, color: _primaryTeal, size: 30),
+                      const SizedBox(height: 10),
+                      Text(
+                        _searchQuery.isNotEmpty
+                            ? 'No people matching "$_searchQuery"'
+                            : 'No creators available right now',
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                          color: _textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _searchQuery.isNotEmpty
+                            ? 'Try a different name or clear your search.'
+                            : 'Pull down to refresh and see who\'s ready to talk.',
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12.5,
+                          color: _textSecondary,
+                        ),
+                      ),
+                      if (_searchQuery.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        OutlinedButton(
+                          onPressed: () {
+                            HapticFeedback.lightImpact();
+                            _searchController.clear();
+                          },
+                          style: OutlinedButton.styleFrom(
+                            side: const BorderSide(color: Color(0xFFCEF1EB), width: 1.5),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                          child: Text(
+                            'Clear Search',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: _primaryTeal,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                )
+              else
+                ListView.separated(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: suggestedCreators.length,
+                  separatorBuilder: (context, index) => const SizedBox(height: 12),
+                  itemBuilder: (context, i) {
+                    final creator = suggestedCreators[i];
+                    return _buildSuggestedPersonCard(creator);
+                  },
+                ),
 
               const SizedBox(height: 36),
             ],
           ),
+        ),
         );
       },
     );
@@ -731,7 +923,10 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
       actions: [
         // Coin Balance Card Shortcut
         GestureDetector(
-          onTap: () => RechargePackagesSheet.show(context),
+          onTap: () {
+            HapticFeedback.lightImpact();
+            RechargePackagesSheet.show(context);
+          },
           child: Container(
             margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -1235,7 +1430,7 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
           ),
           const SizedBox(height: 12),
           Text(
-            'No calls yet',
+            _searchQuery.isNotEmpty ? 'No matching calls' : 'No calls yet',
             style: GoogleFonts.plusJakartaSans(
               fontSize: 16,
               fontWeight: FontWeight.w800,
@@ -1244,23 +1439,33 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Your next connection could start with a video call.',
+            _searchQuery.isNotEmpty
+                ? 'No recent calls matched "$_searchQuery". Try another name.'
+                : 'Start a 1-on-1 video call with a creator to see your recent call history here.',
             textAlign: TextAlign.center,
             style: GoogleFonts.plusJakartaSans(
               fontSize: 12.5,
               color: _textSecondary,
+              height: 1.4,
             ),
           ),
           const SizedBox(height: 14),
           OutlinedButton(
-            onPressed: widget.onDiscoverTapped,
+            onPressed: () {
+              HapticFeedback.lightImpact();
+              if (_searchQuery.isNotEmpty) {
+                _searchController.clear();
+              } else {
+                widget.onDiscoverTapped?.call();
+              }
+            },
             style: OutlinedButton.styleFrom(
               side: const BorderSide(color: Color(0xFFCEF1EB), width: 1.5),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
             ),
             child: Text(
-              'Discover Available People',
+              _searchQuery.isNotEmpty ? 'Clear Search' : 'Discover Available People',
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w700,

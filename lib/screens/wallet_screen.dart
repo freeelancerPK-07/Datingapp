@@ -30,6 +30,7 @@ class _WalletScreenState extends State<WalletScreen> {
   }
 
   void _showLockedInfoSheet() {
+    HapticFeedback.lightImpact();
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.white,
@@ -160,9 +161,16 @@ class _WalletScreenState extends State<WalletScreen> {
               ),
             ],
           ),
-          body: ListView(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            children: [
+          body: RefreshIndicator(
+            color: LinkUpTheme.primaryTeal,
+            onRefresh: () async {
+              await AppState.instance.syncWalletFromBackend();
+              if (mounted) setState(() {});
+            },
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              children: [
               // 1. Hero Balance Card (Trylo-inspired dark theme card)
               _buildHeroBalanceCard(appState),
 
@@ -200,23 +208,80 @@ class _WalletScreenState extends State<WalletScreen> {
 
               // 6. Transaction Items List
               if (filteredTransactions.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 36),
-                  child: Center(
-                    child: Column(
-                      children: [
-                        const Icon(Icons.receipt_long_outlined, size: 40, color: Color(0xFFD1D5DB)),
-                        const SizedBox(height: 8),
-                        Text(
-                          'No transactions in this filter',
+                Container(
+                  margin: const EdgeInsets.symmetric(vertical: 16),
+                  padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: const Color(0xFFE5E7EB)),
+                  ),
+                  child: Column(
+                    children: [
+                      Container(
+                        width: 52,
+                        height: 52,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF0FAF8),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: const Color(0xFFCEF1EB)),
+                        ),
+                        child: Icon(
+                          allTransactions.isEmpty
+                              ? Icons.receipt_long_rounded
+                              : Icons.filter_list_off_rounded,
+                          size: 26,
+                          color: LinkUpTheme.primaryTeal,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        allTransactions.isEmpty
+                            ? 'No transactions yet'
+                            : 'No $_typeFilter yet',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
+                          color: LinkUpTheme.darkSlate,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        allTransactions.isEmpty
+                            ? 'Your coin recharges, session holds, and instant refunds will appear right here.'
+                            : 'Switch back to All Types to see your full wallet activity.',
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12.5,
+                          color: const Color(0xFF6B7280),
+                          height: 1.4,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      OutlinedButton(
+                        onPressed: () {
+                          HapticFeedback.lightImpact();
+                          if (allTransactions.isEmpty) {
+                            RechargePackagesSheet.show(context);
+                          } else {
+                            setState(() => _typeFilter = 'All Types');
+                          }
+                        },
+                        style: OutlinedButton.styleFrom(
+                          side: const BorderSide(color: Color(0xFFCEF1EB), width: 1.5),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                        ),
+                        child: Text(
+                          allTransactions.isEmpty ? 'Add Coins' : 'Show All Types',
                           style: GoogleFonts.plusJakartaSans(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: const Color(0xFF9CA3AF),
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: LinkUpTheme.primaryTeal,
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 )
               else
@@ -225,6 +290,7 @@ class _WalletScreenState extends State<WalletScreen> {
               const SizedBox(height: 24),
             ],
           ),
+        ),
         );
       },
     );
@@ -460,7 +526,10 @@ class _WalletScreenState extends State<WalletScreen> {
             height: 48,
             child: ElevatedButton.icon(
               key: const ValueKey('wallet_recharge_button'),
-              onPressed: () => RechargePackagesSheet.show(context),
+              onPressed: () {
+                HapticFeedback.lightImpact();
+                RechargePackagesSheet.show(context);
+              },
               icon: const Icon(Icons.add_circle_outline_rounded, color: Colors.white, size: 18),
               label: Text(
                 'Add Coins',
@@ -837,7 +906,10 @@ class _WalletScreenState extends State<WalletScreen> {
           final isSel = _timeFilter == t;
           return Expanded(
             child: GestureDetector(
-              onTap: () => setState(() => _timeFilter = t),
+              onTap: () {
+                HapticFeedback.lightImpact();
+                setState(() => _timeFilter = t);
+              },
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 150),
                 padding: const EdgeInsets.symmetric(vertical: 7),
@@ -875,7 +947,10 @@ class _WalletScreenState extends State<WalletScreen> {
             child: ChoiceChip(
               label: Text(cat),
               selected: isSel,
-              onSelected: (_) => setState(() => _typeFilter = cat),
+              onSelected: (_) {
+                HapticFeedback.lightImpact();
+                setState(() => _typeFilter = cat);
+              },
               selectedColor: const Color(0xFFCEF1EB),
               backgroundColor: const Color(0xFFF9FAFB),
               labelStyle: GoogleFonts.plusJakartaSans(
@@ -1188,6 +1263,7 @@ class _InvoiceBottomSheet extends StatelessWidget {
             height: 50,
             child: ElevatedButton.icon(
               onPressed: () {
+                HapticFeedback.lightImpact();
                 Navigator.pop(context);
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(

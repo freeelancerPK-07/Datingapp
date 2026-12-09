@@ -1,9 +1,11 @@
 import 'package:android_intent_plus/android_intent.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/constants/svg_assets.dart';
 import 'package:version1/models/notification_models.dart';
+import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
 
 class NotificationSettingsScreen extends StatefulWidget {
@@ -13,11 +15,98 @@ class NotificationSettingsScreen extends StatefulWidget {
   State<NotificationSettingsScreen> createState() => _NotificationSettingsScreenState();
 }
 
-class _NotificationSettingsScreenState extends State<NotificationSettingsScreen> {
+class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
+    with WidgetsBindingObserver {
+  static const MethodChannel _devicePowerChannel =
+      MethodChannel('com.example.version1/device_power');
+
+  bool? _isIgnoringBatteryOptimizations;
+  bool _checkingPower = false;
+  bool _sendingTest = false;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     AppState.instance.loadNotificationPrefs();
+    _checkBatteryOptimizationStatus();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _checkBatteryOptimizationStatus();
+    }
+  }
+
+  Future<void> _checkBatteryOptimizationStatus() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    if (mounted) setState(() => _checkingPower = true);
+    try {
+      final result = await _devicePowerChannel
+          .invokeMethod<bool>('isIgnoringBatteryOptimizations');
+      if (mounted) {
+        setState(() => _isIgnoringBatteryOptimizations = result ?? false);
+      }
+    } catch (_) {
+      // Channel may not be available in widget tests or non-Android hosts
+    } finally {
+      if (mounted) setState(() => _checkingPower = false);
+    }
+  }
+
+  Future<void> _requestIgnoreBatteryOptimizations() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _devicePowerChannel
+          .invokeMethod('requestIgnoreBatteryOptimizations');
+      await Future.delayed(const Duration(milliseconds: 500));
+      await _checkBatteryOptimizationStatus();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open battery settings: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _openAutoStartSettings() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _devicePowerChannel.invokeMethod('openAutoStartSettings');
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open auto-start settings: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _sendTestNotification() async {
+    if (_sendingTest) return;
+    setState(() => _sendingTest = true);
+    final res = await ApiService.instance.sendTestNotification();
+    if (!mounted) return;
+    setState(() => _sendingTest = false);
+    final ok = res['success'] == true;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Test alert sent! Check your notification shade or lock screen.'
+              : (res['error']?.toString() ?? 'Could not send test notification.'),
+        ),
+        backgroundColor: ok ? LinkUpTheme.primaryTeal : const Color(0xFFDC2626),
+      ),
+    );
   }
 
   Future<void> _openAndroidSoundSettings() async {
@@ -298,11 +387,180 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
                   ),
                 ],
               ),
+
+              const SizedBox(height: 20),
+              _sectionHeader('Background & Lock-Screen Delivery'),
+              const SizedBox(height: 8),
+              _buildBackgroundDeliveryCard(),
               const SizedBox(height: 24),
             ],
           ),
         );
       },
+    );
+  }
+
+  Widget _buildBackgroundDeliveryCard() {
+    final bool isUnrestricted = _isIgnoringBatteryOptimizations == true;
+    final String statusText;
+    final Color statusColor;
+    final IconData statusIcon;
+
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      statusText = 'Available on Android devices';
+      statusColor = const Color(0xFF64748B);
+      statusIcon = Icons.info_outline_rounded;
+    } else if (_checkingPower && _isIgnoringBatteryOptimizations == null) {
+      statusText = 'Checking battery optimization status...';
+      statusColor = const Color(0xFF64748B);
+      statusIcon = Icons.hourglass_top_rounded;
+    } else if (isUnrestricted) {
+      statusText = 'Unrestricted — Background calls & alerts allowed';
+      statusColor = const Color(0xFF0F766E);
+      statusIcon = Icons.verified_rounded;
+    } else {
+      statusText = 'Battery optimized — Calls may be delayed when locked';
+      statusColor = const Color(0xFFD97706);
+      statusIcon = Icons.warning_amber_rounded;
+    }
+
+    return _card(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(statusIcon, size: 20, color: statusColor),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      statusText,
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: statusColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Allow LinkUp to run unrestricted in the background so incoming calls ring even when the screen is locked.',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 12.5,
+                  height: 1.45,
+                  color: const Color(0xFF475569),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: isUnrestricted
+                          ? _checkBatteryOptimizationStatus
+                          : _requestIgnoreBatteryOptimizations,
+                      icon: Icon(
+                        isUnrestricted
+                            ? Icons.refresh_rounded
+                            : Icons.bolt_rounded,
+                        size: 18,
+                      ),
+                      label: Text(
+                        isUnrestricted
+                            ? 'Refresh Status'
+                            : 'Allow Background Calls',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: LinkUpTheme.primaryTeal,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _openAutoStartSettings,
+                      icon: const Icon(
+                        Icons.settings_applications_rounded,
+                        size: 18,
+                        color: LinkUpTheme.darkSlate,
+                      ),
+                      label: Text(
+                        'Auto-Start Settings',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: LinkUpTheme.darkSlate,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: Color(0xFFCBD5E1)),
+                        padding: const EdgeInsets.symmetric(vertical: 11),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _sendingTest ? null : _sendTestNotification,
+                      icon: _sendingTest
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: LinkUpTheme.primaryTeal,
+                              ),
+                            )
+                          : const Icon(
+                              Icons.notifications_active_outlined,
+                              size: 18,
+                              color: LinkUpTheme.primaryTeal,
+                            ),
+                      label: Text(
+                        _sendingTest ? 'Sending...' : 'Send Test Notification',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: LinkUpTheme.primaryTeal,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: LinkUpTheme.primaryTeal),
+                        padding: const EdgeInsets.symmetric(vertical: 11),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 

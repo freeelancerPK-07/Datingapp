@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { requireAuth } from '../lib/settings.js';
+import { notify } from '../services/notification.service.js';
 
 export const notificationsRouter = Router();
 notificationsRouter.use(requireAuth);
@@ -131,6 +132,23 @@ notificationsRouter.post('/read', async (req, res) => {
     });
 
     return res.json({ success: true, unreadCount });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+notificationsRouter.post('/test', async (req, res) => {
+  try {
+    const authUserId = (req as any).userId as string;
+    await notify({
+      userId: authUserId,
+      type: 'CALL_REQUEST',
+      title: 'LinkUp Test Alert',
+      body: 'Lock-screen and background notifications are working!',
+      channel: 'SOCIAL',
+      data: { deepLink: 'creator_calls', isTest: 'true' },
+    });
+    return res.json({ success: true });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: error.message });
   }

@@ -92,7 +92,7 @@ void main() {
 
     // Verify Empty State is shown
     expect(find.text('No calls yet'), findsOneWidget);
-    expect(find.text('Your next connection could start with a video call.'), findsOneWidget);
+    expect(find.text('Start a 1-on-1 video call with a creator to see your recent call history here.'), findsOneWidget);
     expect(find.text('Discover Available People'), findsOneWidget);
 
     // Re-seed call history for subsequent operations

@@ -298,6 +298,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openCreatorProfile(Map<String, dynamic> c) async {
+    HapticFeedback.lightImpact();
     final creatorModel = _convertToCreatorModel(c);
     await Navigator.push(
       context,
@@ -592,6 +593,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           height: 52,
                           child: ElevatedButton(
                             onPressed: () {
+                              HapticFeedback.lightImpact();
                               setState(() {
                                 _selectedLanguages.clear();
                                 _selectedLanguages.addAll(tempLanguages);
@@ -681,6 +683,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _toggleSave(Map<String, dynamic> creator) {
     final id = creator['id']?.toString() ?? '';
+    HapticFeedback.lightImpact();
     AppState.instance.toggleSaveCreator(id);
     final isSaved = AppState.instance.isCreatorSaved(id);
     setState(() {
@@ -752,7 +755,7 @@ class _HomeScreenState extends State<HomeScreen> {
         if (mounted) setState(() {});
       },
       child: CustomScrollView(
-        physics: const BouncingScrollPhysics(),
+        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
         slivers: [
           // Hero Curved Gradient Header Card with Brand Logo, Greeting & Pill Search Bar
           SliverToBoxAdapter(
@@ -778,7 +781,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   final isLiveNow = cat == 'Live Now';
 
                   return GestureDetector(
-                    onTap: () => setState(() => _selectedCategory = cat),
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      setState(() => _selectedCategory = cat);
+                    },
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 200),
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -860,7 +866,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   if (_activeFiltersCount > 0)
                     GestureDetector(
-                      onTap: _resetAllFilters,
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        _resetAllFilters();
+                      },
                       child: Text(
                         'Clear Filters',
                         style: GoogleFonts.plusJakartaSans(
@@ -881,46 +890,33 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
 
           // Instagram-Style Vertical Scrolling Profiles Feed, Skeleton Loader, or Empty State
-          if (filtered.isEmpty && (appState.isSyncingCreators || appState.creatorsSyncFailed))
+          if (filtered.isEmpty && appState.isSyncingCreators)
             SliverList(
               delegate: SliverChildListDelegate([
-                if (appState.creatorsSyncFailed)
-                  Container(
-                    margin: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFEF2F2),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xFFFECACA)),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.wifi_off_rounded, size: 18, color: Color(0xFFDC2626)),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            'No internet connection. Unable to load creators.',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: const Color(0xFF991B1B),
-                            ),
-                          ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                  child: Row(
+                    children: [
+                      const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: LinkUpTheme.primaryTeal,
                         ),
-                        TextButton(
-                          onPressed: () => AppState.instance.syncCreatorsFromBackend(),
-                          child: Text(
-                            'Retry',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w800,
-                              color: LinkUpTheme.primaryTeal,
-                            ),
-                          ),
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        'Finding creators near you...',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF64748B),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
+                ),
                 for (int i = 0; i < 3; i++)
                   Container(
                     margin: const EdgeInsets.fromLTRB(20, 14, 20, 6),
@@ -972,6 +968,73 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(height: 80),
               ]),
             )
+          else if (filtered.isEmpty && appState.creatorsSyncFailed)
+            SliverToBoxAdapter(
+              child: Container(
+                margin: const EdgeInsets.fromLTRB(20, 20, 20, 100),
+                padding: const EdgeInsets.all(28),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: const Color(0xFFFECACA)),
+                ),
+                child: Column(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFFEF2F2),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.cloud_off_rounded,
+                        size: 38,
+                        color: Color(0xFFDC2626),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Couldn\'t Load Creators',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: LinkUpTheme.darkSlate,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Looks like there\'s a connection hiccup. Please check your internet and try again.',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 13,
+                        color: const Color(0xFF6B7280),
+                        height: 1.45,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    ElevatedButton.icon(
+                      onPressed: () {
+                        HapticFeedback.lightImpact();
+                        AppState.instance.syncCreatorsFromBackend();
+                      },
+                      icon: const Icon(Icons.refresh_rounded, color: Colors.white, size: 18),
+                      label: Text(
+                        'Try Again',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: LinkUpTheme.primaryTeal,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
           else if (filtered.isEmpty)
             SliverToBoxAdapter(
               child: Container(
@@ -990,15 +1053,15 @@ class _HomeScreenState extends State<HomeScreen> {
                         color: LinkUpTheme.palePink,
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(
-                        Icons.search_off_rounded,
+                      child: Icon(
+                        _activeFiltersCount > 0 ? Icons.filter_alt_off_rounded : Icons.explore_outlined,
                         size: 40,
                         color: LinkUpTheme.primaryTeal,
                       ),
                     ),
                     const SizedBox(height: 16),
                     Text(
-                      'No Active Creators Yet',
+                      _activeFiltersCount > 0 ? 'No Matching Creators' : 'No Active Creators Yet',
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 18,
                         fontWeight: FontWeight.w800,
@@ -1007,38 +1070,62 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Be the first verified Creator on LinkUp. Register your profile to start connecting and earning on live 1-on-1 sessions.',
+                      _activeFiltersCount > 0
+                          ? 'We couldn\'t find anyone matching your current search or filters. Try clearing a filter to see more creators.'
+                          : 'Be the first verified Creator on LinkUp! Set up your profile to start connecting and earning on live 1-on-1 sessions.',
                       textAlign: TextAlign.center,
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 13,
                         color: const Color(0xFF6B7280),
-                        height: 1.4,
+                        height: 1.45,
                       ),
                     ),
                     const SizedBox(height: 20),
-                    ElevatedButton.icon(
-                      onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const BecomeCreatorScreen(),
+                    if (_activeFiltersCount > 0)
+                      ElevatedButton.icon(
+                        onPressed: () {
+                          HapticFeedback.lightImpact();
+                          _resetAllFilters();
+                        },
+                        icon: const Icon(Icons.clear_all_rounded, color: Colors.white, size: 18),
+                        label: Text(
+                          'Clear All Filters',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
                           ),
-                        );
-                      },
-                      icon: const Icon(Icons.star_rounded, color: Colors.white, size: 18),
-                      label: Text(
-                        'Become a Creator',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: LinkUpTheme.primaryTeal,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                        ),
+                      )
+                    else
+                      ElevatedButton.icon(
+                        onPressed: () {
+                          HapticFeedback.lightImpact();
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const BecomeCreatorScreen(),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.star_rounded, color: Colors.white, size: 18),
+                        label: Text(
+                          'Become a Creator',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: LinkUpTheme.primaryTeal,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                         ),
                       ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: LinkUpTheme.primaryTeal,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                      ),
-                    ),
                   ],
                 ),
               ),
@@ -1234,7 +1321,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       // Diamond Badge
                       GestureDetector(
                         key: const ValueKey('header_diamond_badge'),
-                        onTap: () => RechargePackagesSheet.show(context),
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          RechargePackagesSheet.show(context);
+                        },
                         child: Container(
                           key: const ValueKey('recharge_diamonds_btn'),
                           padding: const EdgeInsets.symmetric(
@@ -1651,6 +1741,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 GestureDetector(
                   key: const ValueKey('video_call_btn'),
                   onTap: () {
+                    HapticFeedback.lightImpact();
                     CreatorProfileSheet.show(context, creatorModel);
                   },
                   child: Container(
@@ -1806,7 +1897,10 @@ class _HomeScreenState extends State<HomeScreen> {
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         child: BottomNavigationBar(
         currentIndex: _currentTabIndex,
-        onTap: (index) => setState(() => _currentTabIndex = index),
+        onTap: (index) {
+          HapticFeedback.lightImpact();
+          setState(() => _currentTabIndex = index);
+        },
         backgroundColor: Colors.white,
         elevation: 0,
         type: BottomNavigationBarType.fixed,
