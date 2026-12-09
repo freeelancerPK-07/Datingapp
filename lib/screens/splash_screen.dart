@@ -170,6 +170,9 @@ class _SplashScreenState extends State<SplashScreen>
               startedAt: pendingCall['startedAt'] as DateTime?,
               endsAt: pendingCall['endsAt'] as DateTime?,
               serverNow: pendingCall['serverNow'] as DateTime?,
+              agoraAppId: pendingCall['agoraAppId']?.toString(),
+              agoraChannel: pendingCall['agoraChannel']?.toString(),
+              agoraToken: pendingCall['agoraToken']?.toString(),
             ),
           ),
         );

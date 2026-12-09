@@ -331,13 +331,37 @@ class CallNotificationService {
           } catch (_) {}
         }
 
-        final res = await ApiService.instance.acceptCall(callId);
-        if (res['success'] != true) return;
+        if (!isSplashCompleted) {
+          try {
+            await ApiService.instance.probeBackendUrl().timeout(const Duration(seconds: 3));
+          } catch (_) {}
+        }
+
+        var res = await ApiService.instance.acceptCall(callId);
+        if (res['success'] != true) {
+          final statusRes = await ApiService.instance.getCallStatus(callId);
+          final data = statusRes['data'];
+          final st = (statusRes['status'] ?? (data is Map ? data['status'] : null))?.toString();
+          if (st == 'CONNECTED' || st == 'ACTIVE') {
+            res = {
+              'success': true,
+              'startedAt': statusRes['startedAt'],
+              'endsAt': statusRes['endsAt'],
+              'serverNow': statusRes['serverNow'],
+              'remainingSeconds': statusRes['remainingSeconds'],
+            };
+          } else {
+            return;
+          }
+        }
 
         final startedAt = res['startedAt'] != null ? DateTime.tryParse(res['startedAt'].toString()) : null;
         final endsAt = res['endsAt'] != null ? DateTime.tryParse(res['endsAt'].toString()) : null;
         final serverNow = res['serverNow'] != null ? DateTime.tryParse(res['serverNow'].toString()) : null;
         final remainingSeconds = (res['remainingSeconds'] as num?)?.toInt();
+        final agoraAppId = res['agoraAppId']?.toString();
+        final agoraChannel = res['agoraChannel']?.toString();
+        final agoraToken = res['agoraToken']?.toString();
 
         final callerName = extra['callerName']?.toString() ?? callKitParams.nameCaller ?? 'LinkUp Member';
         final callerAvatar = CreatorModel.sanitizeImageUrl(
@@ -367,6 +391,9 @@ class CallNotificationService {
                 startedAt: startedAt,
                 endsAt: endsAt,
                 serverNow: serverNow,
+                agoraAppId: agoraAppId,
+                agoraChannel: agoraChannel,
+                agoraToken: agoraToken,
               ),
             ),
           );
@@ -379,6 +406,9 @@ class CallNotificationService {
             'startedAt': startedAt,
             'endsAt': endsAt,
             'serverNow': serverNow,
+            'agoraAppId': agoraAppId,
+            'agoraChannel': agoraChannel,
+            'agoraToken': agoraToken,
           };
         }
         break;

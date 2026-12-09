@@ -23,6 +23,9 @@ class ActiveCallScreen extends StatefulWidget {
   final DateTime? startedAt;
   final DateTime? endsAt;
   final DateTime? serverNow;
+  final String? agoraAppId;
+  final String? agoraChannel;
+  final String? agoraToken;
 
   const ActiveCallScreen({
     super.key,
@@ -34,6 +37,9 @@ class ActiveCallScreen extends StatefulWidget {
     this.startedAt,
     this.endsAt,
     this.serverNow,
+    this.agoraAppId,
+    this.agoraChannel,
+    this.agoraToken,
   });
 
   @override
@@ -96,6 +102,9 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
         callId: widget.callId!,
         isCaller: widget.isCaller,
         isVideoCall: widget.isVideoCall,
+        preloadedAppId: widget.agoraAppId,
+        preloadedChannelName: widget.agoraChannel,
+        preloadedToken: widget.agoraToken,
       );
       _agora!.addListener(() {
         if (mounted) setState(() {});

@@ -345,11 +345,19 @@ callRouter.get('/incoming', async (req, res) => {
         OR: [
           {
             creatorId: { in: candidateIds },
-            NOT: { agoraChannel: { startsWith: 'invite_' } },
+            initiatedBy: { not: 'CREATOR' },
+            NOT: [
+              { agoraChannel: { startsWith: 'invite_' } },
+              { agoraChannel: { startsWith: 'req_' } },
+            ],
           },
           {
             callerId: searchId,
-            agoraChannel: { startsWith: 'invite_' },
+            OR: [
+              { initiatedBy: 'CREATOR' },
+              { agoraChannel: { startsWith: 'invite_' } },
+              { agoraChannel: { startsWith: 'req_' } },
+            ],
           },
         ],
       },
@@ -364,7 +372,10 @@ callRouter.get('/incoming', async (req, res) => {
       return res.json({ success: true, incomingCall: null });
     }
 
-    const isCreatorInvite = call.agoraChannel.startsWith('invite_');
+    const isCreatorInvite =
+      call.initiatedBy === 'CREATOR' ||
+      call.agoraChannel.startsWith('invite_') ||
+      call.agoraChannel.startsWith('req_');
     const remotePerson = isCreatorInvite
       ? {
           id: call.creator.userId,
@@ -518,15 +529,43 @@ callRouter.post('/:id/accept', async (req, res) => {
     const result = await callBillingManager.activateCall(id, io);
 
     if (!result.activated) {
+      if (result.status === 'CONNECTED' || result.status === 'ACTIVE') {
+        const existingCall = await prisma.callSession.findUnique({ where: { id } });
+        const { appId, isConfigured } = getAgoraConfig();
+        const agoraChannel = existingCall?.agoraChannel || '';
+        const agoraToken =
+          isConfigured && agoraChannel ? generateAgoraTokenForChannel(agoraChannel, 0) : '';
+        return res.json({
+          success: true,
+          status: result.status,
+          startedAt: result.startedAt,
+          endsAt: result.endsAt,
+          serverNow: result.serverNow,
+          remainingSeconds: result.remainingSeconds,
+          ratePerMin: result.ratePerMin,
+          balance: result.balance,
+          agoraAppId: isConfigured ? appId : '',
+          agoraChannel,
+          agoraToken,
+          data: result,
+        });
+      }
       const codeStatus = result.code === 'INSUFFICIENT_COINS' ? 402 : 400;
       return res.status(codeStatus).json({
         success: false,
         code: result.code,
+        status: result.status,
         error: result.error || `Call cannot be accepted in status ${result.status}`,
         balance: result.balance,
         ratePerMin: result.ratePerMin,
       });
     }
+
+    const activeCall = await prisma.callSession.findUnique({ where: { id } });
+    const { appId, isConfigured } = getAgoraConfig();
+    const agoraChannel = activeCall?.agoraChannel || '';
+    const agoraToken =
+      isConfigured && agoraChannel ? generateAgoraTokenForChannel(agoraChannel, 0) : '';
 
     return res.json({
       success: true,
@@ -537,6 +576,9 @@ callRouter.post('/:id/accept', async (req, res) => {
       remainingSeconds: result.remainingSeconds,
       ratePerMin: result.ratePerMin,
       balance: result.balance,
+      agoraAppId: isConfigured ? appId : '',
+      agoraChannel,
+      agoraToken,
       data: result,
     });
   } catch (error: any) {

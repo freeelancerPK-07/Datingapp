@@ -267,6 +267,9 @@ class _IncomingCallOverlayState extends State<IncomingCallOverlay>
               startedAt: startedAt,
               endsAt: endsAt,
               serverNow: serverNow,
+              agoraAppId: res['agoraAppId']?.toString(),
+              agoraChannel: res['agoraChannel']?.toString(),
+              agoraToken: res['agoraToken']?.toString(),
             ),
           ),
         );

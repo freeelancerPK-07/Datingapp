@@ -10,6 +10,9 @@ class AgoraCallService extends ChangeNotifier {
   final String callId;
   final bool isCaller;
   final bool isVideoCall;
+  final String? preloadedAppId;
+  final String? preloadedChannelName;
+  final String? preloadedToken;
 
   RtcEngine? _engine;
   RtcEngine? get engine => _engine;
@@ -59,6 +62,9 @@ class AgoraCallService extends ChangeNotifier {
     required this.callId,
     required this.isCaller,
     this.isVideoCall = true,
+    this.preloadedAppId,
+    this.preloadedChannelName,
+    this.preloadedToken,
   });
 
   void _setStatus(String status, {bool isError = false}) {
@@ -84,40 +90,54 @@ class AgoraCallService extends ChangeNotifier {
     }
     if (_disposed) return;
 
-    // 1. Check & Request Microphone & Camera runtime permissions with instant bypass if already granted
-    _setStatus('Checking camera & mic...');
+    final hasPreloadedCreds = (preloadedAppId != null && preloadedAppId!.trim().isNotEmpty) &&
+        (preloadedChannelName != null && preloadedChannelName!.trim().isNotEmpty);
+
+    // 1 & 2. Run permissions check AND Agora credentials fetch (if not preloaded) in parallel
+    _setStatus(hasPreloadedCreds ? 'Connecting live video...' : 'Joining live call room...');
     bool micOk = false;
     bool camOk = false;
+    Map<String, dynamic>? credRes;
 
-    try {
-      final micCurrent = await Permission.microphone.status;
-      final camCurrent =
-          isVideoCall ? await Permission.camera.status : PermissionStatus.granted;
+    final permFuture = () async {
+      try {
+        final micCurrent = await Permission.microphone.status;
+        final camCurrent =
+            isVideoCall ? await Permission.camera.status : PermissionStatus.granted;
 
-      if (micCurrent.isGranted && camCurrent.isGranted) {
-        micOk = true;
-        camOk = true;
-      } else {
-        _setStatus('Requesting camera & mic permissions...');
-        final statuses = await [
-          Permission.microphone,
-          if (isVideoCall) Permission.camera,
-        ].request().timeout(
-          const Duration(seconds: 4),
-          onTimeout: () => <Permission, PermissionStatus>{},
-        );
+        if (micCurrent.isGranted && camCurrent.isGranted) {
+          micOk = true;
+          camOk = true;
+        } else {
+          _setStatus('Requesting camera & mic permissions...');
+          final statuses = await [
+            Permission.microphone,
+            if (isVideoCall) Permission.camera,
+          ].request().timeout(
+            const Duration(seconds: 4),
+            onTimeout: () => <Permission, PermissionStatus>{},
+          );
 
-        micOk = statuses[Permission.microphone]?.isGranted ??
-            (await Permission.microphone.isGranted);
-        camOk = !isVideoCall ||
-            (statuses[Permission.camera]?.isGranted ??
-                (await Permission.camera.isGranted));
+          micOk = statuses[Permission.microphone]?.isGranted ??
+              (await Permission.microphone.isGranted);
+          camOk = !isVideoCall ||
+              (statuses[Permission.camera]?.isGranted ??
+                  (await Permission.camera.isGranted));
+        }
+      } catch (e) {
+        debugPrint('[Agora] Permission check fallback: $e');
+        micOk = await Permission.microphone.isGranted;
+        camOk = !isVideoCall || (await Permission.camera.isGranted);
       }
-    } catch (e) {
-      debugPrint('[Agora] Permission check fallback: $e');
-      micOk = await Permission.microphone.isGranted;
-      camOk = !isVideoCall || (await Permission.camera.isGranted);
-    }
+    }();
+
+    final credsFuture = hasPreloadedCreds
+        ? Future<void>.value()
+        : ApiService.instance.getAgoraCallCredentials(callId).then((res) {
+            credRes = res;
+          });
+
+    await Future.wait([permFuture, credsFuture]);
     if (_disposed) return;
 
     if (!micOk || !camOk) {
@@ -134,25 +154,32 @@ class AgoraCallService extends ChangeNotifier {
       return;
     }
 
-    // 2. Fetch Agora App ID, Channel Name & RTC Token from backend
-    _setStatus('Fetching live call channel...');
-    final credRes = await ApiService.instance.getAgoraCallCredentials(callId);
-    if (_disposed) return;
+    late final String appId;
+    late final String channelName;
+    late final String token;
+    int uid = 0;
 
-    if (credRes['success'] != true ||
-        credRes['appId'] == null ||
-        credRes['channelName'] == null) {
-      _setStatus(
-        credRes['error']?.toString() ?? 'Failed to initialize Agora call session.',
-        isError: true,
-      );
-      return;
+    if (hasPreloadedCreds) {
+      appId = preloadedAppId!.trim();
+      channelName = preloadedChannelName!.trim();
+      token = preloadedToken?.trim() ?? '';
+    } else {
+      if (credRes == null ||
+          credRes!['success'] != true ||
+          credRes!['appId'] == null ||
+          credRes!['channelName'] == null) {
+        _setStatus(
+          credRes?['error']?.toString() ?? 'Failed to initialize Agora call session.',
+          isError: true,
+        );
+        return;
+      }
+
+      appId = credRes!['appId'].toString().trim();
+      channelName = credRes!['channelName'].toString().trim();
+      token = credRes!['token']?.toString() ?? '';
+      uid = (credRes!['uid'] is int) ? credRes!['uid'] as int : 0;
     }
-
-    final appId = credRes['appId'].toString().trim();
-    final channelName = credRes['channelName'].toString().trim();
-    final token = credRes['token']?.toString() ?? '';
-    final uid = (credRes['uid'] is int) ? credRes['uid'] as int : 0;
 
     if (appId.isEmpty || channelName.isEmpty) {
       _setStatus('Invalid Agora credentials from server.', isError: true);
