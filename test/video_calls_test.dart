@@ -6,6 +6,13 @@ import 'package:version1/screens/video_calls_screen.dart';
 import 'package:version1/services/app_state.dart';
 
 void main() {
+  setUpAll(() {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    // Initialize singleton outside FakeAsync test zones so its periodic
+    // incoming-call listener timer is not flagged as a pending test timer.
+    AppState.instance;
+  });
+
   testWidgets('VideoCallsScreen renders branding, search, online creators and call history',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(1080, 2400);

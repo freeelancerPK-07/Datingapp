@@ -3,9 +3,9 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/constants/app_icon_base64.dart';
 import 'package:version1/models/call_record_model.dart';
 import 'package:version1/models/creator_model.dart';
-import 'package:version1/screens/calling_screen.dart';
 import 'package:version1/screens/creator_detail_screen.dart';
 import 'package:version1/screens/recharge_packages_sheet.dart';
+import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
 import 'package:version1/widgets/coin_icon.dart';
 
@@ -252,16 +252,48 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
     );
   }
 
-  void _startLiveCall(CreatorModel creator, int durationMinutes) {
-    Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute(
-        builder: (_) => CallingScreen(
-          creator: creator,
-          isVideoCall: true,
-          durationMinutes: durationMinutes,
-        ),
-      ),
+  Future<void> _startLiveCall(CreatorModel creator, int durationMinutes) async {
+    final res = await ApiService.instance.requestCreatorCall(
+      creator.id,
+      durationMinutes: durationMinutes,
     );
+    if (!mounted) return;
+    if (res['sent'] == true || res['success'] == true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Call request sent! ${creator.name} will ring you once accepted.'),
+          backgroundColor: _primaryTeal,
+        ),
+      );
+    } else if (res['statusCode'] == 402 || res['code'] == 'INSUFFICIENT_COINS') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res['error']?.toString() ?? 'Insufficient coins to request a call.'),
+          backgroundColor: const Color(0xFFD97706),
+        ),
+      );
+      RechargePackagesSheet.show(context);
+    } else if (res['statusCode'] == 429) {
+      final secs = (res['retryAfterSeconds'] as num?)?.toInt() ?? 0;
+      final mins = (secs / 60).ceil();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            mins > 0
+                ? 'Please wait ~$mins min before requesting again.'
+                : (res['error']?.toString() ?? 'Request limit reached.'),
+          ),
+          backgroundColor: const Color(0xFFD97706),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res['error']?.toString() ?? 'Could not send request.'),
+          backgroundColor: const Color(0xFFDC2626),
+        ),
+      );
+    }
   }
 
   void _showInsufficientBalanceSheet(CreatorModel creator, int requiredCoins) {

@@ -4,7 +4,6 @@ import 'package:version1/constants/svg_assets.dart';
 import 'package:version1/models/creator_model.dart';
 import 'package:version1/models/notification_models.dart';
 import 'package:version1/screens/active_call_screen.dart';
-import 'package:version1/screens/calling_screen.dart';
 import 'package:version1/screens/creator_detail_screen.dart';
 import 'package:version1/screens/creator_studio_screen.dart';
 import 'package:version1/screens/user_dating_profile_screen.dart';
@@ -187,12 +186,47 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
         Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletScreen()));
         return;
       }
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => CallingScreen(creator: creator, isVideoCall: true),
-        ),
+      final res = await ApiService.instance.requestCreatorCall(
+        creator.id,
+        durationMinutes: 3,
       );
+      if (!mounted) return;
+      if (res['sent'] == true || res['success'] == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Call request sent! ${creator.name} will ring you once accepted.'),
+            backgroundColor: LinkUpTheme.primaryTeal,
+          ),
+        );
+      } else if (res['statusCode'] == 402 || res['code'] == 'INSUFFICIENT_COINS') {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(res['error']?.toString() ?? 'Insufficient coins to request a call.'),
+            backgroundColor: const Color(0xFFD97706),
+          ),
+        );
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletScreen()));
+      } else if (res['statusCode'] == 429) {
+        final secs = (res['retryAfterSeconds'] as num?)?.toInt() ?? 0;
+        final mins = (secs / 60).ceil();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              mins > 0
+                  ? 'Please wait ~$mins min before requesting again.'
+                  : (res['error']?.toString() ?? 'Request limit reached.'),
+            ),
+            backgroundColor: const Color(0xFFD97706),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(res['error']?.toString() ?? 'Could not send request.'),
+            backgroundColor: const Color(0xFFDC2626),
+          ),
+        );
+      }
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Creator is currently unavailable')),

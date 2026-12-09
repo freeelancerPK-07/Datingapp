@@ -72,7 +72,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ? photo
         : (gallery.isNotEmpty
             ? gallery.first
-            : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=800&auto=format&fit=crop&q=80');
+            : '');
 
     final List<String> allImages = [];
     if (firstImage.isNotEmpty) allImages.add(firstImage);
@@ -1866,7 +1866,7 @@ class CreatorMediaCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final validImage = image.trim().isNotEmpty
         ? CreatorModel.sanitizeImageUrl(image.trim())
-        : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=800&auto=format&fit=crop&q=80';
+        : '';
 
     return GestureDetector(
       onDoubleTap: onDoubleTap,
@@ -1877,31 +1877,38 @@ class CreatorMediaCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(20),
             child: AspectRatio(
               aspectRatio: 1.05,
-              child: Image.network(
-                validImage,
-                fit: BoxFit.cover,
-                loadingBuilder: (context, child, loadingProgress) {
-                  if (loadingProgress == null) return child;
-                  return Container(
-                    color: const Color(0xFFE5F7F4),
-                    child: const Center(
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.5,
-                        color: LinkUpTheme.primaryTeal,
+              child: validImage.isEmpty
+                  ? Container(
+                      color: const Color(0xFFE5F7F4),
+                      child: const Center(
+                        child: Icon(Icons.person, size: 64, color: LinkUpTheme.primaryTeal),
                       ),
+                    )
+                  : Image.network(
+                      validImage,
+                      fit: BoxFit.cover,
+                      loadingBuilder: (context, child, loadingProgress) {
+                        if (loadingProgress == null) return child;
+                        return Container(
+                          color: const Color(0xFFE5F7F4),
+                          child: const Center(
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.5,
+                              color: LinkUpTheme.primaryTeal,
+                            ),
+                          ),
+                        );
+                      },
+                      errorBuilder: (context, error, stackTrace) {
+                        debugPrint('[HomeScreen] Creator card image load failed for $validImage: $error');
+                        return Container(
+                          color: const Color(0xFFE5F7F4),
+                          child: const Center(
+                            child: Icon(Icons.person, size: 64, color: LinkUpTheme.primaryTeal),
+                          ),
+                        );
+                      },
                     ),
-                  );
-                },
-                errorBuilder: (context, error, stackTrace) {
-                  debugPrint('[HomeScreen] Creator card image load failed for $validImage: $error');
-                  return Container(
-                    color: const Color(0xFFE5F7F4),
-                    child: const Center(
-                      child: Icon(Icons.person, size: 64, color: LinkUpTheme.primaryTeal),
-                    ),
-                  );
-                },
-              ),
             ),
           ),
 
