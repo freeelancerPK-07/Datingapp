@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import http from 'http';
 import cors from 'cors';
+import compression from 'compression';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
@@ -42,6 +43,7 @@ app.set('io', io);
 // Security & Raw Webhook Middleware (must precede express.json)
 app.use(helmet());
 app.use(cors());
+app.use(compression());
 app.post('/api/v1/payments/webhook', express.raw({ type: 'application/json' }), razorpayWebhookHandler);
 
 app.use(express.json({ limit: '50mb' }));

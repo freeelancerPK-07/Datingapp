@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { deleteUserPermanently } from '../lib/userCleanup.js';
-import { ensureDefaultCoinPacks, logStructured, requireAdmin } from '../lib/settings.js';
+import { ensureDefaultCoinPacks, invalidateAppSettingsCache, logStructured, requireAdmin } from '../lib/settings.js';
 import { computeProfileCompleteness, normalizePhotos } from '../lib/profileHelpers.js';
 import { sendGenericPushNotification } from '../lib/firebaseAdmin.js';
 import { notify } from '../services/notification.service.js';
@@ -102,6 +102,7 @@ adminRouter.put('/settings', async (req, res) => {
         ...data,
       },
     });
+    invalidateAppSettingsCache();
 
     const io = req.app.get('io');
     if (io) {

@@ -24,6 +24,7 @@ class _SplashScreenState extends State<SplashScreen>
   late final AnimationController _fadeController;
   late final Animation<double> _fadeAnimation;
   Timer? _navigationTimer;
+  Future<void>? _probeFuture;
   bool _navigated = false;
   bool _precached = false;
 
@@ -34,7 +35,7 @@ class _SplashScreenState extends State<SplashScreen>
     // Gentle fade-in entrance
     _fadeController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 500),
+      duration: const Duration(milliseconds: 450),
     );
 
     _fadeAnimation = CurvedAnimation(
@@ -44,8 +45,11 @@ class _SplashScreenState extends State<SplashScreen>
 
     _fadeController.forward();
 
-    // Auto-navigate to 2nd screen (WelcomeScreen) after 1.8s
-    _navigationTimer = Timer(const Duration(milliseconds: 1800), () {
+    // Probe backend immediately in parallel with splash animation
+    _probeFuture = ApiService.instance.probeBackendUrl().catchError((_) => ApiService.instance.baseUrl);
+
+    // Fast startup transition after 650ms fade
+    _navigationTimer = Timer(const Duration(milliseconds: 650), () {
       _navigateToWelcome();
     });
   }
@@ -67,7 +71,8 @@ class _SplashScreenState extends State<SplashScreen>
     _navigated = true;
 
     try {
-      await ApiService.instance.probeBackendUrl();
+      await (_probeFuture ?? ApiService.instance.probeBackendUrl())
+          .timeout(const Duration(seconds: 3));
     } catch (_) {}
 
     Widget targetScreen = const WelcomeScreen();
@@ -105,6 +110,8 @@ class _SplashScreenState extends State<SplashScreen>
             AppState.instance.setProfileCompleted(isCompleted);
 
             if (isCompleted) {
+              AppState.instance.syncCreatorsFromBackend();
+              AppState.instance.loadAppConfig();
               targetScreen = const HomeScreen();
             } else {
               targetScreen = const ProfileSetupScreen();

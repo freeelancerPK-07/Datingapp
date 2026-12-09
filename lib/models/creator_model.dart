@@ -147,4 +147,39 @@ class CreatorModel {
           : null,
     );
   }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'userId': userId,
+      'name': name,
+      'age': age,
+      'photoUrl': photoUrl,
+      'galleryPhotos': galleryPhotos,
+      'bio': bio,
+      'location': location,
+      'isOnline': isOnline,
+      'isActive': isActive,
+      'isVerified': isVerified,
+      'diamondsPerMin': diamondsPerMin,
+      'tags': tags,
+      'languages': languages,
+      'rating': rating,
+      'reviewCount': reviewCount,
+      'profession': profession,
+      'followers': followers,
+      'responseTime': responseTime,
+      'tier': tier,
+      'photoPrice': photoPrice,
+      'videoGreetingPrice': videoGreetingPrice,
+      'voiceCallPrice': voiceCallPrice,
+      'videoCallPrice': videoCallPrice,
+      'effectiveRatePerMin': effectiveRatePerMin,
+      'originalRatePerMin': originalRatePerMin,
+      'isHappyHour': isHappyHour,
+      'happyHourEndsAt': happyHourEndsAt?.toIso8601String(),
+      'isBoosted': isBoosted,
+      'boostUntil': boostUntil?.toIso8601String(),
+    };
+  }
 }

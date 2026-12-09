@@ -22,11 +22,26 @@ export function logStructured(category: 'WALLET' | 'CALL' | 'PAYMENT' | 'CREATOR
   }));
 }
 
+let _cachedSettings: Awaited<ReturnType<typeof prisma.adminSetting.findUnique>> | null = null;
+let _cachedSettingsAt = 0;
+const SETTINGS_CACHE_TTL_MS = 15_000;
+
+export function invalidateAppSettingsCache() {
+  _cachedSettings = null;
+  _cachedSettingsAt = 0;
+}
+
 export async function getAppSettings() {
+  const now = Date.now();
+  if (_cachedSettings && now - _cachedSettingsAt < SETTINGS_CACHE_TTL_MS) {
+    return _cachedSettings;
+  }
   let settings = await prisma.adminSetting.findUnique({ where: { id: 1 } });
   if (!settings) {
     settings = await prisma.adminSetting.create({ data: { id: 1 } });
   }
+  _cachedSettings = settings;
+  _cachedSettingsAt = now;
   return settings;
 }
 

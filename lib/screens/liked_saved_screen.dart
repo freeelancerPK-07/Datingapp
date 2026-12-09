@@ -44,7 +44,6 @@ class _LikedSavedScreenState extends State<LikedSavedScreen>
       ),
     );
   }
-
   @override
   Widget build(BuildContext context) {
     final appState = AppState.instance;

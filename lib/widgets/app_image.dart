@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -32,31 +33,20 @@ class AppImage extends StatelessWidget {
     if (imagePath.isEmpty) {
       imageWidget = _buildFallback();
     } else if (imagePath.startsWith('http://') || imagePath.startsWith('https://')) {
-      imageWidget = Image.network(
-        imagePath,
+      imageWidget = CachedNetworkImage(
+        imageUrl: imagePath,
         width: width,
         height: height,
         fit: fit,
-        loadingBuilder: (context, child, loadingProgress) {
-          if (loadingProgress == null) return child;
-          return placeholder ??
-              Container(
-                width: width,
-                height: height,
-                color: const Color(0xFFF3F4F6),
-                child: const Center(
-                  child: SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF007A78)),
-                    ),
-                  ),
-                ),
-              );
-        },
-        errorBuilder: (context, error, stackTrace) =>
+        fadeInDuration: const Duration(milliseconds: 180),
+        placeholder: (context, url) =>
+            placeholder ??
+            Container(
+              width: width,
+              height: height,
+              color: const Color(0xFFF3F4F6),
+            ),
+        errorWidget: (context, url, error) =>
             errorWidget ?? _buildFallback(),
       );
     } else {
@@ -106,7 +96,7 @@ ImageProvider? getAppImageProvider(String? path) {
   final imagePath = path?.trim() ?? '';
   if (imagePath.isEmpty) return null;
   if (imagePath.startsWith('http://') || imagePath.startsWith('https://')) {
-    return NetworkImage(imagePath);
+    return CachedNetworkImageProvider(imagePath);
   }
   return FileImage(File(imagePath));
 }
@@ -117,9 +107,9 @@ class AppImagePickerService {
 
   /// Captures a live photo using the device camera
   static Future<String?> pickFromCamera({
-    int imageQuality = 85,
-    double maxWidth = 1200,
-    double maxHeight = 1200,
+    int imageQuality = 78,
+    double maxWidth = 1080,
+    double maxHeight = 1440,
   }) async {
     try {
       final XFile? file = await _picker.pickImage(
@@ -138,9 +128,9 @@ class AppImagePickerService {
 
   /// Selects a photo from the device photo gallery / camera roll
   static Future<String?> pickFromGallery({
-    int imageQuality = 85,
-    double maxWidth = 1200,
-    double maxHeight = 1200,
+    int imageQuality = 78,
+    double maxWidth = 1080,
+    double maxHeight = 1440,
   }) async {
     try {
       final XFile? file = await _picker.pickImage(

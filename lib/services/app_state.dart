@@ -31,8 +31,28 @@ class AppState extends ChangeNotifier {
   factory AppState() => instance;
   AppState._internal() {
     loadAppConfig();
+    _loadCachedCreators();
     syncCreatorsFromBackend();
     startIncomingCallListener();
+  }
+
+  Future<void> _loadCachedCreators() async {
+    try {
+      final raw = await _storage.read(key: 'creators_cache_v1');
+      if (raw != null && raw.isNotEmpty && _allCreators.isEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          final cached = decoded
+              .whereType<Map>()
+              .map((e) => CreatorModel.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+          if (cached.isNotEmpty && _allCreators.isEmpty) {
+            _allCreators.addAll(cached);
+            notifyListeners();
+          }
+        }
+      }
+    } catch (_) {}
   }
 
   static const FlutterSecureStorage _storage = FlutterSecureStorage(
@@ -597,6 +617,12 @@ class AppState extends ChangeNotifier {
       if (!_creatorsSyncFailed) {
         _allCreators.clear();
         _allCreators.addAll(live);
+        _storage
+            .write(
+              key: 'creators_cache_v1',
+              value: jsonEncode(live.map((c) => c.toJson()).toList()),
+            )
+            .catchError((_) {});
       }
 
       if (_backendUserId != null) {

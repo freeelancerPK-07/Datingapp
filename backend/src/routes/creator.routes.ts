@@ -11,6 +11,15 @@ import { notify } from '../services/notification.service.js';
 
 export const creatorRouter = Router();
 
+let _creatorsCache: any[] | null = null;
+let _creatorsCacheAt = 0;
+const CREATORS_CACHE_TTL_MS = 10_000;
+
+export function invalidateCreatorsCache() {
+  _creatorsCache = null;
+  _creatorsCacheAt = 0;
+}
+
 function computeEffectiveRate(baseRate: number, happyHourUntil: Date | null | undefined, discountPercent: number): {
   isHappyHour: boolean;
   effectiveRatePerMin: number;
@@ -53,6 +62,14 @@ creatorRouter.get('/', async (req, res) => {
   try {
     const viewerId = extractBearerUserId(req);
     const blockedIds = viewerId ? await getBlockedUserIds(viewerId) : new Set<string>();
+    const nowMs = Date.now();
+    if (_creatorsCache && nowMs - _creatorsCacheAt < CREATORS_CACHE_TTL_MS) {
+      const visible = blockedIds.size > 0
+        ? _creatorsCache.filter((c) => !blockedIds.has(c.userId))
+        : _creatorsCache;
+      return res.json({ success: true, data: visible });
+    }
+
     const creators = await prisma.creator.findMany({
       where: {
         isActive: true,
@@ -126,7 +143,13 @@ creatorRouter.get('/', async (req, res) => {
         return 0;
       });
 
-    return res.json({ success: true, count: formatted.length, data: formatted });
+    _creatorsCache = formatted;
+    _creatorsCacheAt = Date.now();
+    const visible = blockedIds.size > 0
+      ? formatted.filter((c) => !blockedIds.has(c.userId))
+      : formatted;
+
+    return res.json({ success: true, count: visible.length, data: visible });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: error.message });
   }
@@ -448,6 +471,7 @@ creatorRouter.post('/boost', requireAuth, async (req, res) => {
       };
     });
 
+    invalidateCreatorsCache();
     logStructured('CREATOR', 'BOOST_ACTIVATED', {
       userId: authUserId,
       boostUntil: result.boostUntil.toISOString(),
@@ -511,6 +535,7 @@ creatorRouter.post('/happy-hour', requireAuth, async (req, res) => {
 
     const rateMeta = computeEffectiveRate(updated.videoCallPrice, happyHourUntil, settings.happyHourDiscountPercent);
 
+    invalidateCreatorsCache();
     logStructured('CREATOR', 'HAPPY_HOUR_ACTIVATED', {
       userId: authUserId,
       happyHourUntil: happyHourUntil.toISOString(),
@@ -1129,6 +1154,7 @@ creatorRouter.post('/toggle-online', async (req, res) => {
       data: { isOnline: Boolean(isOnline) },
       include: { user: { include: { profile: { select: { name: true } } } } },
     });
+    invalidateCreatorsCache();
 
     if (creator.isOnline) {
       const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
