@@ -1408,3 +1408,65 @@ adminRouter.get('/push-logs', async (_req, res) => {
     return res.status(500).json({ success: false, error: error.message });
   }
 });
+
+// =============================================================================
+// COLUMN 11: ADMIN AUTH CHECK & BROADCAST ANNOUNCEMENT
+// =============================================================================
+
+adminRouter.get('/auth-check', async (_req, res) => {
+  return res.json({ success: true });
+});
+
+const broadcastSchema = z.object({
+  title: z.string().trim().min(2).max(120),
+  body: z.string().trim().min(2).max(300),
+  target: z.enum(['ALL', 'CREATORS', 'USERS']).default('ALL'),
+});
+
+adminRouter.post('/broadcast', async (req, res) => {
+  try {
+    const parsed = broadcastSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        error: parsed.error.issues[0]?.message || 'Title and message body are required.',
+      });
+    }
+
+    const { title, body, target } = parsed.data;
+    const users = await prisma.user.findMany({
+      where: {
+        isActive: true,
+        ...(target === 'CREATORS'
+          ? { creator: { is: { isActive: true, isApproved: true } } }
+          : target === 'USERS'
+            ? { creator: { is: null } }
+            : {}),
+      },
+      select: { id: true },
+      take: 500,
+    });
+
+    await Promise.allSettled(
+      users.map((u) =>
+        notify({
+          userId: u.id,
+          type: 'CALL_REQUEST',
+          title,
+          body,
+          channel: 'SOCIAL',
+          data: { deepLink: 'home', isBroadcast: 'true' },
+        }),
+      ),
+    );
+
+    logStructured('ADMIN', 'BROADCAST_SENT', { target, targetedCount: users.length });
+    return res.json({
+      success: true,
+      targetedCount: users.length,
+      message: `Broadcast sent to ${users.length} ${target.toLowerCase()} account(s).`,
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});

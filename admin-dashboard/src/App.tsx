@@ -359,6 +359,16 @@ export default function App() {
   const [isDeleting, setIsDeleting] = useState(false);
 
   // Direct Onboard Form
+  const [adminKey, setAdminKey] = useState<string>(() => sessionStorage.getItem('linkup_admin_key') || '');
+  const [adminKeyInput, setAdminKeyInput] = useState('');
+  const [authRequired, setAuthRequired] = useState(false);
+  const [showKeyModal, setShowKeyModal] = useState(false);
+  const [liveSync, setLiveSync] = useState(true);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string>('');
+  const [broadcastTitle, setBroadcastTitle] = useState('');
+  const [broadcastBody, setBroadcastBody] = useState('');
+  const [broadcastTarget, setBroadcastTarget] = useState<'ALL' | 'CREATORS' | 'USERS'>('ALL');
+  const [isBroadcasting, setIsBroadcasting] = useState(false);
   const [newCreatorForm, setNewCreatorForm] = useState({
     name: '',
     age: 23,
@@ -417,11 +427,79 @@ export default function App() {
   // ---------------------------------------------------------------------------
   // Data Fetching
   // ---------------------------------------------------------------------------
+  const adminFetch = async (url: string, options: RequestInit = {}) => {
+    const key = sessionStorage.getItem('linkup_admin_key') || adminKey;
+    const headers: Record<string, string> = {
+      ...(options.headers as Record<string, string> | undefined),
+      ...(key ? { 'x-admin-key': key } : {}),
+    };
+    const res = await adminFetch(url, { ...options, headers });
+    if (res.status === 401) {
+      setAuthRequired(true);
+    }
+    return res;
+  };
+
+  const handleSaveAdminKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = adminKeyInput.trim();
+    if (!trimmed) return;
+    try {
+      const res = await fetch(`${API_BASE}/admin/auth-check`, {
+        headers: { 'x-admin-key': trimmed },
+      });
+      if (res.ok) {
+        sessionStorage.setItem('linkup_admin_key', trimmed);
+        setAdminKey(trimmed);
+        setAuthRequired(false);
+        setShowKeyModal(false);
+        setAdminKeyInput('');
+        showToast('Admin key verified & unlocked');
+        loadDashboardData();
+      } else {
+        showToast('Invalid Admin API Key');
+      }
+    } catch {
+      showToast('Could not verify key (server unreachable)');
+    }
+  };
+
+  const handleSendBroadcast = async () => {
+    if (!broadcastTitle.trim() || !broadcastBody.trim()) {
+      showToast('Enter both title and message for the broadcast');
+      return;
+    }
+    setIsBroadcasting(true);
+    try {
+      const res = await adminFetch(`${API_BASE}/admin/broadcast`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: broadcastTitle.trim(),
+          body: broadcastBody.trim(),
+          target: broadcastTarget,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(data.message || 'Broadcast sent');
+        setBroadcastTitle('');
+        setBroadcastBody('');
+      } else {
+        showToast(data.error || 'Failed to send broadcast');
+      }
+    } catch {
+      showToast('Network error sending broadcast');
+    } finally {
+      setIsBroadcasting(false);
+    }
+  };
+
   const loadDashboardData = async () => {
     setLoading(true);
     try {
       // 1. Overview Stats & Recent Activity
-      const ovRes = await fetch(`${API_BASE}/admin/overview`);
+      const ovRes = await adminFetch(`${API_BASE}/admin/overview`);
       if (ovRes.ok) {
         const d = await ovRes.json();
         if (d.data) {
@@ -429,6 +507,8 @@ export default function App() {
           setRecentTxns(d.data.recentTransactions || []);
           setRecentCalls(d.data.recentCalls || []);
           setApiConnected(true);
+          setAuthRequired(false);
+          setLastSyncedAt(new Date().toLocaleTimeString());
         }
       }
 
@@ -526,9 +606,14 @@ export default function App() {
 
   useEffect(() => {
     loadDashboardData();
-    const interval = setInterval(loadDashboardData, 8000); // 8s live poll
+    if (!liveSync) return;
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadDashboardData();
+      }
+    }, 8000);
     return () => clearInterval(interval);
-  }, []);
+  }, [liveSync, adminKey]);
 
   // ---------------------------------------------------------------------------
   // Action Handlers
@@ -560,7 +645,7 @@ export default function App() {
         ? `${API_BASE}/admin/coin-packs/${editingPack.id}`
         : `${API_BASE}/admin/coin-packs`;
       const method = editingPack ? 'PUT' : 'POST';
-      const res = await fetch(url, {
+      const res = await adminFetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(packForm),
@@ -973,13 +1058,33 @@ export default function App() {
                 <p className="text-[10px] text-slate-500">Supabase &amp; Render Live</p>
               </div>
             </div>
-            <button
-              onClick={loadDashboardData}
-              title="Refresh Live Data"
-              className="p-1.5 hover:bg-white rounded-lg border border-transparent hover:border-slate-200 transition-all text-slate-500 hover:text-slate-800"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-indigo-600' : ''}`} />
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => setLiveSync((v) => !v)}
+                title={liveSync ? 'Live 8s Sync ON' : 'Live Sync Paused'}
+                className={`px-2 py-1 rounded-lg text-[10px] font-black border transition-all ${
+                  liveSync
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-slate-100 text-slate-500 border-slate-200'
+                }`}
+              >
+                {liveSync ? 'LIVE' : 'PAUSED'}
+              </button>
+              <button
+                onClick={() => setShowKeyModal(true)}
+                title="Admin API Key"
+                className="p-1.5 hover:bg-white rounded-lg border border-transparent hover:border-slate-200 transition-all text-slate-500 hover:text-slate-800"
+              >
+                <Lock className={`w-3.5 h-3.5 ${adminKey ? 'text-emerald-600' : ''}`} />
+              </button>
+              <button
+                onClick={loadDashboardData}
+                title={lastSyncedAt ? `Last synced: ${lastSyncedAt}` : 'Refresh Live Data'}
+                className="p-1.5 hover:bg-white rounded-lg border border-transparent hover:border-slate-200 transition-all text-slate-500 hover:text-slate-800"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-indigo-600' : ''}`} />
+              </button>
+            </div>
           </div>
         </div>
       </aside>
@@ -2928,10 +3033,135 @@ export default function App() {
                   </div>
                 </div>
               )}
+
+              {/* Setting E: 3 / 5 / 10-Min Call Package Preview */}
+              {settingsDraft && (
+                <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-4">
+                  <div>
+                    <h4 className="text-sm font-black text-slate-900">E. Live 3 / 5 / 10-Min Call Package Preview</h4>
+                    <p className="text-[11px] text-slate-400">
+                      Exact Coin &amp; INR totals users see at Min ({settingsDraft.minCallRate}/m) and Max ({settingsDraft.maxCallRate}/m) rates · Split: {settingsDraft.creatorSharePercent}% Creator / {settingsDraft.commissionPercent}% Admin
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {[3, 5, 10].map((mins) => {
+                      const minCoins = settingsDraft.minCallRate * mins;
+                      const maxCoins = settingsDraft.maxCallRate * mins;
+                      return (
+                        <div key={mins} className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-1">
+                          <p className="text-xs font-black text-slate-900">{mins}-Minute Video Call</p>
+                          <p className="text-xs font-bold text-indigo-600">
+                            {minCoins} – {maxCoins} Coins
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            Admin ({settingsDraft.commissionPercent}%): {Math.round(minCoins * settingsDraft.commissionPercent / 100)}–{Math.round(maxCoins * settingsDraft.commissionPercent / 100)} Coins
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Setting F: Broadcast Push Announcement */}
+              <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="text-sm font-black text-slate-900">F. Broadcast Announcement Push</h4>
+                    <p className="text-[11px] text-slate-400">Send instant push alerts (offers, maintenance, updates) via social_v2</p>
+                  </div>
+                  <select
+                    value={broadcastTarget}
+                    onChange={(e) => setBroadcastTarget(e.target.value as 'ALL' | 'CREATORS' | 'USERS')}
+                    className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                  >
+                    <option value="ALL">All Active Accounts</option>
+                    <option value="CREATORS">Creators Only</option>
+                    <option value="USERS">Users Only</option>
+                  </select>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <input
+                    type="text"
+                    placeholder="Title (e.g. Weekend Bonus!)"
+                    value={broadcastTitle}
+                    onChange={(e) => setBroadcastTitle(e.target.value)}
+                    className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Message body..."
+                    value={broadcastBody}
+                    onChange={(e) => setBroadcastBody(e.target.value)}
+                    className="md:col-span-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                  />
+                </div>
+                <button
+                  onClick={handleSendBroadcast}
+                  disabled={isBroadcasting}
+                  className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-black text-xs px-5 py-2.5 rounded-xl transition-all"
+                >
+                  {isBroadcasting ? 'Sending Broadcast...' : 'Send Broadcast Push'}
+                </button>
+              </div>
             </div>
           )}
         </main>
       </div>
+
+      {/* Admin API Key / Lock Modal */}
+      {(authRequired || showKeyModal) && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <form onSubmit={handleSaveAdminKey} className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Lock className="w-5 h-5 text-indigo-600" />
+                <h4 className="text-base font-black text-slate-900">Admin Authentication</h4>
+              </div>
+              {!authRequired && (
+                <button type="button" onClick={() => setShowKeyModal(false)} className="text-slate-400 hover:text-black">
+                  <X className="w-5 h-5" />
+                </button>
+              )}
+            </div>
+            <p className="text-xs text-slate-500">
+              {authRequired
+                ? 'ADMIN_API_KEY is enabled on the backend. Enter your Admin Key to unlock the dashboard.'
+                : 'Optionally set or update your x-admin-key for protected production deployments.'}
+            </p>
+            <input
+              type="password"
+              placeholder="Enter ADMIN_API_KEY..."
+              value={adminKeyInput}
+              onChange={(e) => setAdminKeyInput(e.target.value)}
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold"
+              autoFocus
+            />
+            <div className="flex justify-end gap-2">
+              {adminKey && !authRequired && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    sessionStorage.removeItem('linkup_admin_key');
+                    setAdminKey('');
+                    setShowKeyModal(false);
+                    showToast('Admin key cleared');
+                  }}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50"
+                >
+                  Clear Key
+                </button>
+              )}
+              <button
+                type="submit"
+                className="bg-black hover:bg-slate-800 text-white font-black text-xs px-5 py-2.5 rounded-xl"
+              >
+                Verify &amp; Unlock
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Report Inspection & Action Modal */}
       {selectedReport && (
