@@ -233,6 +233,11 @@ adminRouter.post('/creators/:applicationId/approve', async (req, res) => {
     const io = req.app.get('io');
     if (io) {
       io.emit('creators:refresh', { creatorId: creator.id, action: 'created' });
+      io.to(`user_${application.userId}`).emit('creator:status', {
+        isCreator: true,
+        isApproved: true,
+        creatorId: creator.id,
+      });
     }
 
     console.log(`[ADMIN] Creator application ${applicationId} approved. Creator ${creator.id} is now LIVE on app!`);
@@ -490,7 +495,7 @@ adminRouter.put('/creators/:creatorId', async (req, res) => {
 adminRouter.delete('/creators/:creatorId', async (req, res) => {
   try {
     const { creatorId } = req.params;
-    await prisma.creator.update({
+    const deactivated = await prisma.creator.update({
       where: { id: creatorId },
       data: { isActive: false, isApproved: false },
     });
@@ -498,6 +503,11 @@ adminRouter.delete('/creators/:creatorId', async (req, res) => {
     const io = req.app.get('io');
     if (io) {
       io.emit('creators:refresh', { creatorId, action: 'deleted' });
+      io.to(`user_${deactivated.userId}`).emit('creator:status', {
+        isCreator: false,
+        isApproved: false,
+        creatorId,
+      });
     }
     return res.json({ success: true, message: 'Creator deactivated' });
   } catch (error: any) {
@@ -702,6 +712,15 @@ adminRouter.put('/users/:userId/toggle-status', async (req, res) => {
       data: { isActive: !user.isActive },
     });
 
+    invalidateCreatorsCache();
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('creators:refresh', { userId, action: 'user_status' });
+      if (!updated.isActive) {
+        io.to(`user_${userId}`).emit('account:suspended', { reason: 'ADMIN_SUSPENDED' });
+      }
+    }
+
     return res.json({
       success: true,
       message: updated.isActive ? 'User account unblocked' : 'User account blocked',
@@ -722,6 +741,13 @@ adminRouter.delete('/users/:userId', async (req, res) => {
     const result = await deleteUserPermanently(userId);
     if (!result.success) {
       return res.status(404).json({ success: false, error: 'User not found in database' });
+    }
+
+    invalidateCreatorsCache();
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('creators:refresh', { userId, action: 'user_deleted' });
+      io.to(`user_${userId}`).emit('account:suspended', { reason: 'ADMIN_DELETED' });
     }
 
     return res.json({

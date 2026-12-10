@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
@@ -11,8 +12,10 @@ import 'package:version1/models/creator_model.dart';
 import 'package:version1/models/notification_models.dart';
 import 'package:version1/models/user_profile_model.dart';
 import 'package:version1/models/wallet_model.dart';
+import 'package:version1/screens/welcome_screen.dart';
 import 'package:version1/services/api_service.dart';
 import 'package:version1/services/call_notification_service.dart';
+import 'package:version1/services/navigation_service.dart';
 
 class CallCheckResult {
   final bool isAllowed;
@@ -130,6 +133,8 @@ class AppState extends ChangeNotifier {
     _socket!.on('call_request:updated', (data) => _handleSocketEvent('call_request:updated', data));
     _socket!.on('notification:new', (data) => _handleSocketEvent('notification:new', data));
     _socket!.on('creators:refresh', (data) => _handleSocketEvent('creators:refresh', data));
+    _socket!.on('creator:status', (data) => _handleSocketEvent('creator:status', data));
+    _socket!.on('account:suspended', (data) => _handleSocketEvent('account:suspended', data));
     _socket!.on('creator:interaction', (data) => _handleSocketEvent('creator:interaction', data));
     _socket!.on('config:updated', (data) => _handleSocketEvent('config:updated', data));
     _socket!.on('wallet:update', (data) => _handleSocketEvent('wallet:update', data));
@@ -180,6 +185,20 @@ class AppState extends ChangeNotifier {
         break;
       case 'creators:refresh':
         syncCreatorsFromBackend(silent: true);
+        break;
+      case 'creator:status':
+        if (data is Map && data['isCreator'] != null) {
+          setCreatorStatus(data['isCreator'] == true);
+        }
+        syncCreatorsFromBackend(silent: true);
+        break;
+      case 'account:suspended':
+        logout().then((_) {
+          rootNavigatorKey.currentState?.pushAndRemoveUntil(
+            MaterialPageRoute(builder: (_) => const WelcomeScreen()),
+            (_) => false,
+          );
+        });
         break;
       case 'creator:interaction':
         if (data is Map) {
