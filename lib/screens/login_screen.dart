@@ -35,7 +35,9 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _handleLogin() async {
+    if (_isLoading || _isGoogleLoading) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    FocusScope.of(context).unfocus();
     setState(() => _isLoading = true);
 
     final result = await AuthService.instance.signInWithEmail(
@@ -128,113 +130,18 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   void _showForgotPasswordSheet() {
-    final resetController = TextEditingController(text: _emailController.text);
-    showModalBottomSheet(
+    final parentMessenger = ScaffoldMessenger.of(context);
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      builder: (context) {
-        return Padding(
-          padding: EdgeInsets.only(
-            left: 28,
-            right: 28,
-            top: 28,
-            bottom: MediaQuery.of(context).viewInsets.bottom + 28,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 44,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFCBD5E1),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 22),
-              Text(
-                'Reset your password',
-                style: GoogleFonts.playfairDisplay(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF0F2B32),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Enter your email address and we will send you a link to reset your password.',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 14,
-                  color: const Color(0xFF4A6B74),
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 20),
-              Container(
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: const Color(0xFFE2EAEF), width: 1.1),
-                ),
-                child: TextField(
-                  controller: resetController,
-                  keyboardType: TextInputType.emailAddress,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 15,
-                    color: const Color(0xFF0F2B32),
-                  ),
-                  decoration: const InputDecoration(
-                    border: InputBorder.none,
-                    contentPadding: EdgeInsets.symmetric(horizontal: 18, vertical: 15),
-                    prefixIcon: Icon(Icons.mail_outline_rounded, color: Color(0xFF0F2B32)),
-                    hintText: 'Email address',
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-              GestureDetector(
-                onTap: () async {
-                  final targetEmail = resetController.text.trim();
-                  if (targetEmail.isEmpty) return;
-                  final messenger = ScaffoldMessenger.of(this.context);
-                  Navigator.of(context).pop();
-                  final err = await AuthService.instance.sendPasswordReset(targetEmail);
-                  messenger.showSnackBar(
-                    SnackBar(
-                      backgroundColor: err == null ? const Color(0xFF007A78) : const Color(0xFFD32F2F),
-                      content: Text(err ?? 'Password reset link sent to $targetEmail.'),
-                    ),
-                  );
-                },
-                child: Container(
-                  height: 52,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF005E5D),
-                    borderRadius: BorderRadius.circular(26),
-                  ),
-                  child: Center(
-                    child: Text(
-                      'Send Reset Link',
-                      style: GoogleFonts.plusJakartaSans(
-                        color: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+      builder: (_) => _ForgotPasswordSheet(
+        initialEmail: _emailController.text.trim(),
+        parentMessenger: parentMessenger,
+      ),
     );
   }
 
@@ -790,4 +697,186 @@ class LoginFooterPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _ForgotPasswordSheet extends StatefulWidget {
+  final String initialEmail;
+  final ScaffoldMessengerState parentMessenger;
+
+  const _ForgotPasswordSheet({
+    required this.initialEmail,
+    required this.parentMessenger,
+  });
+
+  @override
+  State<_ForgotPasswordSheet> createState() => _ForgotPasswordSheetState();
+}
+
+class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
+  late final TextEditingController _resetController;
+  bool _isSending = false;
+  String? _errorText;
+
+  @override
+  void initState() {
+    super.initState();
+    _resetController = TextEditingController(text: widget.initialEmail);
+  }
+
+  @override
+  void dispose() {
+    _resetController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submitReset() async {
+    if (_isSending) return;
+    final targetEmail = _resetController.text.trim();
+    if (targetEmail.isEmpty || !targetEmail.contains('@') || !targetEmail.contains('.')) {
+      setState(() => _errorText = 'Please enter a valid email address.');
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _isSending = true;
+      _errorText = null;
+    });
+
+    final err = await AuthService.instance.sendPasswordReset(targetEmail);
+    if (!mounted) return;
+
+    setState(() => _isSending = false);
+    if (err == null) {
+      Navigator.of(context).pop();
+      widget.parentMessenger.showSnackBar(
+        SnackBar(
+          backgroundColor: const Color(0xFF007A78),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          content: Text('Password reset link sent to $targetEmail.'),
+        ),
+      );
+    } else {
+      setState(() => _errorText = err);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: 28,
+          right: 28,
+          top: 20,
+          bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 44,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFCBD5E1),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 22),
+            Text(
+              'Reset your password',
+              style: GoogleFonts.playfairDisplay(
+                fontSize: 24,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF0F2B32),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Enter your email address and we will send you a link to reset your password.',
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 14,
+                color: const Color(0xFF4A6B74),
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 20),
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: _errorText != null ? const Color(0xFFD32F2F) : const Color(0xFFE2EAEF),
+                  width: 1.1,
+                ),
+              ),
+              child: TextField(
+                controller: _resetController,
+                keyboardType: TextInputType.emailAddress,
+                onChanged: (_) {
+                  if (_errorText != null) setState(() => _errorText = null);
+                },
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 15,
+                  color: const Color(0xFF0F2B32),
+                ),
+                decoration: const InputDecoration(
+                  border: InputBorder.none,
+                  contentPadding: EdgeInsets.symmetric(horizontal: 18, vertical: 15),
+                  prefixIcon: Icon(Icons.mail_outline_rounded, color: Color(0xFF0F2B32)),
+                  hintText: 'Email address',
+                ),
+              ),
+            ),
+            if (_errorText != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _errorText!,
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFFD32F2F),
+                ),
+              ),
+            ],
+            const SizedBox(height: 20),
+            GestureDetector(
+              onTap: _isSending ? null : _submitReset,
+              child: Container(
+                height: 52,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF005E5D),
+                  borderRadius: BorderRadius.circular(26),
+                ),
+                child: Center(
+                  child: _isSending
+                      ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : Text(
+                          'Send Reset Link',
+                          style: GoogleFonts.plusJakartaSans(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

@@ -20,10 +20,11 @@ import { paymentRouter, razorpayWebhookHandler } from './routes/payment.routes.j
 import { usersRouter } from './routes/users.routes.js';
 import { notificationsRouter } from './routes/notifications.routes.js';
 import { devicesRouter } from './routes/devices.routes.js';
-import { clampExistingCreatorRates, ensureDefaultCoinPacks } from './lib/settings.js';
+import jwt from 'jsonwebtoken';
+import { JWT_SECRET, clampExistingCreatorRates, ensureDefaultCoinPacks } from './lib/settings.js';
 import { backfillProfilePublishStatus } from './lib/profileHelpers.js';
 import { assertFirebaseAdminConfigured } from './lib/firebaseAdmin.js';
-import { runLikeDigestJob, runNotificationCleanupJob } from './services/notification.service.js';
+import { runLikeDigestJob, runNotificationCleanupJob, setNotificationIo } from './services/notification.service.js';
 import { callBillingManager } from './services/call-billing.manager.js';
 
 dotenv.config();
@@ -39,6 +40,7 @@ export const io = new SocketIOServer(server, {
   },
 });
 app.set('io', io);
+setNotificationIo(io);
 
 // Security & Raw Webhook Middleware (must precede express.json)
 app.use(helmet());
@@ -118,30 +120,82 @@ app.get('/', (_req, res) => {
   });
 });
 
+async function isCallParticipant(callId: string, userId?: string): Promise<boolean> {
+  if (!callId || !userId) return false;
+  try {
+    const call = await prisma.callSession.findUnique({
+      where: { id: callId },
+      select: {
+        callerId: true,
+        payerId: true,
+        creator: { select: { userId: true } },
+      },
+    });
+    if (!call) return false;
+    return call.callerId === userId || call.payerId === userId || call.creator.userId === userId;
+  } catch {
+    return false;
+  }
+}
+
+io.use((socket, next) => {
+  const token = (socket.handshake.auth?.token || '').toString().trim();
+  if (token) {
+    try {
+      const decoded: any = jwt.verify(token, JWT_SECRET);
+      if (!decoded?.userId) {
+        return next(new Error('Invalid socket authentication token'));
+      }
+      socket.data.userId = String(decoded.userId);
+    } catch {
+      return next(new Error('Invalid socket authentication token'));
+    }
+  } else {
+    socket.data.userId = '';
+  }
+  return next();
+});
+
 // Sockets Connection Handler
 io.on('connection', (socket) => {
-  let connectedUserId: string | null = null;
+  let connectedUserId: string | null = (socket.data.userId as string | undefined) || null;
+  if (connectedUserId) {
+    socket.join(`user_${connectedUserId}`);
+    callBillingManager.cancelDisconnectCheck(connectedUserId);
+  }
   console.log(`[Socket Connected]: ${socket.id}`);
 
   // Join User Private Room
   socket.on('user:join', (userId: string) => {
     const uid = String(userId || '').trim();
     if (!uid) return;
+    if (!socket.data.userId || socket.data.userId !== uid) {
+      socket.emit('error', { message: 'Unauthorized user:join' });
+      return;
+    }
     connectedUserId = uid;
     socket.join(`user_${uid}`);
     callBillingManager.cancelDisconnectCheck(uid);
   });
 
   // Join Call Room (for live call events & billing ticks)
-  socket.on('call:join', (payload: string | { callId: string }) => {
+  socket.on('call:join', async (payload: string | { callId: string }) => {
     const callId = typeof payload === 'string' ? payload : payload?.callId;
     if (!callId) return;
+    if (!socket.data.userId || !(await isCallParticipant(callId, socket.data.userId))) {
+      socket.emit('error', { message: 'Unauthorized call:join' });
+      return;
+    }
     socket.join(`call_${callId}`);
     socket.join(`call:${callId}`);
   });
 
   // Call Signaling: Invite
   socket.on('call:invite', (data: { callerId: string; creatorId: string; callType: string; callId: string }) => {
+    if (!data?.callId || !socket.data.userId || socket.data.userId !== String(data.callerId || '')) {
+      socket.emit('error', { message: 'Unauthorized call:invite' });
+      return;
+    }
     socket.join(`call_${data.callId}`);
     socket.join(`call:${data.callId}`);
     io.to(`user_${data.creatorId}`).emit('call:incoming', data);
@@ -150,6 +204,10 @@ io.on('connection', (socket) => {
   // Call Signaling: Accept (Single atomic activation path)
   socket.on('call:accept', async (data: { callId: string; callerId?: string }) => {
     if (!data?.callId) return;
+    if (!socket.data.userId || !(await isCallParticipant(data.callId, socket.data.userId))) {
+      socket.emit('error', { message: 'Unauthorized call:accept' });
+      return;
+    }
     socket.join(`call_${data.callId}`);
     socket.join(`call:${data.callId}`);
     await callBillingManager.activateCall(data.callId, io);
@@ -158,12 +216,20 @@ io.on('connection', (socket) => {
   // Call Signaling: Reject
   socket.on('call:reject', async (data: { callId: string; callerId?: string; reason?: string }) => {
     if (!data?.callId) return;
+    if (!socket.data.userId || !(await isCallParticipant(data.callId, socket.data.userId))) {
+      socket.emit('error', { message: 'Unauthorized call:reject' });
+      return;
+    }
     await callBillingManager.endCall(data.callId, data.reason || 'REJECTED', io);
   });
 
   // Call Signaling: Hangup / End Call
   socket.on('call:end', async (data: { callId: string; reason?: string }) => {
     if (!data?.callId) return;
+    if (!socket.data.userId || !(await isCallParticipant(data.callId, socket.data.userId))) {
+      socket.emit('error', { message: 'Unauthorized call:end' });
+      return;
+    }
     await callBillingManager.endCall(data.callId, data.reason || 'COMPLETED', io);
   });
 

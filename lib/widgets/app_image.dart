@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -121,7 +122,9 @@ class AppImagePickerService {
       );
       return file?.path;
     } catch (e) {
-      debugPrint('Error picking from camera: $e');
+      if (kDebugMode) {
+        debugPrint('Error picking from camera: $e');
+      }
       return null;
     }
   }
@@ -141,7 +144,9 @@ class AppImagePickerService {
       );
       return file?.path;
     } catch (e) {
-      debugPrint('Error picking from gallery: $e');
+      if (kDebugMode) {
+        debugPrint('Error picking from gallery: $e');
+      }
       return null;
     }
   }

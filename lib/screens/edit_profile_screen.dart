@@ -398,6 +398,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   // -------------------------------------------------------------
   Future<void> _saveProfile() async {
     if (_isSaving) return;
+    FocusScope.of(context).unfocus();
 
     // Collect non-empty photos
     final validPhotos = _photos.where((p) => p.isNotEmpty).toList();
@@ -556,15 +557,24 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           Padding(
             padding: const EdgeInsets.only(right: 14),
             child: TextButton(
-              onPressed: _saveProfile,
-              child: Text(
-                'Save',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                  color: const Color(0xFF007A78),
-                ),
-              ),
+              onPressed: _isSaving ? null : _saveProfile,
+              child: _isSaving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Color(0xFF007A78),
+                      ),
+                    )
+                  : Text(
+                      'Save',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: const Color(0xFF007A78),
+                      ),
+                    ),
             ),
           ),
         ],
@@ -574,6 +584,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           children: [
             Expanded(
               child: ListView(
+                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                 children: [
                   // ==========================================
@@ -1380,21 +1391,31 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     ],
                   ),
                   child: ElevatedButton(
-                    onPressed: _saveProfile,
+                    onPressed: _isSaving ? null : _saveProfile,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.transparent,
                       shadowColor: Colors.transparent,
+                      disabledBackgroundColor: Colors.transparent,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                     ),
-                    child: Text(
-                      'Save Profile Changes',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
-                        letterSpacing: 0.2,
-                      ),
-                    ),
+                    child: _isSaving
+                        ? const SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.4,
+                              color: Colors.white,
+                            ),
+                          )
+                        : Text(
+                            'Save Profile Changes',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                              letterSpacing: 0.2,
+                            ),
+                          ),
                   ),
                 ),
               ),

@@ -47,7 +47,9 @@ class AuthService {
         );
       }
     } catch (e) {
-      debugPrint('[AuthService] _ensureFirebaseInitialized error: $e');
+      if (kDebugMode) {
+        debugPrint('[AuthService] _ensureFirebaseInitialized error: $e');
+      }
     }
   }
 
@@ -76,7 +78,9 @@ class AuthService {
         }
         return AuthResult(errorMessage: _friendlyFirebaseError(e));
       } catch (e) {
-        debugPrint('[AuthService] Web Google signInWithPopup failed: $e');
+        if (kDebugMode) {
+          debugPrint('[AuthService] Web Google signInWithPopup failed: $e');
+        }
         return AuthResult(errorMessage: 'Google Sign-In failed: $e');
       }
 
@@ -111,7 +115,9 @@ class AuthService {
           .timeout(const Duration(seconds: 8));
       fbUser = userCred.user;
     } on PlatformException catch (e) {
-      debugPrint('[AuthService] Native GoogleSignIn failed (${e.code}: ${e.message}). Falling back to Firebase OAuth provider...');
+      if (kDebugMode) {
+        debugPrint('[AuthService] Native GoogleSignIn failed (${e.code}: ${e.message}). Falling back to Firebase OAuth provider...');
+      }
       final fallbackResult = await _signInWithGoogleProviderFallback();
       if (fallbackResult.cancelled || !fallbackResult.success) {
         return fallbackResult;
@@ -120,7 +126,9 @@ class AuthService {
     } on FirebaseAuthException catch (e) {
       return AuthResult(errorMessage: _friendlyFirebaseError(e));
     } catch (e) {
-      debugPrint('[AuthService] Native GoogleSignIn unexpected error ($e). Trying Firebase OAuth fallback...');
+      if (kDebugMode) {
+        debugPrint('[AuthService] Native GoogleSignIn unexpected error ($e). Trying Firebase OAuth fallback...');
+      }
       final fallbackResult = await _signInWithGoogleProviderFallback();
       if (fallbackResult.cancelled || fallbackResult.success) {
         return fallbackResult;
@@ -185,7 +193,9 @@ class AuthService {
         return _saveBackendSession(directRes, fallbackEmail: cleanEmail);
       }
     } catch (e) {
-      debugPrint('[AuthService] Direct backend login attempt error: $e');
+      if (kDebugMode) {
+        debugPrint('[AuthService] Direct backend login attempt error: $e');
+      }
     }
 
     // 2. Fallback to Firebase Auth if user exists exclusively in Firebase
@@ -202,7 +212,9 @@ class AuthService {
       }
       return _syncFirebaseUserWithBackend(fbUser);
     } on FirebaseAuthException catch (fbErr) {
-      debugPrint('[AuthService] Firebase email login error: ${fbErr.code}');
+      if (kDebugMode) {
+        debugPrint('[AuthService] Firebase email login error: ${fbErr.code}');
+      }
       return AuthResult(errorMessage: _friendlyFirebaseError(fbErr));
     } catch (e) {
       return AuthResult(errorMessage: 'Login failed: $e');
@@ -250,7 +262,9 @@ class AuthService {
 
       return result;
     } on FirebaseAuthException catch (e) {
-      debugPrint('[AuthService] Firebase sign up error: ${e.code}');
+      if (kDebugMode) {
+        debugPrint('[AuthService] Firebase sign up error: ${e.code}');
+      }
       // If email-already-in-use or network issue, try direct backend register
       if (e.code == 'email-already-in-use') {
         return AuthResult(errorMessage: _friendlyFirebaseError(e));
@@ -265,7 +279,9 @@ class AuthService {
       }
       return AuthResult(errorMessage: _friendlyFirebaseError(e));
     } catch (e) {
-      debugPrint('[AuthService] Firebase sign up timeout/error: $e. Trying direct backend register...');
+      if (kDebugMode) {
+        debugPrint('[AuthService] Firebase sign up timeout/error: $e. Trying direct backend register...');
+      }
       if (createdUser != null) {
         try {
           await createdUser.delete();

@@ -13,6 +13,7 @@ class PaymentResultScreen extends StatelessWidget {
   final CoinPackage package;
   final String transactionId;
   final String paymentMethod;
+  final String? statusMessage;
   final VoidCallback? onReturn;
 
   const PaymentResultScreen({
@@ -20,7 +21,8 @@ class PaymentResultScreen extends StatelessWidget {
     required this.status,
     required this.package,
     required this.transactionId,
-    this.paymentMethod = 'Razorpay UPI (Google Pay)',
+    this.paymentMethod = 'Razorpay Checkout',
+    this.statusMessage,
     this.onReturn,
   });
 
@@ -45,11 +47,15 @@ class PaymentResultScreen extends StatelessWidget {
         ],
       ),
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-          child: Column(
-            children: [
-              const Spacer(),
+        child: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight - 32),
+              child: IntrinsicHeight(
+                child: Column(
+                  children: [
+                    const Spacer(),
 
               // Status Icon Centerpiece
               if (status == PaymentResultStatus.success) ...[
@@ -127,7 +133,9 @@ class PaymentResultScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Transaction could not be completed. If your account was debited, money will be refunded in 24-48 hours.',
+                  statusMessage?.isNotEmpty == true
+                      ? statusMessage!
+                      : 'Transaction could not be completed. If your account was debited, money will be refunded in 24-48 hours.',
                   textAlign: TextAlign.center,
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 13,
@@ -226,7 +234,7 @@ class PaymentResultScreen extends StatelessWidget {
                         ),
                       ),
                       child: Text(
-                        'Continue to Creator Profile',
+                        'Continue',
                         style: GoogleFonts.plusJakartaSans(
                           fontSize: 16,
                           fontWeight: FontWeight.w800,
@@ -261,7 +269,10 @@ class PaymentResultScreen extends StatelessWidget {
               ],
 
               const SizedBox(height: 12),
-            ],
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -280,12 +291,18 @@ class PaymentResultScreen extends StatelessWidget {
             color: const Color(0xFF6B7280),
           ),
         ),
-        Text(
-          value,
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: isHighlight ? 14 : 12,
-            fontWeight: isHighlight ? FontWeight.w900 : FontWeight.w700,
-            color: isHighlight ? LinkUpTheme.primaryTeal : LinkUpTheme.darkSlate,
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: isHighlight ? 14 : 12,
+              fontWeight: isHighlight ? FontWeight.w900 : FontWeight.w700,
+              color: isHighlight ? LinkUpTheme.primaryTeal : LinkUpTheme.darkSlate,
+            ),
           ),
         ),
       ],

@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import crypto from 'crypto';
+import type { Server as SocketIOServer } from 'socket.io';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { extractBearerUserId, getAppSettings, logStructured } from '../lib/settings.js';
@@ -54,8 +55,8 @@ async function createRazorpayOrder(amountPaise: number, receipt: string, notes: 
  * Idempotent settlement for a verified/captured Razorpay payment.
  * Runs inside a single DB transaction. Safe against concurrent verify + webhook calls.
  */
-async function settlePaidOrder(razorpayOrderId: string, razorpayPaymentId: string) {
-  return prisma.$transaction(async (tx) => {
+async function settlePaidOrder(razorpayOrderId: string, razorpayPaymentId: string, io?: SocketIOServer) {
+  const outcome = await prisma.$transaction(async (tx) => {
     const payment = await tx.payment.findUnique({
       where: { razorpayOrderId },
     });
@@ -134,7 +135,7 @@ async function settlePaidOrder(razorpayOrderId: string, razorpayPaymentId: strin
         razorpayPaymentId,
       });
 
-      return { settled: true, alreadyProcessed: false, payment, balance: wallet.balance };
+      return { settled: true, alreadyProcessed: false, payment, balance: wallet.balance, coinsAdded: pack.coins };
     }
 
     // CREATOR_SUBSCRIPTION
@@ -191,8 +192,18 @@ async function settlePaidOrder(razorpayOrderId: string, razorpayPaymentId: strin
       razorpayPaymentId,
     });
 
-    return { settled: true, alreadyProcessed: false, payment, balance: wallet.balance };
+    return { settled: true, alreadyProcessed: false, payment, balance: wallet.balance, coinsAdded: 0 };
   });
+
+  if (io && outcome.settled && !outcome.alreadyProcessed && outcome.payment && (outcome as any).coinsAdded > 0) {
+    io.to(`user_${outcome.payment.userId}`).emit('wallet:update', {
+      balance: outcome.balance,
+      delta: (outcome as any).coinsAdded,
+      reason: 'PURCHASE',
+    });
+  }
+
+  return outcome;
 }
 
 /**
@@ -301,7 +312,7 @@ paymentRouter.post('/verify', async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'Invalid payment signature' });
     }
 
-    const result = await settlePaidOrder(razorpay_order_id, razorpay_payment_id);
+    const result = await settlePaidOrder(razorpay_order_id, razorpay_payment_id, req.app.get('io'));
     if (!result.settled) {
       return res.status(404).json({ success: false, error: result.reason });
     }
@@ -348,7 +359,7 @@ export async function razorpayWebhookHandler(req: Request, res: Response) {
     const refundEntity = event?.payload?.refund?.entity;
 
     if (eventName === 'payment.captured' && payEntity?.order_id && payEntity?.id) {
-      await settlePaidOrder(String(payEntity.order_id), String(payEntity.id));
+      await settlePaidOrder(String(payEntity.order_id), String(payEntity.id), req.app.get('io'));
     } else if (eventName === 'payment.failed' && payEntity?.order_id) {
       await prisma.payment.updateMany({
         where: { razorpayOrderId: String(payEntity.order_id), status: 'CREATED' },

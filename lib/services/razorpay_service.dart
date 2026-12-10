@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
@@ -95,7 +95,9 @@ class RazorpayService {
     });
 
     razorpay.on(Razorpay.EVENT_EXTERNAL_WALLET, (ExternalWalletResponse response) {
-      debugPrint('[Razorpay] External wallet: ${response.walletName}');
+      if (kDebugMode) {
+        debugPrint('[Razorpay] External wallet: ${response.walletName}');
+      }
     });
 
     final options = {

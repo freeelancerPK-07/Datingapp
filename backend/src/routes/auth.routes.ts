@@ -7,7 +7,7 @@ import { isFirebaseAdminConfigured, verifyFirebaseIdToken } from '../lib/firebas
 
 export const authRouter = Router();
 
-const JWT_SECRET = process.env.JWT_SECRET || 'linkup_jwt_secret_key';
+import { JWT_SECRET } from '../lib/settings.js';
 
 // Mock OTP store (in production this uses Redis + SMS Gateway)
 const mockOtpStore = new Map<string, string>();
@@ -169,6 +169,10 @@ authRouter.post('/phone/msg91-login', async (req, res) => {
         }
       } catch (verifyErr: any) {
         console.warn('[AUTH] MSG91 verifyAccessToken error:', verifyErr?.message);
+        return res.status(502).json({
+          success: false,
+          error: 'Could not verify OTP with MSG91. Please try again.',
+        });
       }
     }
 
@@ -372,12 +376,16 @@ authRouter.post('/login', async (req, res) => {
       });
     }
 
-    // Verify password if hash exists
-    if (user.passwordHash) {
-      const match = await bcrypt.compare(password, user.passwordHash);
-      if (!match) {
-        return res.status(401).json({ success: false, error: 'Incorrect password. Please try again.' });
-      }
+    // Verify password (reject passwordless OTP/Google accounts)
+    if (!user.passwordHash) {
+      return res.status(401).json({
+        success: false,
+        error: 'This account uses Phone OTP or Google Sign-In. Please sign in with OTP or Google.',
+      });
+    }
+    const match = await bcrypt.compare(password, user.passwordHash);
+    if (!match) {
+      return res.status(401).json({ success: false, error: 'Incorrect password. Please try again.' });
     }
 
     // Sign JWT
@@ -420,7 +428,10 @@ authRouter.post('/firebase-sync', async (req, res) => {
     let verifiedName = name ? String(name).trim() : '';
     let verifiedAvatar = avatarUrl ? String(avatarUrl).trim() : '';
 
-    if (idToken && isFirebaseAdminConfigured()) {
+    if (isFirebaseAdminConfigured()) {
+      if (!idToken) {
+        return res.status(401).json({ success: false, error: 'Firebase ID token is required' });
+      }
       const decoded = await verifyFirebaseIdToken(String(idToken));
       if (!decoded || !decoded.email) {
         return res.status(401).json({ success: false, error: 'Invalid or expired Firebase ID token' });
@@ -528,22 +539,23 @@ authRouter.post('/firebase-sync', async (req, res) => {
 authRouter.get('/me', async (req, res) => {
   try {
     const authHeader = req.headers.authorization;
-    let userId = req.query.userId as string | undefined;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return res.status(401).json({ success: false, error: 'Authentication required' });
+    }
 
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.substring(7);
-      try {
-        const decoded = jwt.verify(token, JWT_SECRET) as any;
-        if (decoded?.userId) {
-          userId = decoded.userId;
-        }
-      } catch (_) {
-        return res.status(401).json({ success: false, error: 'Invalid or expired session token' });
+    const token = authHeader.substring(7).trim();
+    let userId = '';
+    try {
+      const decoded = jwt.verify(token, JWT_SECRET) as any;
+      if (decoded?.userId) {
+        userId = String(decoded.userId);
       }
+    } catch (_) {
+      return res.status(401).json({ success: false, error: 'Invalid or expired session token' });
     }
 
     if (!userId) {
-      return res.status(400).json({ success: false, error: 'User ID or valid Bearer token is required' });
+      return res.status(401).json({ success: false, error: 'Invalid or expired session token' });
     }
 
     const user = await prisma.user.findUnique({

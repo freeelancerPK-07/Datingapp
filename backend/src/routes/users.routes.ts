@@ -24,7 +24,7 @@ function formatLastActiveAgo(date: Date | null | undefined): string {
  */
 usersRouter.get('/blocked', requireAuth, async (req, res) => {
   try {
-    const userId = (req as any).userId as string;
+    const userId = (req as any).authUserId as string;
     const blocks = await prisma.block.findMany({
       where: { blockerId: userId },
       include: {
@@ -266,7 +266,7 @@ usersRouter.get('/:id/profile', async (req, res) => {
  */
 usersRouter.post('/:id/block', requireAuth, async (req, res) => {
   try {
-    const blockerId = (req as any).userId as string;
+    const blockerId = (req as any).authUserId as string;
     const blockedId = String(req.params.id);
     if (!blockedId || blockerId === blockedId) {
       return res.status(400).json({ success: false, error: 'Invalid user to block' });
@@ -313,7 +313,7 @@ usersRouter.post('/:id/block', requireAuth, async (req, res) => {
  */
 usersRouter.delete('/:id/block', requireAuth, async (req, res) => {
   try {
-    const blockerId = (req as any).userId as string;
+    const blockerId = (req as any).authUserId as string;
     const blockedId = String(req.params.id);
     await prisma.block.deleteMany({
       where: { blockerId, blockedId },
@@ -345,7 +345,7 @@ const reportSchema = z.object({
  */
 usersRouter.post('/:id/report', requireAuth, async (req, res) => {
   try {
-    const reporterId = (req as any).userId as string;
+    const reporterId = (req as any).authUserId as string;
     const reportedUserId = String(req.params.id);
     if (!reportedUserId || reporterId === reportedUserId) {
       return res.status(400).json({ success: false, error: 'Invalid reported user' });

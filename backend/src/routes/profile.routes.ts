@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { deleteUserPermanently } from '../lib/userCleanup.js';
-import { extractBearerUserId, logStructured } from '../lib/settings.js';
+import { logStructured, requireAuth } from '../lib/settings.js';
 import {
   computeProfileCompleteness,
   findOffPlatformContact,
@@ -42,7 +42,7 @@ const profileUpdateSchema = z.object({
 
 async function handleProfileUpsert(req: Request, res: Response) {
   try {
-    const authUserId = extractBearerUserId(req);
+    const authUserId = (req as any).authUserId as string;
     const parsed = profileUpdateSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({
@@ -52,9 +52,9 @@ async function handleProfileUpsert(req: Request, res: Response) {
     }
 
     const data = parsed.data;
-    const userId = authUserId || data.userId;
+    const userId = authUserId;
     if (!userId) {
-      return res.status(400).json({ success: false, error: 'userId is required' });
+      return res.status(401).json({ success: false, error: 'Authentication required' });
     }
 
     let validatedAge: number | undefined;
@@ -221,13 +221,9 @@ async function handleProfileUpsert(req: Request, res: Response) {
  * GET /api/v1/profile/me?userId=...
  * Fetch user's profile and wallet
  */
-profileRouter.get('/me', async (req, res) => {
+profileRouter.get('/me', requireAuth, async (req, res) => {
   try {
-    const authUserId = extractBearerUserId(req);
-    const userId = authUserId || (req.query.userId ? String(req.query.userId) : null);
-    if (!userId) {
-      return res.status(400).json({ error: 'userId is required' });
-    }
+    const userId = (req as any).authUserId as string;
 
     const user = await prisma.user.findUnique({
       where: { id: userId },
@@ -278,27 +274,29 @@ profileRouter.get('/me', async (req, res) => {
  * PUT /api/v1/profile
  * Full profile update with 6-photo publish rule, contact filter, and completeness calculation
  */
-profileRouter.put('/', handleProfileUpsert);
+profileRouter.put('/', requireAuth, handleProfileUpsert);
 
 /**
- * PUT /api/v1/profile/onboarding
+ * PUT / POST /api/v1/profile/onboarding
  * Save progressive onboarding data (10 steps)
  */
-profileRouter.put('/onboarding', handleProfileUpsert);
+profileRouter.put('/onboarding', requireAuth, handleProfileUpsert);
+profileRouter.post('/onboarding', requireAuth, handleProfileUpsert);
 
 /**
- * PUT /api/v1/profile/fcm-token
+ * PUT / POST /api/v1/profile/fcm-token
  * Register or update user's Firebase Cloud Messaging token for incoming call notifications
  */
-profileRouter.put('/fcm-token', async (req, res) => {
+async function handleFcmTokenUpdate(req: Request, res: Response) {
   try {
-    const { userId, fcmToken } = req.body;
-    if (!userId || !fcmToken) {
-      return res.status(400).json({ success: false, error: 'userId and fcmToken are required' });
+    const authUserId = (req as any).authUserId as string;
+    const { fcmToken } = req.body || {};
+    if (!fcmToken) {
+      return res.status(400).json({ success: false, error: 'fcmToken is required' });
     }
 
     const cleanToken = String(fcmToken).trim();
-    const cleanUid = String(userId);
+    const cleanUid = String(authUserId);
     await prisma.user.update({
       where: { id: cleanUid },
       data: { fcmToken: cleanToken },
@@ -313,20 +311,19 @@ profileRouter.put('/fcm-token', async (req, res) => {
   } catch (error: any) {
     return res.status(500).json({ success: false, error: error.message });
   }
-});
+}
+
+profileRouter.put('/fcm-token', requireAuth, handleFcmTokenUpdate);
+profileRouter.post('/fcm-token', requireAuth, handleFcmTokenUpdate);
 
 /**
  * DELETE /api/v1/profile/delete-account
  * User permanently deletes their own account from the mobile app
  */
-profileRouter.delete('/delete-account', async (req, res) => {
+profileRouter.delete('/delete-account', requireAuth, async (req, res) => {
   try {
-    const { userId } = req.body;
-    if (!userId) {
-      return res.status(400).json({ success: false, error: 'userId is required' });
-    }
-
-    const result = await deleteUserPermanently(String(userId));
+    const authUserId = (req as any).authUserId as string;
+    const result = await deleteUserPermanently(String(authUserId));
     if (!result.success) {
       return res.status(404).json({ success: false, error: 'User not found in database' });
     }

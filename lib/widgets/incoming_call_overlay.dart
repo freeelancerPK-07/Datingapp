@@ -11,6 +11,7 @@ import 'package:version1/screens/wallet_screen.dart';
 import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
 import 'package:version1/services/navigation_service.dart';
+import 'package:version1/widgets/app_image.dart';
 import 'package:version1/widgets/coin_icon.dart';
 
 class IncomingCallOverlay extends StatefulWidget {
@@ -94,7 +95,9 @@ class _IncomingCallOverlayState extends State<IncomingCallOverlay>
         asAlarm: false,
       );
     } catch (e) {
-      debugPrint('[IncomingCallOverlay] Ringtone play error: $e');
+      if (kDebugMode) {
+        debugPrint('[IncomingCallOverlay] Ringtone play error: $e');
+      }
     }
   }
 
@@ -331,10 +334,11 @@ class _IncomingCallOverlayState extends State<IncomingCallOverlay>
                 if (hasPhoto)
                   ImageFiltered(
                     imageFilter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-                    child: Image.network(
-                      callerPhoto,
+                    child: AppImage(
+                      path: callerPhoto,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => const _AmbientCallBackdrop(),
+                      placeholder: const _AmbientCallBackdrop(),
+                      errorWidget: const _AmbientCallBackdrop(),
                     ),
                   )
                 else
@@ -429,10 +433,13 @@ class _IncomingCallOverlayState extends State<IncomingCallOverlay>
                                 ),
                                 child: ClipOval(
                                   child: hasPhoto
-                                      ? Image.network(
-                                          callerPhoto,
+                                      ? AppImage(
+                                          path: callerPhoto,
+                                          width: 118,
+                                          height: 118,
                                           fit: BoxFit.cover,
-                                          errorBuilder: (_, _, _) => _CallerInitialsAvatar(name: callerName),
+                                          placeholder: _CallerInitialsAvatar(name: callerName),
+                                          errorWidget: _CallerInitialsAvatar(name: callerName),
                                         )
                                       : _CallerInitialsAvatar(name: callerName),
                                 ),

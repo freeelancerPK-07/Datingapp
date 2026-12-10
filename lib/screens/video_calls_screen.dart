@@ -8,6 +8,7 @@ import 'package:version1/screens/creator_detail_screen.dart';
 import 'package:version1/screens/recharge_packages_sheet.dart';
 import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
+import 'package:version1/widgets/app_image.dart';
 import 'package:version1/widgets/coin_icon.dart';
 
 class VideoCallsScreen extends StatefulWidget {
@@ -74,8 +75,10 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
   }
 
   void _showDurationSelectionSheet(CreatorModel creator) {
-    int selectedMinutes = 5;
-    final ratePerMin = creator.diamondsPerMin > 0 ? creator.diamondsPerMin : 50;
+    int selectedMinutes = 3;
+    final ratePerMin = creator.effectiveRatePerMin > 0
+        ? creator.effectiveRatePerMin
+        : (creator.diamondsPerMin > 0 ? creator.diamondsPerMin : 50);
 
     showModalBottomSheet(
       context: context,
@@ -84,11 +87,20 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (context, setModalState) {
           final requiredCoins = ratePerMin * selectedMinutes;
-          final balance = AppState.instance.availableCoins;
-          final bool hasEnough = balance >= requiredCoins;
+          final check = AppState.instance.canStartVideoCall(
+            creator,
+            minMinutes: selectedMinutes,
+          );
+          final bool hasEnough = !check.isInsufficientBalance &&
+              AppState.instance.availableCoins >= requiredCoins;
 
           return Container(
-            padding: const EdgeInsets.fromLTRB(22, 16, 22, 28),
+            padding: EdgeInsets.fromLTRB(
+              22,
+              16,
+              22,
+              MediaQuery.of(context).padding.bottom + 24,
+            ),
             decoration: const BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
@@ -112,15 +124,16 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
                   children: [
                     CircleAvatar(
                       radius: 24,
-                      backgroundImage: (creator.photoUrl.isNotEmpty &&
-                              !creator.photoUrl.startsWith('blob:') &&
-                              creator.photoUrl.startsWith('http'))
-                          ? NetworkImage(creator.photoUrl)
-                          : null,
-                      child: (creator.photoUrl.isEmpty ||
-                              creator.photoUrl.startsWith('blob:') ||
-                              !creator.photoUrl.startsWith('http'))
-                          ? const Icon(Icons.person, color: Colors.white70)
+                      backgroundColor: const Color(0xFFE5F7F4),
+                      backgroundImage: getAppImageProvider(creator.photoUrl),
+                      child: getAppImageProvider(creator.photoUrl) == null
+                          ? Text(
+                              creator.name.isNotEmpty ? creator.name[0].toUpperCase() : 'C',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontWeight: FontWeight.w800,
+                                color: _primaryTeal,
+                              ),
+                            )
                           : null,
                     ),
                     const SizedBox(width: 12),
@@ -140,12 +153,16 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
                             children: [
                               const CoinIcon(size: 12),
                               const SizedBox(width: 4),
-                              Text(
-                                '$ratePerMin Coins/min • Auto-cut at time limit',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: _primaryTeal,
+                              Expanded(
+                                child: Text(
+                                  '$ratePerMin Coins/min • Auto-cut at time limit',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: _primaryTeal,
+                                  ),
                                 ),
                               ),
                             ],
@@ -166,7 +183,7 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
                 ),
                 const SizedBox(height: 10),
                 Row(
-                  children: [5, 10, 15].map((mins) {
+                  children: [3, 5, 10].map((mins) {
                     final isSel = selectedMinutes == mins;
                     final price = ratePerMin * mins;
 
@@ -226,8 +243,20 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
                     onPressed: () {
                       HapticFeedback.lightImpact();
                       Navigator.pop(ctx);
+                      if (!check.isAllowed && !check.isInsufficientBalance) {
+                        ScaffoldMessenger.of(this.context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              check.errorMessage ?? 'Video calls are currently unavailable.',
+                              style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+                            ),
+                            backgroundColor: const Color(0xFFDC2626),
+                          ),
+                        );
+                        return;
+                      }
                       if (!hasEnough) {
-                        _showInsufficientBalanceSheet(creator, requiredCoins);
+                        _showInsufficientBalanceSheet(creator, requiredCoins, selectedMinutes);
                       } else {
                         _startLiveCall(creator, selectedMinutes);
                       }
@@ -238,7 +267,7 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
                       elevation: 0,
                     ),
                     child: Text(
-                      'Start Call ($requiredCoins Coins)',
+                      'Request $selectedMinutes-Min Call ($requiredCoins Coins)',
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 14,
                         fontWeight: FontWeight.w800,
@@ -299,7 +328,11 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
     }
   }
 
-  void _showInsufficientBalanceSheet(CreatorModel creator, int requiredCoins) {
+  void _showInsufficientBalanceSheet(
+    CreatorModel creator,
+    int requiredCoins,
+    int durationMinutes,
+  ) {
     final appState = AppState.instance;
     showModalBottomSheet(
       context: context,
@@ -346,7 +379,7 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              '10-Minute live HD video call with ${creator.name} requires $requiredCoins LinkUp Coins.\nYour available balance: ${appState.availableCoins} Coins.',
+              '$durationMinutes-Minute live HD video call with ${creator.name} requires $requiredCoins LinkUp Coins.\nYour available balance: ${appState.availableCoins} Coins.',
               textAlign: TextAlign.center,
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 13,
@@ -478,7 +511,10 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
           body: RefreshIndicator(
             color: _primaryTeal,
             onRefresh: () async {
-              await AppState.instance.syncCreatorsFromBackend();
+              await Future.wait([
+                AppState.instance.syncCreatorsFromBackend(),
+                AppState.instance.fetchCallHistory(),
+              ]);
               if (mounted) setState(() {});
             },
             child: ListView(
@@ -1001,12 +1037,12 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
                 },
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(16),
-                  child: Image.network(
-                    creator.photoUrl,
+                  child: AppImage(
+                    path: creator.photoUrl,
                     width: 70,
                     height: 70,
                     fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) => Container(
+                    errorWidget: Container(
                       width: 70,
                       height: 70,
                       color: _darkTeal,
@@ -1022,7 +1058,7 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
                   width: 14,
                   height: 14,
                   decoration: BoxDecoration(
-                    color: _onlineGreen,
+                    color: creator.isBusy ? const Color(0xFFF59E0B) : _onlineGreen,
                     shape: BoxShape.circle,
                     border: Border.all(color: Colors.white, width: 2.5),
                   ),
@@ -1065,11 +1101,15 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
 
           // Availability Chip
           Text(
-            creator.isOnline ? 'Available' : 'Busy',
+            !creator.isOnline
+                ? 'Offline'
+                : (creator.isBusy ? 'Busy' : 'Available'),
             style: GoogleFonts.plusJakartaSans(
               fontSize: 10,
               fontWeight: FontWeight.w700,
-              color: creator.isOnline ? _onlineGreen : _textSecondary,
+              color: !creator.isOnline
+                  ? _textSecondary
+                  : (creator.isBusy ? const Color(0xFFD97706) : _onlineGreen),
             ),
           ),
 
@@ -1104,35 +1144,45 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
   // Call History Tile
   // -------------------------------------------------------------
   Widget _buildCallHistoryTile(CallRecord call, List<CreatorModel> creators) {
+    final isIncoming = call.direction.toUpperCase() == 'INCOMING';
+    final endReasonUpper = call.endReason.toUpperCase();
+    final isAutoCut = endReasonUpper == 'MAX_DURATION' || endReasonUpper == 'BALANCE_EXHAUSTED';
+
     // Determine status badge & icon
     IconData statusIcon;
     Color statusColor;
+    String statusBadge;
     String statusLabel;
 
     switch (call.type) {
       case CallType.completed:
-        statusIcon = Icons.call_made_rounded;
-        statusColor = _onlineGreen;
-        statusLabel = 'Completed • ${call.durationText} • ${call.coinsUsed} Coins';
+        statusIcon = isIncoming ? Icons.call_received_rounded : Icons.call_made_rounded;
+        statusColor = isAutoCut ? const Color(0xFFD97706) : _onlineGreen;
+        statusBadge = isAutoCut ? 'Auto-Cut' : 'Completed';
+        statusLabel = '${isIncoming ? 'Incoming' : 'Outgoing'} • ${call.durationText} • ${call.coinsUsed} Coins';
         break;
       case CallType.missed:
         statusIcon = Icons.call_missed_rounded;
         statusColor = _missedRed;
-        statusLabel = 'Missed Call';
+        statusBadge = 'Missed';
+        statusLabel = '${isIncoming ? 'Incoming' : 'Outgoing'} • No Answer';
         break;
       case CallType.rejected:
         statusIcon = Icons.phone_disabled_rounded;
         statusColor = const Color(0xFFF97316);
-        statusLabel = 'Declined';
+        statusBadge = 'Declined';
+        statusLabel = '${isIncoming ? 'Incoming' : 'Outgoing'} • Declined';
         break;
       case CallType.outgoing:
         statusIcon = Icons.call_made_rounded;
         statusColor = _primaryTeal;
+        statusBadge = 'Outgoing';
         statusLabel = 'Outgoing • ${call.durationText}';
         break;
       case CallType.incoming:
         statusIcon = Icons.call_received_rounded;
         statusColor = _onlineGreen;
+        statusBadge = 'Incoming';
         statusLabel = 'Incoming • ${call.durationText}';
         break;
     }
@@ -1152,15 +1202,17 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
       ),
     );
 
+    final avatarProvider = getAppImageProvider(call.photoUrl);
+
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
       leading: Stack(
         children: [
           CircleAvatar(
             radius: 23,
             backgroundColor: _surfaceBg,
-            foregroundImage: call.photoUrl.isNotEmpty ? NetworkImage(call.photoUrl) : null,
-            onForegroundImageError: call.photoUrl.isNotEmpty ? (exception, stackTrace) {} : null,
+            foregroundImage: avatarProvider,
+            onForegroundImageError: avatarProvider != null ? (exception, stackTrace) {} : null,
             child: const Icon(Icons.person, color: _primaryTeal),
           ),
           Positioned(
@@ -1179,12 +1231,16 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
       ),
       title: Row(
         children: [
-          Text(
-            call.name,
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: 14,
-              fontWeight: FontWeight.w800,
-              color: _textPrimary,
+          Flexible(
+            child: Text(
+              call.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                color: _textPrimary,
+              ),
             ),
           ),
           const SizedBox(width: 4),
@@ -1194,6 +1250,22 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
               fontSize: 12,
               fontWeight: FontWeight.w600,
               color: _textSecondary,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: statusColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              statusBadge,
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 9.5,
+                fontWeight: FontWeight.w800,
+                color: statusColor,
+              ),
             ),
           ),
         ],
@@ -1264,12 +1336,12 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
                 },
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(16),
-                  child: Image.network(
-                    creator.photoUrl,
+                  child: AppImage(
+                    path: creator.photoUrl,
                     width: 64,
                     height: 64,
                     fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) => Container(
+                    errorWidget: Container(
                       width: 64,
                       height: 64,
                       color: _darkTeal,
@@ -1285,7 +1357,9 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
                   width: 12,
                   height: 12,
                   decoration: BoxDecoration(
-                    color: creator.isOnline ? _onlineGreen : Colors.grey,
+                    color: !creator.isOnline
+                        ? Colors.grey
+                        : (creator.isBusy ? const Color(0xFFF59E0B) : _onlineGreen),
                     shape: BoxShape.circle,
                     border: Border.all(color: Colors.white, width: 2),
                   ),

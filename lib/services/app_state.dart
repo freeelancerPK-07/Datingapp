@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
@@ -33,7 +33,6 @@ class AppState extends ChangeNotifier {
     loadAppConfig();
     _loadCachedCreators();
     syncCreatorsFromBackend();
-    startIncomingCallListener();
   }
 
   Future<void> _loadCachedCreators() async {
@@ -74,104 +73,283 @@ class AppState extends ChangeNotifier {
       StreamController<Map<String, dynamic>>.broadcast();
   final StreamController<Map<String, dynamic>> _callRequestController =
       StreamController<Map<String, dynamic>>.broadcast();
+  final StreamController<Map<String, dynamic>> _notificationEventController =
+      StreamController<Map<String, dynamic>>.broadcast();
+  final StreamController<Map<String, dynamic>> _walletUpdateController =
+      StreamController<Map<String, dynamic>>.broadcast();
 
   Stream<Map<String, dynamic>> get onCallEnded => _callEndedController.stream;
+  Stream<Map<String, dynamic>> get callEndedStream => _callEndedController.stream;
   Stream<Map<String, dynamic>> get onCallAccepted => _callAcceptedController.stream;
   Stream<Map<String, dynamic>> get onCallLowBalance => _callLowBalanceController.stream;
   Stream<Map<String, dynamic>> get onCallRequest => _callRequestController.stream;
+  Stream<Map<String, dynamic>> get callRequestEventStream => _callRequestController.stream;
+  Stream<Map<String, dynamic>> get notificationEventStream => _notificationEventController.stream;
+  Stream<Map<String, dynamic>> get walletUpdateStream => _walletUpdateController.stream;
+
+  Timer? _txSyncDebounceTimer;
+  String? _socketToken;
 
   void _connectSocket(String userId) {
     if (userId.isEmpty) return;
-    if (_socket != null && _socket!.connected) {
+    final token = ApiService.instance.authToken;
+    if (_socket != null && _socket!.connected && _socketToken == token) {
       _socket!.emit('user:join', userId);
+      _stopIncomingCallPollTimer();
       return;
     }
     _socket?.dispose();
+    _socketToken = token;
     final baseOrigin = ApiService.instance.baseUrl.replaceAll('/api/v1', '');
-    _socket = io.io(
-      baseOrigin,
-      io.OptionBuilder()
-          .setTransports(['websocket', 'polling'])
-          .enableAutoConnect()
-          .build(),
-    );
+    final builder = io.OptionBuilder()
+        .setTransports(['websocket', 'polling'])
+        .enableAutoConnect();
+    if (token != null && token.isNotEmpty) {
+      builder.setAuth({'token': token});
+    }
+    _socket = io.io(baseOrigin, builder.build());
     _socket!.onConnect((_) {
-      _socket!.emit('user:join', userId);
+      _socket?.emit('user:join', userId);
+      _stopIncomingCallPollTimer();
     });
-    _socket!.on('call:incoming', (data) {
-      if (data is Map) {
-        final map = Map<String, dynamic>.from(data);
-        final callId = map['callId']?.toString() ?? '';
-        if (callId.isNotEmpty) {
-          setIncomingCall({
-            'callId': callId,
-            'callType': map['callType']?.toString() ?? 'VIDEO',
-            'ratePerMin': int.tryParse('${map['ratePerMin'] ?? 50}') ?? 50,
-            'rateLabel': '${map['ratePerMin'] ?? 50} Coins/min',
-            'readyToCall': true,
-            'vibrate': true,
-            'agoraChannel': map['agoraChannel']?.toString() ?? '',
-            'isCreatorInvite': map['isCreatorInvite'] == true,
-            'caller': {
-              'id': map['callerId']?.toString() ?? 'caller',
-              'name': map['callerName']?.toString() ?? 'LinkUp Member',
-              'age': int.tryParse('${map['callerAge'] ?? 22}') ?? 22,
-              'photoUrl': CreatorModel.sanitizeImageUrl(
-                map['callerAvatar']?.toString() ?? map['callerPhoto']?.toString() ?? '',
-              ),
-            },
-          });
+    _socket!.onReconnect((_) {
+      _socket?.emit('user:join', userId);
+      _stopIncomingCallPollTimer();
+    });
+    _socket!.onDisconnect((_) {
+      _ensureSmartIncomingCallPolling();
+    });
+    _socket!.onConnectError((_) {
+      _ensureSmartIncomingCallPolling();
+    });
+    _socket!.on('call:incoming', (data) => _handleSocketEvent('call:incoming', data));
+    _socket!.on('call:invite', (data) => _handleSocketEvent('call:invite', data));
+    _socket!.on('creator:status_change', (data) => _handleSocketEvent('creator:status_change', data));
+    _socket!.on('call:request', (data) => _handleSocketEvent('call:request', data));
+    _socket!.on('call_request:new', (data) => _handleSocketEvent('call_request:new', data));
+    _socket!.on('call_request:updated', (data) => _handleSocketEvent('call_request:updated', data));
+    _socket!.on('notification:new', (data) => _handleSocketEvent('notification:new', data));
+    _socket!.on('creators:refresh', (data) => _handleSocketEvent('creators:refresh', data));
+    _socket!.on('creator:interaction', (data) => _handleSocketEvent('creator:interaction', data));
+    _socket!.on('config:updated', (data) => _handleSocketEvent('config:updated', data));
+    _socket!.on('wallet:update', (data) => _handleSocketEvent('wallet:update', data));
+    _socket!.on('call:ended', (data) => _handleSocketEvent('call:ended', data));
+    _socket!.on('call:accepted', (data) => _handleSocketEvent('call:accepted', data));
+    _socket!.on('call:low_balance', (data) => _handleSocketEvent('call:low_balance', data));
+    _socket!.connect();
+  }
+
+  @visibleForTesting
+  void handleSocketEventForTest(String event, dynamic data) {
+    _handleSocketEvent(event, data);
+  }
+
+  void _handleSocketEvent(String event, dynamic data) {
+    switch (event) {
+      case 'call:incoming':
+      case 'call:invite':
+        _handleIncomingSocketCall(data);
+        break;
+      case 'creator:status_change':
+        _onCreatorStatusChange(data);
+        break;
+      case 'call:request':
+      case 'call_request:new':
+        refreshUnreadNotifications();
+        if (data is Map) {
+          final map = Map<String, dynamic>.from(data);
+          map.putIfAbsent('event', () => 'new');
+          _callRequestController.add(map);
+        } else {
+          _callRequestController.add({'event': 'new'});
         }
-      }
-    });
-    _socket!.on('call:request', (data) {
-      refreshUnreadNotifications();
-      if (data is Map) {
-        _callRequestController.add(Map<String, dynamic>.from(data));
-      } else {
-        _callRequestController.add({});
-      }
-    });
-    _socket!.on('config:updated', (data) {
-      if (data is Map && data['settings'] is Map) {
-        _appConfig = {
-          ..._appConfig,
-          ...Map<String, dynamic>.from(data['settings'] as Map),
-        };
         notifyListeners();
-      }
-      syncCreatorsFromBackend();
-    });
-    _socket!.on('wallet:update', (data) {
-      if (data is Map && data['balance'] != null) {
-        final bal = (data['balance'] as num?)?.toInt();
-        if (bal != null) {
-          _availableCoins = bal;
+        break;
+      case 'call_request:updated':
+        if (data is Map) {
+          final map = Map<String, dynamic>.from(data);
+          map.putIfAbsent('event', () => 'updated');
+          _callRequestController.add(map);
+        } else {
+          _callRequestController.add({'event': 'updated'});
+        }
+        notifyListeners();
+        break;
+      case 'notification:new':
+        _onNotificationNew(data);
+        break;
+      case 'creators:refresh':
+        syncCreatorsFromBackend(silent: true);
+        break;
+      case 'creator:interaction':
+        if (data is Map) {
+          final map = Map<String, dynamic>.from(data);
+          final cid = map['creatorId']?.toString() ?? '';
+          if (cid.isNotEmpty) {
+            final likes = (map['likesCount'] as num?)?.toInt();
+            final followers = (map['followersCount'] as num?)?.toInt() ??
+                int.tryParse(map['followers']?.toString() ?? '');
+            if (likes != null) _creatorLikeCounts[cid] = likes;
+            if (followers != null) _creatorFollowerCounts[cid] = followers;
+            notifyListeners();
+          }
+        }
+        break;
+      case 'config:updated':
+        if (data is Map && data['settings'] is Map) {
+          _mergeAppConfigSettings(Map<String, dynamic>.from(data['settings'] as Map));
           notifyListeners();
         }
-      }
-    });
-    _socket!.on('call:ended', (data) {
-      if (data is Map) {
-        final map = Map<String, dynamic>.from(data);
-        final callId = map['callId']?.toString();
-        if (callId != null && callId.isNotEmpty) {
-          dismissIncomingCall(callId: callId);
+        syncConfigFromBackend();
+        syncCreatorsFromBackend(silent: true);
+        break;
+      case 'wallet:update':
+        _onWalletUpdate(data);
+        break;
+      case 'call:ended':
+        if (data is Map) {
+          final map = Map<String, dynamic>.from(data);
+          final callId = map['callId']?.toString();
+          if (callId != null && callId.isNotEmpty) {
+            dismissIncomingCall(callId: callId);
+          }
+          _callEndedController.add(map);
         }
-        _callEndedController.add(map);
-      }
+        if (_backendUserId != null && _backendUserId!.isNotEmpty) {
+          fetchCallHistory();
+        }
+        break;
+      case 'call:accepted':
+        if (data is Map) {
+          _callAcceptedController.add(Map<String, dynamic>.from(data));
+        }
+        break;
+      case 'call:low_balance':
+        if (data is Map) {
+          _callLowBalanceController.add(Map<String, dynamic>.from(data));
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  void _handleIncomingSocketCall(dynamic data) {
+    if (data is! Map) return;
+    final map = Map<String, dynamic>.from(data);
+    final callId = map['callId']?.toString() ?? '';
+    if (callId.isEmpty) return;
+
+    final nestedCaller = map['caller'] is Map
+        ? Map<String, dynamic>.from(map['caller'] as Map)
+        : <String, dynamic>{};
+    final callerId = nestedCaller['id']?.toString() ??
+        map['callerId']?.toString() ??
+        'caller';
+    final callerName = nestedCaller['name']?.toString() ??
+        map['callerName']?.toString() ??
+        'LinkUp Member';
+    final callerAge = int.tryParse(
+          '${nestedCaller['age'] ?? map['callerAge'] ?? 22}',
+        ) ??
+        22;
+    final rawPhoto = nestedCaller['avatarUrl']?.toString() ??
+        nestedCaller['photoUrl']?.toString() ??
+        map['callerAvatar']?.toString() ??
+        map['callerPhoto']?.toString() ??
+        '';
+    final ratePerMin = int.tryParse(
+          '${map['effectiveRate'] ?? map['ratePerMin'] ?? 50}',
+        ) ??
+        50;
+
+    setIncomingCall({
+      'callId': callId,
+      'callType': map['callType']?.toString() ?? 'VIDEO',
+      'ratePerMin': ratePerMin,
+      'rateLabel': '$ratePerMin Coins/min',
+      'readyToCall': true,
+      'vibrate': true,
+      'agoraChannel': map['agoraChannel']?.toString() ?? '',
+      if (map['agoraAppId'] != null) 'agoraAppId': map['agoraAppId'],
+      if (map['agoraToken'] != null) 'agoraToken': map['agoraToken'],
+      if (map['endsAt'] != null) 'endsAt': map['endsAt'],
+      if (map['durationMinutes'] != null) 'durationMinutes': map['durationMinutes'],
+      'isCreatorInvite': map['isCreatorInvite'] == true,
+      'caller': {
+        'id': callerId,
+        'name': callerName,
+        'age': callerAge,
+        'photoUrl': CreatorModel.sanitizeImageUrl(rawPhoto),
+      },
     });
-    _socket!.on('call:accepted', (data) {
-      if (data is Map) {
-        _callAcceptedController.add(Map<String, dynamic>.from(data));
+  }
+
+  void _onCreatorStatusChange(dynamic data) {
+    if (data is! Map) return;
+    final map = Map<String, dynamic>.from(data);
+    final creatorId = map['creatorId']?.toString() ?? '';
+    if (creatorId.isEmpty) return;
+    bool changed = false;
+    for (int i = 0; i < _allCreators.length; i++) {
+      final cur = _allCreators[i];
+      if (cur.id == creatorId || cur.userId == creatorId) {
+        final nextOnline = map['isOnline'] is bool ? map['isOnline'] as bool : cur.isOnline;
+        final nextBusy = map['isBusy'] is bool
+            ? map['isBusy'] as bool
+            : (map['isAvailable'] is bool
+                ? (nextOnline && !(map['isAvailable'] as bool))
+                : (!nextOnline ? false : cur.isBusy));
+        _allCreators[i] = cur.copyWith(
+          isOnline: nextOnline,
+          isBusy: nextBusy,
+          statusText: !nextOnline ? 'Offline' : (nextBusy ? 'Busy' : 'Online'),
+        );
+        changed = true;
       }
-    });
-    _socket!.on('call:low_balance', (data) {
-      if (data is Map) {
-        _callLowBalanceController.add(Map<String, dynamic>.from(data));
+    }
+    if (changed) {
+      notifyListeners();
+    }
+  }
+
+  void _onNotificationNew(dynamic data) {
+    if (data is Map) {
+      final map = Map<String, dynamic>.from(data);
+      final countFromServer = (map['unreadCount'] as num?)?.toInt();
+      if (countFromServer != null) {
+        _unreadNotificationCount = countFromServer;
+      } else {
+        _unreadNotificationCount += 1;
       }
-    });
-    _socket!.connect();
+      _notificationEventController.add(map);
+      notifyListeners();
+    }
+  }
+
+  void _onWalletUpdate(dynamic data) {
+    if (data is! Map) return;
+    final map = Map<String, dynamic>.from(data);
+    final bal = (map['balance'] as num?)?.toInt();
+    final isCreatorEarnings = map['isCreatorEarnings'] == true;
+    if (bal != null) {
+      if (!isCreatorEarnings) {
+        _availableCoins = bal;
+      } else {
+        _creatorEarnings = bal.toDouble();
+        if (isCreator) {
+          _availableCoins = bal;
+        }
+      }
+    }
+    _walletUpdateController.add(map);
+    notifyListeners();
+    if (_backendUserId != null && _backendUserId!.isNotEmpty) {
+      _txSyncDebounceTimer?.cancel();
+      _txSyncDebounceTimer = Timer(const Duration(milliseconds: 350), () {
+        syncTransactionsFromBackend();
+      });
+    }
   }
 
   void joinCallRoom(String callId) {
@@ -200,6 +378,8 @@ class AppState extends ChangeNotifier {
     'happyHourDiscountPercent': 20,
     'happyHourDurationMinutes': 60,
     'happyHourMaxPerDay': 2,
+    'isVideoConnectionEnabled': true,
+    'isFreezeBalance': false,
   };
 
   List<Map<String, dynamic>> get coinPacks => List.unmodifiable(_coinPacks);
@@ -217,6 +397,24 @@ class AppState extends ChangeNotifier {
   int get boostCostCoins => (_appConfig['boostCostCoins'] as num?)?.toInt() ?? 0;
   int get happyHourDiscountPercent => (_appConfig['happyHourDiscountPercent'] as num?)?.toInt() ?? 20;
   int get happyHourDurationMinutes => (_appConfig['happyHourDurationMinutes'] as num?)?.toInt() ?? 60;
+  bool get isVideoConnectionEnabled =>
+      _appConfig['isVideoConnectionEnabled'] != false && _adminSettings.isVideoConnectionEnabled;
+  bool get isFreezeBalance =>
+      _appConfig['isFreezeBalance'] == true || _adminSettings.isFreezeBalance;
+
+  void _mergeAppConfigSettings(Map<String, dynamic> settings) {
+    _appConfig = {
+      ..._appConfig,
+      ...settings,
+    };
+    _adminSettings = _adminSettings.copyWith(
+      isVideoConnectionEnabled: _appConfig['isVideoConnectionEnabled'] != false,
+      isFreezeBalance: _appConfig['isFreezeBalance'] == true,
+      paymentUpiId: _appConfig['paymentUpiId']?.toString(),
+    );
+  }
+
+  Future<void> syncConfigFromBackend() => loadAppConfig();
 
   Future<void> loadAppConfig() async {
     try {
@@ -231,10 +429,7 @@ class AppState extends ChangeNotifier {
                 .toList();
           }
           if (decoded['settings'] is Map) {
-            _appConfig = {
-              ..._appConfig,
-              ...Map<String, dynamic>.from(decoded['settings'] as Map),
-            };
+            _mergeAppConfigSettings(Map<String, dynamic>.from(decoded['settings'] as Map));
           }
           notifyListeners();
         }
@@ -251,10 +446,7 @@ class AppState extends ChangeNotifier {
               .toList();
         }
         if (res['settings'] is Map) {
-          _appConfig = {
-            ..._appConfig,
-            ...Map<String, dynamic>.from(res['settings'] as Map),
-          };
+          _mergeAppConfigSettings(Map<String, dynamic>.from(res['settings'] as Map));
         }
         await _storage.write(
           key: 'app_config_cache',
@@ -271,13 +463,38 @@ class AppState extends ChangeNotifier {
   final Set<String> _handledCallIds = {};
   Timer? _incomingCallPollTimer;
 
-  void startIncomingCallListener() {
+  void _stopIncomingCallPollTimer() {
     _incomingCallPollTimer?.cancel();
-    _incomingCallPollTimer = Timer.periodic(const Duration(milliseconds: 1500), (_) async {
-      final uid = _backendUserId;
-      if (uid == null) return;
+    _incomingCallPollTimer = null;
+  }
+
+  void _ensureSmartIncomingCallPolling() {
+    final uid = _backendUserId;
+    final token = ApiService.instance.authToken;
+    if (uid == null ||
+        uid.isEmpty ||
+        token == null ||
+        token.isEmpty ||
+        (_socket != null && _socket!.connected)) {
+      _stopIncomingCallPollTimer();
+      return;
+    }
+    if (_incomingCallPollTimer != null && _incomingCallPollTimer!.isActive) {
+      return;
+    }
+    _incomingCallPollTimer = Timer.periodic(const Duration(seconds: 10), (_) async {
+      final activeUid = _backendUserId;
+      final activeToken = ApiService.instance.authToken;
+      if (activeUid == null ||
+          activeUid.isEmpty ||
+          activeToken == null ||
+          activeToken.isEmpty ||
+          (_socket != null && _socket!.connected)) {
+        _stopIncomingCallPollTimer();
+        return;
+      }
       try {
-        final res = await ApiService.instance.checkIncomingCall(userId: uid);
+        final res = await ApiService.instance.checkIncomingCall(userId: activeUid);
         if (res['success'] == true) {
           final inc = res['incomingCall'];
           if (inc != null) {
@@ -296,6 +513,10 @@ class AppState extends ChangeNotifier {
         }
       } catch (_) {}
     });
+  }
+
+  void startIncomingCallListener() {
+    _ensureSmartIncomingCallPolling();
   }
 
   void setIncomingCall(Map<String, dynamic> call) {
@@ -331,9 +552,11 @@ class AppState extends ChangeNotifier {
 
   void setBackendUserId(String id) {
     _backendUserId = id;
+    ApiService.instance.setCurrentUserId(id);
     _connectSocket(id);
     syncWalletFromBackend();
-    startIncomingCallListener();
+    fetchCallHistory();
+    _ensureSmartIncomingCallPolling();
     CallNotificationService.instance.registerTokenForUser(id);
     loadNotificationPrefs();
     refreshUnreadNotifications();
@@ -415,8 +638,9 @@ class AppState extends ChangeNotifier {
     _backendUserId = userId;
     setProfileCompleted(isProfileCompleted); 
     ApiService.instance.setAuthToken(token);
+    ApiService.instance.setCurrentUserId(userId);
     _connectSocket(userId);
-    startIncomingCallListener();
+    _ensureSmartIncomingCallPolling();
     CallNotificationService.instance.registerTokenForUser(userId);
     loadNotificationPrefs();
     refreshUnreadNotifications();
@@ -432,11 +656,14 @@ class AppState extends ChangeNotifier {
       if (name != null) await _storage.write(key: 'user_name', value: name);
       if (phone != null) await _storage.write(key: 'user_phone', value: phone);
     } catch (e) {
-      debugPrint('[AppState] Secure storage write error: $e');
+      if (kDebugMode) {
+        debugPrint('[AppState] Secure storage write error: $e');
+      }
     }
 
     syncWalletFromBackend();
     syncCreatorsFromBackend();
+    fetchCallHistory();
     notifyListeners();
   }
 
@@ -528,11 +755,14 @@ class AppState extends ChangeNotifier {
 
   Future<void> logout() async {
     await CallNotificationService.instance.unregisterCurrentToken();
-    _incomingCallPollTimer?.cancel();
+    _stopIncomingCallPollTimer();
+    _txSyncDebounceTimer?.cancel();
+    _txSyncDebounceTimer = null;
     _unreadNotificationCount = 0;
     _socket?.disconnect();
     _socket?.dispose();
     _socket = null;
+    _socketToken = null;
     _incomingCall = null;
     _handledCallIds.clear();
     _backendUserId = null;
@@ -543,6 +773,10 @@ class AppState extends ChangeNotifier {
     _userBio = '';
     _availableCoins = 0;
     _lockedCoins = 0;
+    _creatorEarnings = 0.0;
+    _transactions.clear();
+    _processedTransactionIds.clear();
+    _callHistory.clear();
     _likedCreatorIds.clear();
     _followedCreatorIds.clear();
     _savedCreatorIds.clear();
@@ -607,10 +841,12 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> syncCreatorsFromBackend() async {
-    _isSyncingCreators = true;
-    _creatorsSyncFailed = false;
-    notifyListeners();
+  Future<void> syncCreatorsFromBackend({bool silent = false}) async {
+    if (!silent) {
+      _isSyncingCreators = true;
+      _creatorsSyncFailed = false;
+      notifyListeners();
+    }
     try {
       final live = await ApiService.instance.fetchCreators();
       _creatorsSyncFailed = ApiService.instance.lastCreatorsFetchFailed;
@@ -639,9 +875,13 @@ class AppState extends ChangeNotifier {
           ..addAll(interactions['followedCreatorIds'] ?? const []);
       }
     } catch (_) {
-      _creatorsSyncFailed = true;
+      if (!silent) {
+        _creatorsSyncFailed = true;
+      }
     } finally {
-      _isSyncingCreators = false;
+      if (!silent) {
+        _isSyncingCreators = false;
+      }
       notifyListeners();
     }
   }
@@ -661,6 +901,68 @@ class AppState extends ChangeNotifier {
         _availableCoins = bal;
         notifyListeners();
       }
+    } catch (_) {}
+    await syncTransactionsFromBackend();
+  }
+
+  Future<void> syncTransactionsFromBackend() async {
+    if (_backendUserId == null || _backendUserId!.isEmpty) return;
+    try {
+      final rows = await ApiService.instance.fetchWalletTransactions(userId: _backendUserId);
+      if (rows.isEmpty && _transactions.isNotEmpty) {
+        return;
+      }
+      final parsed = rows.map((m) {
+        final rawType = (m['type']?.toString() ?? '').toUpperCase();
+        final rawCoins = (m['coins'] as num?)?.toInt() ?? 0;
+        final isCredit = rawType == 'PURCHASE' ||
+            rawType == 'CREATOR_EARNING' ||
+            rawType == 'REFUND' ||
+            (rawCoins > 0 && rawType != 'CALL_DEDUCTION' && rawType != 'WITHDRAWAL');
+        TransactionType txType;
+        switch (rawType) {
+          case 'CALL_DEDUCTION':
+            txType = TransactionType.callUsage;
+            break;
+          case 'PHOTO_PURCHASE':
+            txType = TransactionType.photoPurchase;
+            break;
+          case 'REFUND':
+            txType = TransactionType.refund;
+            break;
+          case 'SESSION_HOLD':
+            txType = TransactionType.sessionHold;
+            break;
+          default:
+            txType = TransactionType.purchase;
+        }
+        return WalletTransaction(
+          id: m['id']?.toString() ?? '',
+          description: m['description']?.toString() ?? rawType,
+          coins: rawCoins.abs(),
+          amountInr: (m['amountInr'] as num?)?.toDouble(),
+          isCredit: isCredit,
+          type: txType,
+          status: m['status']?.toString() ?? 'Completed',
+          timestamp: DateTime.tryParse(m['createdAt']?.toString() ?? '') ?? DateTime.now(),
+        );
+      }).toList();
+      _transactions
+        ..clear()
+        ..addAll(parsed);
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> fetchCallHistory() async {
+    if (_backendUserId == null || _backendUserId!.isEmpty) return;
+    try {
+      final rows = await ApiService.instance.fetchCallHistory(userId: _backendUserId);
+      final parsed = rows.map(CallRecord.fromJson).toList();
+      _callHistory
+        ..clear()
+        ..addAll(parsed);
+      notifyListeners();
     } catch (_) {}
   }
 
@@ -719,7 +1021,9 @@ class AppState extends ChangeNotifier {
     try {
       await _storage.write(key: 'is_profile_completed', value: 'true');
     } catch (e) {
-      debugPrint('[AppState] Error saving profile completion flag: $e');
+      if (kDebugMode) {
+        debugPrint('[AppState] Error saving profile completion flag: $e');
+      }
     }
 
     return syncSuccess;
@@ -843,7 +1147,9 @@ class AppState extends ChangeNotifier {
       try {
         await ApiService.instance.deleteAccount(userId);
       } catch (e) {
-        debugPrint('[AppState] Error during remote deleteAccount: $e');
+        if (kDebugMode) {
+          debugPrint('[AppState] Error during remote deleteAccount: $e');
+        }
       }
     }
     await logout();
@@ -1005,61 +1311,18 @@ class AppState extends ChangeNotifier {
   final List<WalletTransaction> _transactions = [];
   List<WalletTransaction> get transactions => List.unmodifiable(_transactions);
 
-  // Active Conversations & Messages for Chat Tab
-  final List<Map<String, dynamic>> _conversations = [];
-  List<Map<String, dynamic>> get conversations => List.unmodifiable(_conversations);
-
-  final Map<String, List<Map<String, dynamic>>> _messagesByConv = {};
-
-  List<Map<String, dynamic>> getMessages(String convId) {
-    return _messagesByConv[convId] ?? [
-      {
-        'id': 'init_1',
-        'isMe': false,
-        'text': 'Hello! Excited to connect with you on LinkUp!',
-        'time': 'Just now',
-        'status': 'read',
-      }
-    ];
-  }
-
-  void addMessage({required String convId, required String text, required bool isMe}) {
-    if (!_messagesByConv.containsKey(convId)) {
-      _messagesByConv[convId] = [];
-    }
-    _messagesByConv[convId]!.add({
-      'id': 'msg_${DateTime.now().millisecondsSinceEpoch}',
-      'isMe': isMe,
-      'text': text,
-      'time': 'Just now',
-      'status': 'delivered',
-    });
-
-    final idx = _conversations.indexWhere((c) => c['id'] == convId);
-    if (idx != -1) {
-      _conversations[idx]['lastMessage'] = text;
-      _conversations[idx]['time'] = 'Just now';
-      if (!isMe) {
-        _conversations[idx]['unread'] = (_conversations[idx]['unread'] as int? ?? 0) + 1;
-      }
-    }
-    notifyListeners();
-  }
-
-  void markConversationRead(String convId) {
-    final idx = _conversations.indexWhere((c) => c['id'] == convId);
-    if (idx != -1) {
-      _conversations[idx]['unread'] = 0;
-      notifyListeners();
-    }
-  }
-
   // Admin Settings
   AdminSettingsModel _adminSettings = const AdminSettingsModel();
   AdminSettingsModel get adminSettings => _adminSettings;
 
   void updateAdminSettings(AdminSettingsModel settings) {
     _adminSettings = settings;
+    _appConfig = {
+      ..._appConfig,
+      'isVideoConnectionEnabled': settings.isVideoConnectionEnabled,
+      'isFreezeBalance': settings.isFreezeBalance,
+      'paymentUpiId': settings.paymentUpiId,
+    };
     notifyListeners();
   }
 
@@ -1338,9 +1601,9 @@ class AppState extends ChangeNotifier {
   }
 
   // Call Pre-Check (Section 5 & 10)
-  CallCheckResult canStartVideoCall(CreatorModel creator) {
+  CallCheckResult canStartVideoCall(CreatorModel creator, {int? minMinutes}) {
     // 1. Admin Video Control check (PRD Section 6B)
-    if (!_adminSettings.isVideoConnectionEnabled) {
+    if (!isVideoConnectionEnabled) {
       return const CallCheckResult(
         isAllowed: false,
         errorMessage: 'Video connections are temporarily disabled by the administrator.',
@@ -1348,18 +1611,23 @@ class AppState extends ChangeNotifier {
     }
 
     // 2. Admin Wallet Freeze check (PRD Section 6A)
-    if (_adminSettings.isFreezeBalance) {
+    if (isFreezeBalance) {
       return const CallCheckResult(
         isAllowed: false,
-        errorMessage: 'Your diamond balance is currently frozen per administrative restrictions.',
+        errorMessage: 'Your coin balance is currently frozen per administrative restrictions.',
       );
     }
 
     // 3. Insufficient balance check (PRD Section 5 & 14)
-    if (_availableCoins < creator.diamondsPerMin) {
-      return const CallCheckResult(
+    final requiredMinutes = minMinutes ?? minBalanceMinutes;
+    final ratePerMin = (creator.isHappyHour && creator.effectiveRatePerMin > 0)
+        ? creator.effectiveRatePerMin
+        : creator.diamondsPerMin;
+    final requiredCoins = ratePerMin * requiredMinutes;
+    if (_availableCoins < requiredCoins) {
+      return CallCheckResult(
         isAllowed: false,
-        errorMessage: 'Your coin balance is too low to start this connection.',
+        errorMessage: 'Minimum $requiredCoins Coins ($requiredMinutes mins) required to start this connection.',
         isInsufficientBalance: true,
       );
     }
@@ -1369,7 +1637,7 @@ class AppState extends ChangeNotifier {
 
   // Deduct coins for ongoing call
   bool deductDiamonds(int amount, String creatorName) {
-    if (_adminSettings.isFreezeBalance) return false;
+    if (isFreezeBalance) return false;
     if (_availableCoins < amount) return false;
 
     _availableCoins -= amount;
@@ -1449,60 +1717,6 @@ class AppState extends ChangeNotifier {
       ),
     );
 
-    notifyListeners();
-  }
-
-  /// Step 9 & 10: Session completed -> Commission split (70% creator, 30% platform) & wallet update
-  Map<String, double> completeBookingSettlement({
-    required String serviceName,
-    required double amount,
-    double creatorSharePercent = 0.70, // 70% Creator, 30% Platform
-  }) {
-    final coinAmount = amount.round();
-
-    // Release any unused escrow locked coins back to available coins
-    if (_lockedCoins > 0) {
-      final refundRemainder = (_lockedCoins - coinAmount).clamp(0, 99999999);
-      _lockedCoins = 0;
-      if (refundRemainder > 0) {
-        _availableCoins += refundRemainder;
-      }
-    }
-
-    final creatorPayout = amount * creatorSharePercent;
-    final platformCommission = amount * (1.0 - creatorSharePercent);
-    _creatorEarnings += creatorPayout;
-
-    _transactions.insert(
-      0,
-      WalletTransaction(
-        id: 'SETTLED-${DateTime.now().millisecondsSinceEpoch}',
-        description: 'Completed – $serviceName ($coinAmount Coins)',
-        coins: coinAmount,
-        amountInr: amount,
-        isCredit: false,
-        type: serviceName.contains('Photo') ? TransactionType.photoPurchase : TransactionType.callUsage,
-        status: 'Completed',
-        timestamp: DateTime.now(),
-      ),
-    );
-
-    notifyListeners();
-    return {
-      'total': amount,
-      'creatorPayout': creatorPayout,
-      'platformCommission': platformCommission,
-    };
-  }
-
-  /// Step 11: Rating & Review recorded for Creator
-  void addRatingAndReview({
-    required String creatorId,
-    required int rating,
-    required String review,
-    List<String> tags = const [],
-  }) {
-    // In production, syncs with backend API
     notifyListeners();
   }
 }

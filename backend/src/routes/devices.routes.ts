@@ -15,7 +15,7 @@ const registerDeviceSchema = z.object({
 
 devicesRouter.post('/', async (req, res) => {
   try {
-    const userId = (req as any).userId as string;
+    const userId = (req as any).authUserId as string;
     const parsed = registerDeviceSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({
@@ -57,7 +57,7 @@ devicesRouter.post('/', async (req, res) => {
 
 devicesRouter.delete('/:token', async (req, res) => {
   try {
-    const userId = (req as any).userId as string;
+    const userId = (req as any).authUserId as string;
     const token = decodeURIComponent(String(req.params.token || '')).trim();
     if (!token) {
       return res.status(400).json({ success: false, error: 'Token is required' });

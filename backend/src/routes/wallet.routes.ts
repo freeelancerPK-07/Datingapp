@@ -1,37 +1,34 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma.js';
+import { ensureDefaultCoinPacks, requireAuth } from '../lib/settings.js';
 
 export const walletRouter = Router();
-
-// Official 6 fixed packages matching Flutter kCoinPackages
-const KOIN_PACKAGES = [
-  { coins: 200, priceInr: 199, tag: null },
-  { coins: 300, priceInr: 299, tag: null },
-  { coins: 400, priceInr: 399, tag: 'Popular' },
-  { coins: 500, priceInr: 499, tag: null },
-  { coins: 600, priceInr: 599, tag: 'Best Value' },
-  { coins: 700, priceInr: 699, tag: 'VIP Pack' },
-];
 
 /**
  * GET /api/v1/wallet/packages
  */
-walletRouter.get('/packages', (_req, res) => {
-  return res.json({ success: true, packages: KOIN_PACKAGES });
+walletRouter.get('/packages', async (_req, res) => {
+  try {
+    await ensureDefaultCoinPacks();
+    const packs = await prisma.coinPack.findMany({
+      where: { isActive: true },
+      orderBy: { sortOrder: 'asc' },
+    });
+    return res.json({ success: true, packages: packs });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
 });
 
 /**
  * GET /api/v1/wallet/balance?userId=...
  */
-walletRouter.get('/balance', async (req, res) => {
+walletRouter.get('/balance', requireAuth, async (req, res) => {
   try {
-    const { userId } = req.query;
-    if (!userId) {
-      return res.status(400).json({ error: 'userId is required' });
-    }
+    const userId = (req as any).authUserId as string;
 
     const wallet = await prisma.wallet.findUnique({
-      where: { userId: String(userId) },
+      where: { userId },
     });
 
     if (!wallet) {
@@ -51,19 +48,28 @@ walletRouter.get('/balance', async (req, res) => {
 
 /**
  * POST /api/v1/wallet/recharge
- * Credits coins & records in double-entry ledger
+ * Credits coins & records in double-entry ledger (disabled for arbitrary amounts in production; use Razorpay /payments/verify)
  */
-walletRouter.post('/recharge', async (req, res) => {
+walletRouter.post('/recharge', requireAuth, async (req, res) => {
   try {
-    const { userId, coins, amountInr, paymentId } = req.body;
-    if (!userId || !coins) {
-      return res.status(400).json({ error: 'userId and coins are required' });
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(403).json({
+        success: false,
+        error: 'Direct recharge is disabled in production. Use Razorpay checkout.',
+      });
+    }
+    const authUserId = (req as any).authUserId as string;
+    const { coins, amountInr, paymentId } = req.body;
+    const targetUserId = authUserId;
+    const coinCount = Number(coins);
+    if (!Number.isFinite(coinCount) || coinCount <= 0) {
+      return res.status(400).json({ error: 'Valid positive coins amount is required' });
     }
 
     // Atomic transaction: update wallet balance + create ledger transaction
     const result = await prisma.$transaction(async (tx) => {
       const wallet = await tx.wallet.findUnique({
-        where: { userId },
+        where: { userId: targetUserId },
       });
 
       if (!wallet) {
@@ -74,7 +80,7 @@ walletRouter.post('/recharge', async (req, res) => {
         throw new Error('Wallet is currently frozen by administration');
       }
 
-      const newBalance = wallet.balance + Number(coins);
+      const newBalance = wallet.balance + coinCount;
 
       // 1. Update wallet
       const updatedWallet = await tx.wallet.update({
@@ -89,18 +95,29 @@ walletRouter.post('/recharge', async (req, res) => {
       const transaction = await tx.walletTransaction.create({
         data: {
           walletId: wallet.id,
+          userId: targetUserId,
           type: 'PURCHASE',
-          coins: Number(coins),
+          coins: coinCount,
           amountInr: amountInr ? Number(amountInr) : null,
           balanceAfter: newBalance,
           status: 'COMPLETED',
           referenceId: paymentId || `PAY-${Date.now()}`,
-          description: `Recharged ${coins} Coins via UPI`,
+          description: `Recharged ${coinCount} Coins via UPI`,
         },
       });
 
       return { updatedWallet, transaction };
     });
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`user_${targetUserId}`).emit('wallet:update', {
+        balance: result.updatedWallet.balance,
+        delta: coinCount,
+        reason: 'RECHARGE',
+        transaction: result.transaction,
+      });
+    }
 
     return res.json({
       success: true,
@@ -116,15 +133,12 @@ walletRouter.post('/recharge', async (req, res) => {
 /**
  * GET /api/v1/wallet/transactions?userId=...
  */
-walletRouter.get('/transactions', async (req, res) => {
+walletRouter.get('/transactions', requireAuth, async (req, res) => {
   try {
-    const { userId } = req.query;
-    if (!userId) {
-      return res.status(400).json({ error: 'userId is required' });
-    }
+    const userId = (req as any).authUserId as string;
 
     const wallet = await prisma.wallet.findUnique({
-      where: { userId: String(userId) },
+      where: { userId },
     });
 
     if (!wallet) {

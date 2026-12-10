@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -498,9 +497,12 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
   Widget _buildPendingReviewView() {
     final planName = _selectedPlan == 'MONTHLY_299' ? 'Monthly Creator Pass (₹299/mo)' : 'Annual VIP Creator (₹2,499/yr)';
 
-    return SingleChildScrollView(
-      physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+    return RefreshIndicator(
+      color: LinkUpTheme.primaryTeal,
+      onRefresh: _checkApplicationStatus,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
       child: Column(
         children: [
           const SizedBox(height: 10),
@@ -676,6 +678,7 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
           ),
         ],
       ),
+      ),
     );
   }
 
@@ -758,9 +761,12 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
   // View 3: Application Rejected View
   // ---------------------------------------------------------------------------
   Widget _buildRejectedView() {
-    return SingleChildScrollView(
-      physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.all(24),
+    return RefreshIndicator(
+      color: LinkUpTheme.primaryTeal,
+      onRefresh: _checkApplicationStatus,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+        padding: const EdgeInsets.all(24),
       child: Column(
         children: [
           const SizedBox(height: 20),
@@ -836,6 +842,7 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
             ),
           ),
         ],
+      ),
       ),
     );
   }
@@ -961,19 +968,13 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
                                   ),
                                 )
                               : (_profilePhoto.isNotEmpty
-                                  ? (_profilePhoto.startsWith('http')
-                                      ? Image.network(
-                                          _profilePhoto,
-                                          fit: BoxFit.cover,
-                                          errorBuilder: (context, error, stackTrace) =>
-                                              const Icon(Icons.person, size: 38, color: LinkUpTheme.primaryTeal),
-                                        )
-                                      : Image.file(
-                                          File(_profilePhoto),
-                                          fit: BoxFit.cover,
-                                          errorBuilder: (context, error, stackTrace) =>
-                                              const Icon(Icons.person, size: 38, color: LinkUpTheme.primaryTeal),
-                                        ))
+                                  ? AppImage(
+                                      path: _profilePhoto,
+                                      width: 72,
+                                      height: 72,
+                                      fit: BoxFit.cover,
+                                      errorWidget: const Icon(Icons.person, size: 38, color: LinkUpTheme.primaryTeal),
+                                    )
                                   : const Icon(Icons.person, size: 38, color: LinkUpTheme.primaryTeal)),
                         ),
                       ),
@@ -1060,21 +1061,13 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
                         width: double.infinity,
                         height: double.infinity,
                         color: const Color(0xFFE5E7EB),
-                        child: photo.startsWith('http')
-                            ? Image.network(
-                                photo,
-                                fit: BoxFit.cover,
-                                errorBuilder: (context, error, stackTrace) => const Center(
-                                  child: Icon(Icons.broken_image, color: Colors.grey),
-                                ),
-                              )
-                            : Image.file(
-                                File(photo),
-                                fit: BoxFit.cover,
-                                errorBuilder: (context, error, stackTrace) => const Center(
-                                  child: Icon(Icons.broken_image, color: Colors.grey),
-                                ),
-                              ),
+                        child: AppImage(
+                          path: photo,
+                          fit: BoxFit.cover,
+                          errorWidget: const Center(
+                            child: Icon(Icons.broken_image, color: Colors.grey),
+                          ),
+                        ),
                       ),
                     ),
                     Positioned(

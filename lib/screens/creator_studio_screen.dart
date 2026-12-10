@@ -8,6 +8,7 @@ import 'package:version1/screens/notification_center_screen.dart';
 import 'package:version1/screens/user_dating_profile_screen.dart';
 import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
+import 'package:version1/widgets/app_image.dart';
 
 class CreatorStudioScreen extends StatefulWidget {
   final int initialTabIndex;
@@ -21,6 +22,7 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
   bool _isLoading = true;
+  String? _loadError;
   Map<String, dynamic>? _studioData;
   bool _isOnline = true;
   bool _isTogglingOnline = false;
@@ -36,6 +38,7 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
   final Set<String> _processingRequestIds = {};
   StreamSubscription<Map<String, dynamic>>? _callRequestSub;
   StreamSubscription<Map<String, dynamic>>? _callEndedSub;
+  StreamSubscription<Map<String, dynamic>>? _walletUpdateSub;
 
   // Track invited users in current session
   final Set<String> _invitedUserIds = {};
@@ -51,11 +54,14 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
     _loadStudioStats();
 
     AppState.instance.addListener(_onAppStateChanged);
-    _callRequestSub = AppState.instance.onCallRequest.listen((_) {
-      if (mounted) _loadStudioStats();
+    _callRequestSub = AppState.instance.callRequestEventStream.listen((_) {
+      if (mounted) _loadStudioStats(silent: true);
     });
-    _callEndedSub = AppState.instance.onCallEnded.listen((_) {
-      if (mounted) _loadStudioStats();
+    _callEndedSub = AppState.instance.callEndedStream.listen((_) {
+      if (mounted) _loadStudioStats(silent: true);
+    });
+    _walletUpdateSub = AppState.instance.walletUpdateStream.listen((_) {
+      if (mounted) _loadStudioStats(silent: true);
     });
   }
 
@@ -68,6 +74,7 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
     AppState.instance.removeListener(_onAppStateChanged);
     _callRequestSub?.cancel();
     _callEndedSub?.cancel();
+    _walletUpdateSub?.cancel();
     _promoTimer?.cancel();
     _tabController.dispose();
     super.dispose();
@@ -96,13 +103,21 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
     });
   }
 
-  Future<void> _loadStudioStats() async {
-    setState(() => _isLoading = true);
+  Future<void> _loadStudioStats({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _isLoading = true;
+        _loadError = null;
+      });
+    }
     final appState = AppState.instance;
     final userId = appState.backendUserId;
 
     if (userId == null) {
-      setState(() => _isLoading = false);
+      setState(() {
+        _isLoading = false;
+        _loadError = 'Please sign in to access Creator Studio.';
+      });
       return;
     }
 
@@ -128,10 +143,15 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
       final rates = data['rates'] as Map<String, dynamic>?;
       setState(() {
         _studioData = data;
+        _loadError = null;
         _isOnline = data['isOnline'] == true;
         if (rates != null && rates['videoCallPrice'] != null) {
           _currentVideoRate = (rates['videoCallPrice'] as num?)?.toInt() ?? _currentVideoRate;
         }
+      });
+    } else if (_studioData == null) {
+      setState(() {
+        _loadError = res['error']?.toString() ?? 'Could not load Creator Studio stats.';
       });
     }
 
@@ -254,6 +274,7 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
 
       final targetAsCreator = CreatorModel(
         id: targetUserId,
+        userId: targetUserId,
         name: targetName,
         age: (fan['age'] is int) ? fan['age'] as int : int.tryParse('${fan['age'] ?? 22}') ?? 22,
         photoUrl: avatar,
@@ -279,6 +300,12 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
             isVideoCall: true,
             callId: res['callId'].toString(),
             isCaller: false,
+            agoraAppId: res['agoraAppId']?.toString(),
+            agoraChannel: res['agoraChannel']?.toString(),
+            agoraToken: res['agoraToken']?.toString(),
+            startedAt: res['startedAt'] != null ? DateTime.tryParse(res['startedAt'].toString()) : null,
+            endsAt: res['endsAt'] != null ? DateTime.tryParse(res['endsAt'].toString()) : null,
+            serverNow: res['serverNow'] != null ? DateTime.tryParse(res['serverNow'].toString()) : null,
           ),
         ),
       );
@@ -324,6 +351,8 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
     final int coinsEarned = (stats?['creatorCoinsEarned'] is int)
         ? stats!['creatorCoinsEarned'] as int
         : int.tryParse('${stats?['creatorCoinsEarned'] ?? 0}') ?? 0;
+    final int availableBalance = (stats?['availableBalance'] as num?)?.toInt() ?? coinsEarned;
+    final String availableInr = (availableBalance * AppState.instance.withdrawRateInrPerCoin).toStringAsFixed(2);
     final String inrEarned = stats?['totalEarningsInr']?.toString() ?? '0.00';
     final int totalCalls = (stats?['totalCalls'] is int)
         ? stats!['totalCalls'] as int
@@ -410,7 +439,51 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator(color: LinkUpTheme.primaryTeal))
-          : RefreshIndicator(
+          : _loadError != null && _studioData == null
+              ? RefreshIndicator(
+                  onRefresh: () => _loadStudioStats(),
+                  color: LinkUpTheme.primaryTeal,
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.all(24),
+                    children: [
+                      const SizedBox(height: 80),
+                      const Icon(Icons.cloud_off_rounded, size: 48, color: Color(0xFFDC2626)),
+                      const SizedBox(height: 14),
+                      Text(
+                        'Unable to Load Creator Studio',
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: LinkUpTheme.darkSlate,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        _loadError!,
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 13,
+                          color: const Color(0xFF64748B),
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      Center(
+                        child: ElevatedButton.icon(
+                          onPressed: () => _loadStudioStats(),
+                          icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+                          label: const Text('Retry', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: LinkUpTheme.primaryTeal,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              : RefreshIndicator(
               onRefresh: _loadStudioStats,
               color: LinkUpTheme.primaryTeal,
               child: ListView(
@@ -449,10 +522,12 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
                                   ),
                                   child: ClipOval(
                                     child: photoUrl.isNotEmpty
-                                        ? Image.network(
-                                            photoUrl,
+                                        ? AppImage(
+                                            path: photoUrl,
+                                            width: 58,
+                                            height: 58,
                                             fit: BoxFit.cover,
-                                            errorBuilder: (_, _, _) => _buildAvatarFallback(name),
+                                            errorWidget: _buildAvatarFallback(name),
                                           )
                                         : _buildAvatarFallback(name),
                                   ),
@@ -579,29 +654,36 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Row(
-                              children: [
-                                Container(
-                                  width: 9,
-                                  height: 9,
-                                  decoration: BoxDecoration(
-                                    color: _isOnline ? const Color(0xFF10B981) : const Color(0xFF94A3B8),
-                                    shape: BoxShape.circle,
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 9,
+                                    height: 9,
+                                    decoration: BoxDecoration(
+                                      color: _isOnline ? const Color(0xFF10B981) : const Color(0xFF94A3B8),
+                                      shape: BoxShape.circle,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  _isOnline
-                                      ? 'Online  |  Accepting Video Calls'
-                                      : 'Offline  |  Calls Paused',
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    color: LinkUpTheme.darkSlate,
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      _isOnline
+                                          ? 'Online  |  Accepting Video Calls'
+                                          : 'Offline  |  Calls Paused',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: LinkUpTheme.darkSlate,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
+                            const SizedBox(width: 8),
                             Switch.adaptive(
                               value: _isOnline,
                               activeTrackColor: LinkUpTheme.primaryTeal,
@@ -622,9 +704,9 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
                         child: _buildMetricCard(
                           icon: Icons.monetization_on_rounded,
                           iconColor: const Color(0xFF10B981),
-                          label: 'Total Earned',
+                          label: 'Total Lifetime Earned',
                           value: '$coinsEarned Coins',
-                          subValue: 'INR $inrEarned',
+                          subValue: 'INR $inrEarned • Avail: $availableBalance',
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -739,7 +821,7 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Payout UPI Account',
+                                'Available for Withdrawal • $availableBalance Coins (₹$availableInr)',
                                 style: GoogleFonts.plusJakartaSans(
                                   fontSize: 11.5,
                                   color: const Color(0xFF64748B),
@@ -761,7 +843,7 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
                           ),
                         ),
                         ElevatedButton(
-                          onPressed: () => _showWithdrawModal(coinsEarned, inrEarned),
+                          onPressed: () => _showWithdrawModal(availableBalance, availableInr),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: LinkUpTheme.primaryTeal,
                             elevation: 0,
@@ -907,10 +989,18 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
               name: targetName,
               age: targetAge,
               photoUrl: targetPhoto,
+              diamondsPerMin: (res['ratePerMin'] as num?)?.toInt() ?? _currentVideoRate,
             ),
             isVideoCall: true,
             callId: res['callId'].toString(),
             isCaller: false,
+            agoraAppId: res['agoraAppId']?.toString(),
+            agoraChannel: res['agoraChannel']?.toString(),
+            agoraToken: res['agoraToken']?.toString(),
+            startedAt: res['startedAt'] != null ? DateTime.tryParse(res['startedAt'].toString()) : null,
+            endsAt: res['endsAt'] != null ? DateTime.tryParse(res['endsAt'].toString()) : null,
+            serverNow: res['serverNow'] != null ? DateTime.tryParse(res['serverNow'].toString()) : null,
+            initialDurationSeconds: durationMinutes != null ? durationMinutes * 60 : null,
           ),
         ),
       );
@@ -1038,12 +1128,12 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
                           backgroundColor: const Color(0xFFCCFBF1),
                           child: ClipOval(
                             child: userPhoto.isNotEmpty
-                                ? Image.network(
-                                    userPhoto,
+                                ? AppImage(
+                                    path: userPhoto,
                                     width: 44,
                                     height: 44,
                                     fit: BoxFit.cover,
-                                    errorBuilder: (_, _, _) => _buildAvatarFallback(userName),
+                                    errorWidget: _buildAvatarFallback(userName),
                                   )
                                 : _buildAvatarFallback(userName),
                           ),
@@ -1188,12 +1278,12 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
                   backgroundColor: const Color(0xFFE0F2FE),
                   child: ClipOval(
                     child: callerAvatar.isNotEmpty
-                        ? Image.network(
-                            callerAvatar,
+                        ? AppImage(
+                            path: callerAvatar,
                             width: 42,
                             height: 42,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => _buildAvatarFallback(callerName),
+                            errorWidget: _buildAvatarFallback(callerName),
                           )
                         : _buildAvatarFallback(callerName),
                   ),
@@ -1362,12 +1452,12 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
                       backgroundColor: isFollow ? const Color(0xFFCCFBF1) : const Color(0xFFFDF2F8),
                       child: ClipOval(
                         child: avatar.isNotEmpty
-                            ? Image.network(
-                                avatar,
+                            ? AppImage(
+                                path: avatar,
                                 width: 46,
                                 height: 46,
                                 fit: BoxFit.cover,
-                                errorBuilder: (_, _, _) => _buildAvatarFallback(name),
+                                errorWidget: _buildAvatarFallback(name),
                               )
                             : _buildAvatarFallback(name),
                       ),
@@ -1482,313 +1572,20 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
   // ---------------------------------------------------------------------------
   // Payout Instant UPI Modal
   // ---------------------------------------------------------------------------
-  void _showWithdrawModal(int coinsEarned, String inrEarned) {
-    final upiController = TextEditingController(text: _studioData?['payoutUpiId'] ?? '');
-    final amountController = TextEditingController(text: inrEarned);
-    bool isSubmitting = false;
-
+  void _showWithdrawModal(int availableCoins, String availableInr) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            return Container(
-              padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 44,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFCBD5E1),
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF10B981).withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Icon(Icons.account_balance_wallet_rounded, color: Color(0xFF10B981), size: 24),
-                        ),
-                        const SizedBox(width: 12),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Instant UPI Payout',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w900,
-                                color: LinkUpTheme.darkSlate,
-                              ),
-                            ),
-                            Text(
-                              'Direct transfer to GPay / PhonePe / Paytm',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 11.5,
-                                color: const Color(0xFF64748B),
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Available Balance',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: const Color(0xFF64748B),
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                '$coinsEarned Coins',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w900,
-                                  color: LinkUpTheme.darkSlate,
-                                ),
-                              ),
-                            ],
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF10B981).withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              'INR $inrEarned',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w900,
-                                color: const Color(0xFF047857),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'UPI ID (VPA)',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w800,
-                        color: LinkUpTheme.darkSlate,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    TextField(
-                      controller: upiController,
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: LinkUpTheme.darkSlate,
-                      ),
-                      decoration: InputDecoration(
-                        hintText: 'e.g. yourname@okhdfcbank',
-                        hintStyle: GoogleFonts.plusJakartaSans(fontSize: 12, color: const Color(0xFF94A3B8)),
-                        prefixIcon: const Icon(Icons.alternate_email_rounded, color: LinkUpTheme.primaryTeal, size: 18),
-                        filled: true,
-                        fillColor: const Color(0xFFF8FAFC),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(color: LinkUpTheme.primaryTeal, width: 1.5),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      'Withdrawal Amount (INR)',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w800,
-                        color: LinkUpTheme.darkSlate,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    TextField(
-                      controller: amountController,
-                      keyboardType: TextInputType.number,
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
-                        color: LinkUpTheme.primaryTeal,
-                      ),
-                      decoration: InputDecoration(
-                        prefixIcon: const Icon(Icons.currency_rupee_rounded, color: LinkUpTheme.primaryTeal, size: 18),
-                        filled: true,
-                        fillColor: const Color(0xFFF8FAFC),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(color: LinkUpTheme.primaryTeal, width: 1.5),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        _buildWithdrawChip('${AppState.instance.minWithdrawInr}', () => setModalState(() => amountController.text = '${AppState.instance.minWithdrawInr}')),
-                        _buildWithdrawChip('1000', () => setModalState(() => amountController.text = '1000')),
-                        _buildWithdrawChip('All ($inrEarned)', () => setModalState(() => amountController.text = inrEarned)),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 48,
-                      child: ElevatedButton(
-                        onPressed: isSubmitting
-                            ? null
-                            : () async {
-                                final upi = upiController.text.trim();
-                                final amtInr = double.tryParse(amountController.text.trim()) ?? 0;
-                                final rate = AppState.instance.withdrawRateInrPerCoin;
-                                final coins = rate > 0 ? (amtInr / rate).round() : 0;
-                                if (upi.isEmpty || !upi.contains('@')) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        'Please enter a valid UPI ID (e.g. name@upi)',
-                                        style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
-                                      ),
-                                      backgroundColor: const Color(0xFFEF4444),
-                                    ),
-                                  );
-                                  return;
-                                }
-                                if (coins <= 0 || amtInr < AppState.instance.minWithdrawInr) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        'Minimum withdrawal is ₹${AppState.instance.minWithdrawInr}',
-                                        style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
-                                      ),
-                                      backgroundColor: const Color(0xFFEF4444),
-                                    ),
-                                  );
-                                  return;
-                                }
-                                setModalState(() => isSubmitting = true);
-                                final res = await ApiService.instance.requestWithdrawal(
-                                  coins: coins,
-                                  upiId: upi,
-                                );
-                                if (!mounted) return;
-                                if (res['success'] == true) {
-                                  if (ctx.mounted) Navigator.pop(ctx);
-                                  _loadStudioStats();
-                                  AppState.instance.syncWalletFromBackend();
-                                  if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          'Withdrawal request of $coins Coins (₹${amtInr.toStringAsFixed(0)}) submitted to $upi.',
-                                          style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
-                                        ),
-                                        backgroundColor: const Color(0xFF059669),
-                                        behavior: SnackBarBehavior.floating,
-                                      ),
-                                    );
-                                  }
-                                } else {
-                                  setModalState(() => isSubmitting = false);
-                                  if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          res['error']?.toString() ?? 'Withdrawal failed.',
-                                          style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
-                                        ),
-                                        backgroundColor: const Color(0xFFEF4444),
-                                      ),
-                                    );
-                                  }
-                                }
-                              },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF10B981),
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                        child: Text(
-                          'Confirm & Withdraw',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-
-  Widget _buildWithdrawChip(String label, VoidCallback onTap) {
-    return ActionChip(
-      label: Text(
-        label,
-        style: GoogleFonts.plusJakartaSans(
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-          color: const Color(0xFF334155),
-        ),
+      builder: (ctx) => _WithdrawModalSheet(
+        initialUpiId: _studioData?['payoutUpiId']?.toString() ?? '',
+        availableCoins: availableCoins,
+        availableInr: availableInr,
+        onSubmitted: () {
+          _loadStudioStats();
+          AppState.instance.syncWalletFromBackend();
+        },
       ),
-      backgroundColor: const Color(0xFFF1F5F9),
-      side: const BorderSide(color: Color(0xFFE2E8F0)),
-      onPressed: onTap,
     );
   }
 
@@ -1819,13 +1616,18 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
                 ),
                 child: Icon(icon, color: iconColor, size: 18),
               ),
-              const Spacer(),
-              Text(
-                label,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF64748B),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  label,
+                  textAlign: TextAlign.right,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF64748B),
+                  ),
                 ),
               ),
             ],
@@ -1861,6 +1663,341 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
       child: Text(
         initial,
         style: GoogleFonts.plusJakartaSans(fontSize: 20, fontWeight: FontWeight.w900, color: Colors.white),
+      ),
+    );
+  }
+}
+
+class _WithdrawModalSheet extends StatefulWidget {
+  final String initialUpiId;
+  final int availableCoins;
+  final String availableInr;
+  final VoidCallback onSubmitted;
+
+  const _WithdrawModalSheet({
+    required this.initialUpiId,
+    required this.availableCoins,
+    required this.availableInr,
+    required this.onSubmitted,
+  });
+
+  @override
+  State<_WithdrawModalSheet> createState() => _WithdrawModalSheetState();
+}
+
+class _WithdrawModalSheetState extends State<_WithdrawModalSheet> {
+  late final TextEditingController _upiController;
+  late final TextEditingController _amountController;
+  bool _isSubmitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _upiController = TextEditingController(text: widget.initialUpiId);
+    _amountController = TextEditingController(text: widget.availableInr);
+  }
+
+  @override
+  void dispose() {
+    _upiController.dispose();
+    _amountController.dispose();
+    super.dispose();
+  }
+
+  Widget _buildWithdrawChip(String label, VoidCallback onTap) {
+    return ActionChip(
+      label: Text(
+        label,
+        style: GoogleFonts.plusJakartaSans(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: const Color(0xFF334155),
+        ),
+      ),
+      backgroundColor: const Color(0xFFF1F5F9),
+      side: const BorderSide(color: Color(0xFFE2E8F0)),
+      onPressed: onTap,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 12, 20, MediaQuery.of(context).padding.bottom + 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 44,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFCBD5E1),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF10B981).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(Icons.account_balance_wallet_rounded, color: Color(0xFF10B981), size: 24),
+                ),
+                const SizedBox(width: 12),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Instant UPI Payout',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w900,
+                        color: LinkUpTheme.darkSlate,
+                      ),
+                    ),
+                    Text(
+                      'Direct transfer to GPay / PhonePe / Paytm',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 11.5,
+                        color: const Color(0xFF64748B),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Available for Withdrawal',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF64748B),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${widget.availableCoins} Coins',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          color: LinkUpTheme.darkSlate,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF10B981).withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'INR ${widget.availableInr}',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w900,
+                        color: const Color(0xFF047857),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'UPI ID (VPA)',
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+                color: LinkUpTheme.darkSlate,
+              ),
+            ),
+            const SizedBox(height: 6),
+            TextField(
+              controller: _upiController,
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: LinkUpTheme.darkSlate,
+              ),
+              decoration: InputDecoration(
+                hintText: 'e.g. yourname@okhdfcbank',
+                hintStyle: GoogleFonts.plusJakartaSans(fontSize: 12, color: const Color(0xFF94A3B8)),
+                prefixIcon: const Icon(Icons.alternate_email_rounded, color: LinkUpTheme.primaryTeal, size: 18),
+                filled: true,
+                fillColor: const Color(0xFFF8FAFC),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: LinkUpTheme.primaryTeal, width: 1.5),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'Withdrawal Amount (INR)',
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+                color: LinkUpTheme.darkSlate,
+              ),
+            ),
+            const SizedBox(height: 6),
+            TextField(
+              controller: _amountController,
+              keyboardType: TextInputType.number,
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 16,
+                fontWeight: FontWeight.w900,
+                color: LinkUpTheme.primaryTeal,
+              ),
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.currency_rupee_rounded, color: LinkUpTheme.primaryTeal, size: 18),
+                filled: true,
+                fillColor: const Color(0xFFF8FAFC),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: LinkUpTheme.primaryTeal, width: 1.5),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              children: [
+                _buildWithdrawChip('${AppState.instance.minWithdrawInr}', () => setState(() => _amountController.text = '${AppState.instance.minWithdrawInr}')),
+                _buildWithdrawChip('1000', () => setState(() => _amountController.text = '1000')),
+                _buildWithdrawChip('All (${widget.availableInr})', () => setState(() => _amountController.text = widget.availableInr)),
+              ],
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: ElevatedButton(
+                onPressed: _isSubmitting
+                    ? null
+                    : () async {
+                        final upi = _upiController.text.trim();
+                        final amtInr = double.tryParse(_amountController.text.trim()) ?? 0;
+                        final rate = AppState.instance.withdrawRateInrPerCoin;
+                        final coins = rate > 0 ? (amtInr / rate).round() : 0;
+                        if (upi.isEmpty || !upi.contains('@')) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Please enter a valid UPI ID (e.g. name@upi)',
+                                style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+                              ),
+                              backgroundColor: const Color(0xFFEF4444),
+                            ),
+                          );
+                          return;
+                        }
+                        if (coins <= 0 || amtInr < AppState.instance.minWithdrawInr) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Minimum withdrawal is ₹${AppState.instance.minWithdrawInr}',
+                                style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+                              ),
+                              backgroundColor: const Color(0xFFEF4444),
+                            ),
+                          );
+                          return;
+                        }
+                        setState(() => _isSubmitting = true);
+                        final res = await ApiService.instance.requestWithdrawal(
+                          coins: coins,
+                          upiId: upi,
+                        );
+                        if (!mounted) return;
+                        if (res['success'] == true) {
+                          final messenger = ScaffoldMessenger.of(this.context);
+                          Navigator.pop(this.context);
+                          widget.onSubmitted();
+                          messenger.showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Withdrawal request of $coins Coins (₹${amtInr.toStringAsFixed(0)}) submitted to $upi.',
+                                style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+                              ),
+                              backgroundColor: const Color(0xFF059669),
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        } else {
+                          setState(() => _isSubmitting = false);
+                          ScaffoldMessenger.of(this.context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                res['error']?.toString() ?? 'Withdrawal failed.',
+                                style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+                              ),
+                              backgroundColor: const Color(0xFFEF4444),
+                            ),
+                          );
+                        }
+                      },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF10B981),
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                child: _isSubmitting
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                      )
+                    : Text(
+                        'Confirm & Withdraw',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

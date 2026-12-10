@@ -6,6 +6,7 @@ import 'package:version1/models/creator_model.dart';
 import 'package:version1/screens/active_call_screen.dart';
 import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
+import 'package:version1/widgets/app_image.dart';
 import 'package:version1/widgets/profile_safety_widgets.dart';
 
 class UserDatingProfileScreen extends StatefulWidget {
@@ -186,6 +187,7 @@ class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
       final photos = _extractPhotos();
       final targetAsCreator = CreatorModel(
         id: targetUserId,
+        userId: targetUserId,
         name: targetName,
         age: (widget.fan['age'] is int)
             ? widget.fan['age'] as int
@@ -216,6 +218,12 @@ class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
             isVideoCall: true,
             callId: res['callId'].toString(),
             isCaller: false,
+            agoraAppId: res['agoraAppId']?.toString(),
+            agoraChannel: res['agoraChannel']?.toString(),
+            agoraToken: res['agoraToken']?.toString(),
+            startedAt: res['startedAt'] != null ? DateTime.tryParse(res['startedAt'].toString()) : null,
+            endsAt: res['endsAt'] != null ? DateTime.tryParse(res['endsAt'].toString()) : null,
+            serverNow: res['serverNow'] != null ? DateTime.tryParse(res['serverNow'].toString()) : null,
           ),
         ),
       );
@@ -375,10 +383,10 @@ class _UserDatingProfileScreenState extends State<UserDatingProfileScreen> {
                           itemCount: photos.length,
                           onPageChanged: (idx) => setState(() => _currentPhotoIndex = idx),
                           itemBuilder: (context, idx) {
-                            return Image.network(
-                              photos[idx],
+                            return AppImage(
+                              path: photos[idx],
                               fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) => _buildHeroFallback(name),
+                              errorWidget: _buildHeroFallback(name),
                             );
                           },
                         )

@@ -150,6 +150,20 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
     return '$dialCode $number';
   }
 
+  String _friendlyNetworkError(Object error, {required String fallback}) {
+    final msg = error.toString();
+    final lower = msg.toLowerCase();
+    if (lower.contains('socketexception') ||
+        lower.contains('failed host lookup') ||
+        lower.contains('connection') ||
+        lower.contains('network') ||
+        lower.contains('timeout') ||
+        lower.contains('clientexception')) {
+      return 'Network error. Please check your internet connection and try again.';
+    }
+    return fallback;
+  }
+
   Future<void> _handleSendOtp() async {
     if (!_isPhoneValid || _isSendingOtp) return;
 
@@ -163,7 +177,10 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
       final identifier = '${_selectedCountry.dialCode}${_phoneController.text.trim()}'.replaceAll('+', '');
       final msgRes = await OTPWidget.sendOTP({'identifier': identifier});
       if (msgRes == null || msgRes['type']?.toString() != 'success') {
-        throw Exception(msgRes?['message']?.toString() ?? 'Failed to send OTP');
+        final serverMsg = msgRes?['message']?.toString();
+        throw Exception(
+          (serverMsg != null && serverMsg.trim().isNotEmpty) ? serverMsg : 'Failed to send OTP',
+        );
       }
       _msg91ReqId = msgRes['message']?.toString();
 
@@ -195,8 +212,8 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
           backgroundColor: const Color(0xFF00A896),
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          content: Row(
-            children: const [
+          content: const Row(
+            children: [
               Icon(Icons.check_circle_rounded, color: Colors.white),
               SizedBox(width: 10),
               Expanded(
@@ -214,14 +231,18 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
       setState(() {
         _isSendingOtp = false;
       });
+      final errText = _friendlyNetworkError(
+        e,
+        fallback: 'Failed to send verification code. Please try again.',
+      );
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: Colors.redAccent,
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          content: const Text(
-            'Failed to send code. Please try again.',
-            style: TextStyle(fontWeight: FontWeight.w600),
+          content: Text(
+            errText,
+            style: const TextStyle(fontWeight: FontWeight.w600),
           ),
         ),
       );
@@ -352,9 +373,12 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
 
       if (res['success'] != true || res['user'] == null) {
         if (!mounted) return;
+        final rawErr = res['error']?.toString() ?? '';
         setState(() {
           _isVerifyingOtp = false;
-          _otpErrorMessage = res['error']?.toString() ?? 'Invalid or expired OTP code';
+          _otpErrorMessage = rawErr.isNotEmpty
+              ? _friendlyNetworkError(rawErr, fallback: rawErr)
+              : 'Invalid or expired OTP code';
         });
         return;
       }
@@ -419,7 +443,10 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
       if (!mounted) return;
       setState(() {
         _isVerifyingOtp = false;
-        _otpErrorMessage = 'Invalid or expired verification code. Try again.';
+        _otpErrorMessage = _friendlyNetworkError(
+          e,
+          fallback: 'Invalid or expired verification code. Try again.',
+        );
       });
     }
   }
@@ -442,10 +469,17 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
                   c.dialCode.contains(query);
             }).toList();
 
-            return Container(
-              height: MediaQuery.of(context).size.height * 0.65,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-              child: Column(
+            return SafeArea(
+              top: false,
+              child: Container(
+                height: MediaQuery.of(context).size.height * 0.68,
+                padding: EdgeInsets.only(
+                  left: 20,
+                  right: 20,
+                  top: 16,
+                  bottom: MediaQuery.of(context).viewInsets.bottom + 16,
+                ),
+                child: Column(
                 children: [
                   Center(
                     child: Container(
@@ -545,6 +579,7 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
                   ),
                 ],
               ),
+              ),
             );
           },
         );
@@ -553,28 +588,37 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
   }
 
   void _onOtpDigitChanged(int index, String value) {
-    if (value.length > 1) {
-      final digits = value.replaceAll(RegExp(r'\D'), '');
+    final digits = value.replaceAll(RegExp(r'\D'), '');
+    if (digits.length > 1) {
       if (digits.length >= 6) {
         for (int i = 0; i < 6; i++) {
-          _otpControllers[i].text = digits[i];
+          _otpControllers[i].value = TextEditingValue(
+            text: digits[i],
+            selection: const TextSelection.collapsed(offset: 1),
+          );
         }
-        _otpFocusNodes[5].requestFocus();
-        setState(() {});
+        _otpFocusNodes[5].unfocus();
+        setState(() => _otpErrorMessage = null);
         return;
       } else {
-        _otpControllers[index].text = value.substring(value.length - 1);
+        final lastDigit = digits.substring(digits.length - 1);
+        _otpControllers[index].value = TextEditingValue(
+          text: lastDigit,
+          selection: const TextSelection.collapsed(offset: 1),
+        );
       }
     }
 
-    if (value.isNotEmpty) {
+    if (digits.isNotEmpty) {
       if (index < 5) {
         _otpFocusNodes[index + 1].requestFocus();
       } else {
         _otpFocusNodes[index].unfocus();
       }
+    } else if (index > 0) {
+      _otpFocusNodes[index - 1].requestFocus();
     }
-    setState(() {});
+    setState(() => _otpErrorMessage = null);
   }
 
   @override
@@ -1002,60 +1046,66 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
 
           SizedBox(height: (height * 0.045).clamp(28.0, 42.0)),
 
-          // 6 OTP Digit Boxes
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: List.generate(6, (index) {
-              final isFilled = _otpControllers[index].text.isNotEmpty;
-              final isFocused = _otpFocusNodes[index].hasFocus;
+          // 6 OTP Digit Boxes (Responsive Expanded layout safe on 320px-360px)
+          AutofillGroup(
+            child: Row(
+              children: List.generate(6, (index) {
+                final isFilled = _otpControllers[index].text.isNotEmpty;
+                final isFocused = _otpFocusNodes[index].hasFocus;
 
-              return Container(
-                width: 48,
-                height: 58,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFCFDFD),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: isFocused
-                        ? const Color(0xFF00A896)
-                        : (isFilled
-                            ? const Color(0xFF0F2B32)
-                            : const Color(0xFFE2EAEF)),
-                    width: isFocused ? 1.8 : 1.2,
-                  ),
-                  boxShadow: [
-                    if (isFocused)
-                      BoxShadow(
-                        color: const Color(0xFF00A896).withValues(alpha: 0.16),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
+                return Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(right: index < 5 ? 6.0 : 0.0),
+                    child: Container(
+                      height: 56,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFCFDFD),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: isFocused
+                              ? const Color(0xFF00A896)
+                              : (isFilled
+                                  ? const Color(0xFF0F2B32)
+                                  : const Color(0xFFE2EAEF)),
+                          width: isFocused ? 1.8 : 1.2,
+                        ),
+                        boxShadow: [
+                          if (isFocused)
+                            BoxShadow(
+                              color: const Color(0xFF00A896).withValues(alpha: 0.16),
+                              blurRadius: 8,
+                              offset: const Offset(0, 2),
+                            ),
+                        ],
                       ),
-                  ],
-                ),
-                child: Center(
-                  child: TextFormField(
-                    controller: _otpControllers[index],
-                    focusNode: _otpFocusNodes[index],
-                    keyboardType: TextInputType.number,
-                    textAlign: TextAlign.center,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF0F2B32),
+                      child: Center(
+                        child: TextFormField(
+                          controller: _otpControllers[index],
+                          focusNode: _otpFocusNodes[index],
+                          keyboardType: TextInputType.number,
+                          textAlign: TextAlign.center,
+                          autofillHints: const [AutofillHints.oneTimeCode],
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFF0F2B32),
+                          ),
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                          ],
+                          decoration: const InputDecoration(
+                            border: InputBorder.none,
+                            counterText: '',
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                          onChanged: (val) => _onOtpDigitChanged(index, val),
+                        ),
+                      ),
                     ),
-                    inputFormatters: [
-                      LengthLimitingTextInputFormatter(1),
-                      FilteringTextInputFormatter.digitsOnly,
-                    ],
-                    decoration: const InputDecoration(
-                      border: InputBorder.none,
-                      counterText: '',
-                    ),
-                    onChanged: (val) => _onOtpDigitChanged(index, val),
                   ),
-                ),
-              );
-            }),
+                );
+              }),
+            ),
           ),
 
           if (_otpErrorMessage != null) ...[

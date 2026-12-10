@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/constants/svg_assets.dart';
 import 'package:version1/screens/become_creator_screen.dart';
@@ -8,6 +9,7 @@ import 'package:version1/screens/notification_settings_screen.dart';
 import 'package:version1/screens/recharge_packages_sheet.dart';
 import 'package:version1/screens/user_dating_profile_screen.dart';
 import 'package:version1/screens/welcome_screen.dart';
+import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
 import 'package:version1/widgets/coin_icon.dart';
 import 'package:version1/widgets/app_image.dart';
@@ -20,12 +22,29 @@ class ProfileSelfScreen extends StatefulWidget {
 }
 
 class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
+  int? _blockedCount;
+  bool _updatingPushPref = false;
+
   @override
   void initState() {
     super.initState();
     final appState = AppState.instance;
-    if (appState.backendUserId != null && appState.userProfile.name.isEmpty) {
-      appState.syncUserProfileFromBackend();
+    if (appState.backendUserId != null) {
+      if (appState.userProfile.name.isEmpty) {
+        appState.syncUserProfileFromBackend();
+      }
+      appState.loadNotificationPrefs();
+      _refreshBlockedCount();
+    }
+  }
+
+  Future<void> _refreshBlockedCount() async {
+    final res = await ApiService.instance.getBlockedUsers();
+    if (!mounted) return;
+    if (res['success'] == true && res['data'] is List) {
+      setState(() {
+        _blockedCount = (res['data'] as List).length;
+      });
     }
   }
 
@@ -56,146 +75,7 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        final txns = appState.transactions;
-        return Container(
-          height: MediaQuery.of(context).size.height * 0.75,
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-          ),
-          child: Column(
-            children: [
-              Container(
-                width: 44,
-                height: 4,
-                margin: const EdgeInsets.only(top: 12, bottom: 8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE5E7EB),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Transaction History',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: const Color(0xFF0F2B32),
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close_rounded, color: Color(0xFF6B7280)),
-                      onPressed: () => Navigator.pop(ctx),
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(height: 1, color: Color(0xFFE5E7EB)),
-              Expanded(
-                child: txns.isEmpty
-                    ? Center(
-                        child: Text(
-                          'No transactions yet',
-                          style: GoogleFonts.plusJakartaSans(
-                            color: const Color(0xFF9CA3AF),
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      )
-                    : ListView.separated(
-                        padding: const EdgeInsets.all(16),
-                        itemCount: txns.length,
-                        separatorBuilder: (context, index) => const SizedBox(height: 10),
-                        itemBuilder: (context, i) {
-                          final txn = txns[i];
-                          final isCredit = txn.isCredit;
-                          return Container(
-                            padding: const EdgeInsets.all(14),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF9FAFB),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: const Color(0xFFE5E7EB)),
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 40,
-                                  height: 40,
-                                  decoration: BoxDecoration(
-                                    color: isCredit
-                                        ? const Color(0xFFE8F5E9)
-                                        : const Color(0xFFFFF3E0),
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Icon(
-                                    isCredit
-                                        ? Icons.arrow_downward_rounded
-                                        : Icons.arrow_upward_rounded,
-                                    color: isCredit
-                                        ? const Color(0xFF2E7D32)
-                                        : const Color(0xFFE65100),
-                                    size: 20,
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        txn.description,
-                                        style: GoogleFonts.plusJakartaSans(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w700,
-                                          color: const Color(0xFF111111),
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      const SizedBox(height: 3),
-                                      Text(
-                                        txn.status,
-                                        style: GoogleFonts.plusJakartaSans(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600,
-                                          color: const Color(0xFF6B7280),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const CoinIcon(size: 13),
-                                    const SizedBox(width: 3),
-                                    Text(
-                                      '${isCredit ? '+' : '-'}${txn.coins}',
-                                      style: GoogleFonts.plusJakartaSans(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w800,
-                                        color: isCredit
-                                            ? const Color(0xFF007A78)
-                                            : const Color(0xFFDC2626),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-              ),
-            ],
-          ),
-        );
-      },
+      builder: (_) => _TransactionHistorySheet(appState: appState),
     );
   }
 
@@ -385,266 +265,29 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
     );
   }
 
-  void _showBlockedUsersSheet(AppState appState) {
-    showModalBottomSheet(
+  Future<void> _showBlockedUsersSheet(AppState appState) async {
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            final blocked = appState.userProfile.blockedUsers;
-            return Container(
-              height: MediaQuery.of(context).size.height * 0.6,
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-              ),
-              child: Column(
-                children: [
-                  Container(
-                    width: 44,
-                    height: 4,
-                    margin: const EdgeInsets.only(top: 12, bottom: 8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE5E7EB),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Blocked Users (${blocked.length})',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800,
-                            color: const Color(0xFF0F2B32),
-                          ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.close_rounded),
-                          onPressed: () => Navigator.pop(ctx),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Divider(height: 1, color: Color(0xFFE5E7EB)),
-                  Expanded(
-                    child: blocked.isEmpty
-                        ? Center(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.shield_outlined,
-                                  size: 48,
-                                  color: Color(0xFF007A78),
-                                ),
-                                const SizedBox(height: 10),
-                                Text(
-                                  'No blocked users',
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                    color: const Color(0xFF111111),
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  'Users you block will appear here.',
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 12,
-                                    color: const Color(0xFF6B7280),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          )
-                        : ListView.separated(
-                            padding: const EdgeInsets.all(16),
-                            itemCount: blocked.length,
-                            separatorBuilder: (context, index) => const Divider(color: Color(0xFFE5E7EB)),
-                            itemBuilder: (context, i) {
-                              final name = blocked[i];
-                              return ListTile(
-                                leading: CircleAvatar(
-                                  backgroundColor: const Color(0xFFF0FAF8),
-                                  child: Text(
-                                    name.isNotEmpty ? name[0] : 'U',
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontWeight: FontWeight.w800,
-                                      color: const Color(0xFF007A78),
-                                    ),
-                                  ),
-                                ),
-                                title: Text(
-                                  name,
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                trailing: TextButton(
-                                  onPressed: () {
-                                    appState.unblockUser(name);
-                                    setSheetState(() {});
-                                  },
-                                  child: Text(
-                                    'Unblock',
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontWeight: FontWeight.w700,
-                                      color: const Color(0xFF007A78),
-                                    ),
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
+      builder: (_) => _BlockedUsersSheet(
+        onCountChanged: (count) {
+          if (mounted) {
+            setState(() => _blockedCount = count);
+          }
+        },
+      ),
     );
+    _refreshBlockedCount();
   }
 
   void _showReportDialog() {
-    String selectedReason = 'Fake Profile / Impersonation';
-    final controller = TextEditingController();
-
-    showModalBottomSheet(
+    final parentMessenger = ScaffoldMessenger.of(context);
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setModalState) => Container(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-            left: 20,
-            right: 20,
-            top: 16,
-          ),
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 44,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFE5E7EB),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Report a Problem / Content',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: const Color(0xFF0F2B32),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Our safety team reviews all reports 24/7.',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 12.5,
-                  color: const Color(0xFF6B7280),
-                ),
-              ),
-              const SizedBox(height: 16),
-              ...[
-                'Fake Profile / Impersonation',
-                'Harassment / Inappropriate Behavior',
-                'Spam / Scam / Financial Fraud',
-                'Payment or Coins Issue',
-                'Other safety issue',
-              ].map(
-                (reason) {
-                  final isSelected = selectedReason == reason;
-                  return InkWell(
-                    onTap: () => setModalState(() => selectedReason = reason),
-                    borderRadius: BorderRadius.circular(12),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-                      child: Row(
-                        children: [
-                          Icon(
-                            isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
-                            color: isSelected ? const Color(0xFF007A78) : const Color(0xFF9CA3AF),
-                            size: 20,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              reason,
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 13.5,
-                                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                                color: isSelected ? const Color(0xFF0F2B32) : const Color(0xFF4B5563),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: controller,
-                maxLines: 2,
-                decoration: InputDecoration(
-                  hintText: 'Additional details (optional)...',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-                ),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: ElevatedButton(
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          'Thank you. Your report has been submitted to the safety team.',
-                          style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
-                        ),
-                        backgroundColor: const Color(0xFF007A78),
-                      ),
-                    );
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF007A78),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                  child: Text(
-                    'Submit Report',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+      builder: (_) => _SupportReportSheet(parentMessenger: parentMessenger),
     );
   }
 
@@ -685,8 +328,8 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
             const SizedBox(height: 12),
             ...[
               {'code': 'en', 'title': 'English'},
-              {'code': 'ta', 'title': 'à®¤à®®à®¿à®´à¯ (Tamil)'},
-              {'code': 'hi', 'title': 'à¤¹à¤¿à¤‚à¤¦à¥€ (Hindi)'},
+              {'code': 'ta', 'title': 'தமிழ் (Tamil)'},
+              {'code': 'hi', 'title': 'हिन्दी (Hindi)'},
             ].map(
               (item) {
                 final isSelected = currentLang == item['title'];
@@ -715,63 +358,91 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
   }
 
   void _showHelpSupportSheet() {
+    final parentMessenger = ScaffoldMessenger.of(context);
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        padding: const EdgeInsets.all(22),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE5E7EB),
-                  borderRadius: BorderRadius.circular(2),
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Container(
+          padding: const EdgeInsets.all(22),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE5E7EB),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Help & 24/7 Support',
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-                color: const Color(0xFF0F2B32),
+              const SizedBox(height: 16),
+              Text(
+                'Help & 24/7 Support',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: const Color(0xFF0F2B32),
+                ),
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'We are here to assist you with wallet, video calls, and safety.',
-              style: GoogleFonts.plusJakartaSans(fontSize: 12.5, color: const Color(0xFF6B7280)),
-            ),
-            const SizedBox(height: 16),
-            ListTile(
-              leading: const Icon(Icons.email_outlined, color: Color(0xFF007A78)),
-              title: Text('Email Support', style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700)),
-              subtitle: const Text('support@linkupapp.in · 2 hour response'),
-              onTap: () => Navigator.pop(ctx),
-            ),
-            ListTile(
-              leading: const Icon(Icons.chat_bubble_outline_rounded, color: Color(0xFF007A78)),
-              title: Text('Live Help Chat', style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700)),
-              subtitle: const Text('Connect with a support agent instantly'),
-              onTap: () => Navigator.pop(ctx),
-            ),
-            ListTile(
-              leading: const Icon(Icons.help_center_outlined, color: Color(0xFF007A78)),
-              title: Text('Frequently Asked Questions', style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700)),
-              subtitle: const Text('Coins, booking sessions, refunds & privacy'),
-              onTap: () => Navigator.pop(ctx),
-            ),
-          ],
+              const SizedBox(height: 6),
+              Text(
+                'We are here to assist you with wallet, video calls, and safety.',
+                style: GoogleFonts.plusJakartaSans(fontSize: 12.5, color: const Color(0xFF6B7280)),
+              ),
+              const SizedBox(height: 16),
+              ListTile(
+                leading: const Icon(Icons.email_outlined, color: Color(0xFF007A78)),
+                title: Text('Email Support', style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700)),
+                subtitle: const Text('support@linkupapp.in · Tap to copy'),
+                onTap: () {
+                  Clipboard.setData(const ClipboardData(text: 'support@linkupapp.in'));
+                  Navigator.pop(ctx);
+                  parentMessenger.showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'Support email copied: support@linkupapp.in',
+                        style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+                      ),
+                      backgroundColor: const Color(0xFF007A78),
+                    ),
+                  );
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.flag_outlined, color: Color(0xFF007A78)),
+                title: Text('Report an Issue', style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700)),
+                subtitle: const Text('Prepare a structured issue report for support'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _showReportDialog();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.help_center_outlined, color: Color(0xFF007A78)),
+                title: Text('Frequently Asked Questions', style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700)),
+                subtitle: const Text('Coins, 3/5/10-min call sessions, refunds & privacy'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _showTermsDialog(
+                    'Frequently Asked Questions',
+                    '1. Video Calls & Sessions: Request a 3, 5, or 10-minute session with any online creator. Calls are billed per minute and end automatically when the selected duration or balance ends.\n\n'
+                    '2. Coins & Wallet: Recharge via Razorpay in the Wallet tab. Unused coins stay safely in your wallet.\n\n'
+                    '3. Safety & Blocking: You can block or report any user directly from their profile or during a call. Unblock anytime from Profile -> Blocked Users.\n\n'
+                    '4. Need more help? Email support@linkupapp.in with your registered phone/email.',
+                  );
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1092,8 +763,17 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
               ),
             ],
           ),
-          body: ListView(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+          body: RefreshIndicator(
+            onRefresh: () async {
+              await Future.wait([
+                appState.syncUserProfileFromBackend(),
+                appState.loadNotificationPrefs(),
+                _refreshBlockedCount(),
+              ]);
+            },
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
             children: [
               // ==========================================
               // 1. TOP PROFILE AVATAR & BASIC INFO
@@ -2180,7 +1860,7 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
                         ),
                       ),
                       subtitle: Text(
-                        '${profile.blockedUsers.length} users blocked',
+                        '${_blockedCount ?? profile.blockedUsers.length} users blocked',
                         style: GoogleFonts.plusJakartaSans(
                           fontSize: 11.5,
                           color: const Color(0xFF6B7280),
@@ -2245,11 +1925,50 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
                     ),
                   ),
                   trailing: CupertinoSwitch(
-                    value: profile.notificationsEnabled,
+                    value: appState.backendUserId != null
+                        ? (appState.notificationPrefs.callsEnabled ||
+                            appState.notificationPrefs.followsEnabled ||
+                            appState.notificationPrefs.likesEnabled ||
+                            appState.notificationPrefs.callRequestsEnabled ||
+                            appState.notificationPrefs.payoutsEnabled ||
+                            appState.notificationPrefs.walletEnabled)
+                        : profile.notificationsEnabled,
                     activeTrackColor: const Color(0xFF007A78),
-                    onChanged: (val) {
-                      appState.saveOnboardingDraft(profile.copyWith(notificationsEnabled: val));
-                    },
+                    onChanged: _updatingPushPref
+                        ? null
+                        : (val) async {
+                            final messenger = ScaffoldMessenger.of(context);
+                            setState(() => _updatingPushPref = true);
+                            appState.saveOnboardingDraft(profile.copyWith(notificationsEnabled: val));
+                            if (appState.backendUserId != null) {
+                              final prefs = appState.notificationPrefs;
+                              final ok = await appState.updateNotificationPrefs(
+                                prefs.copyWith(
+                                  callsEnabled: val,
+                                  followsEnabled: val,
+                                  likesEnabled: val,
+                                  callRequestsEnabled: val,
+                                  payoutsEnabled: val,
+                                  walletEnabled: val,
+                                ),
+                              );
+                              if (!mounted) return;
+                              if (!ok) {
+                                appState.saveOnboardingDraft(
+                                  profile.copyWith(notificationsEnabled: !val),
+                                );
+                                messenger.showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Could not update push notification preferences.'),
+                                    backgroundColor: Color(0xFFDC2626),
+                                  ),
+                                );
+                              }
+                            }
+                            if (mounted) {
+                              setState(() => _updatingPushPref = false);
+                            }
+                          },
                   ),
                 ),
                 const Divider(height: 1, indent: 16, endIndent: 16, color: Color(0xFFE5E7EB)),
@@ -2422,6 +2141,7 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
               const SizedBox(height: 36),
             ],
           ),
+          ),
         );
       },
     );
@@ -2466,6 +2186,679 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
         border: Border.all(color: const Color(0xFFE5E7EB)),
       ),
       child: Column(children: children),
+    );
+  }
+}
+
+class _TransactionHistorySheet extends StatefulWidget {
+  final AppState appState;
+  const _TransactionHistorySheet({required this.appState});
+
+  @override
+  State<_TransactionHistorySheet> createState() => _TransactionHistorySheetState();
+}
+
+class _TransactionHistorySheetState extends State<_TransactionHistorySheet> {
+  bool _isLoading = true;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTransactions();
+  }
+
+  Future<void> _loadTransactions() async {
+    if (mounted) {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+      });
+    }
+    try {
+      await widget.appState.syncTransactionsFromBackend();
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _errorMessage = 'Could not load transactions. Please try again.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: ListenableBuilder(
+        listenable: widget.appState,
+        builder: (context, _) {
+          final txns = widget.appState.transactions;
+          return Container(
+            height: MediaQuery.of(context).size.height * 0.75,
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+            ),
+            child: Column(
+              children: [
+                Container(
+                  width: 44,
+                  height: 4,
+                  margin: const EdgeInsets.only(top: 12, bottom: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE5E7EB),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Transaction History',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: const Color(0xFF0F2B32),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded, color: Color(0xFF6B7280)),
+                        onPressed: () => Navigator.pop(context),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1, color: Color(0xFFE5E7EB)),
+                Expanded(
+                  child: _isLoading && txns.isEmpty
+                      ? const Center(
+                          child: CircularProgressIndicator(color: Color(0xFF007A78)),
+                        )
+                      : _errorMessage != null && txns.isEmpty
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.wifi_off_rounded,
+                                      size: 44,
+                                      color: Color(0xFF94A3B8),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Text(
+                                      _errorMessage!,
+                                      textAlign: TextAlign.center,
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontWeight: FontWeight.w600,
+                                        color: const Color(0xFF475569),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    OutlinedButton(
+                                      onPressed: _loadTransactions,
+                                      child: const Text('Retry'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            )
+                          : RefreshIndicator(
+                              onRefresh: _loadTransactions,
+                              child: txns.isEmpty
+                                  ? ListView(
+                                      physics: const AlwaysScrollableScrollPhysics(),
+                                      children: [
+                                        const SizedBox(height: 120),
+                                        const Icon(
+                                          Icons.receipt_long_outlined,
+                                          size: 48,
+                                          color: Color(0xFF9CA3AF),
+                                        ),
+                                        const SizedBox(height: 12),
+                                        Center(
+                                          child: Text(
+                                            'No transactions yet',
+                                            style: GoogleFonts.plusJakartaSans(
+                                              color: const Color(0xFF6B7280),
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 15,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Center(
+                                          child: Text(
+                                            'Coin purchases and call usage will appear here.',
+                                            style: GoogleFonts.plusJakartaSans(
+                                              color: const Color(0xFF9CA3AF),
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    )
+                                  : ListView.separated(
+                                      physics: const AlwaysScrollableScrollPhysics(),
+                                      padding: const EdgeInsets.all(16),
+                                      itemCount: txns.length,
+                                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                                      itemBuilder: (context, i) {
+                                        final txn = txns[i];
+                                        final isCredit = txn.isCredit;
+                                        return Container(
+                                          padding: const EdgeInsets.all(14),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFF9FAFB),
+                                            borderRadius: BorderRadius.circular(16),
+                                            border: Border.all(color: const Color(0xFFE5E7EB)),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Container(
+                                                width: 40,
+                                                height: 40,
+                                                decoration: BoxDecoration(
+                                                  color: isCredit
+                                                      ? const Color(0xFFE8F5E9)
+                                                      : const Color(0xFFFFF3E0),
+                                                  borderRadius: BorderRadius.circular(12),
+                                                ),
+                                                child: Icon(
+                                                  isCredit
+                                                      ? Icons.arrow_downward_rounded
+                                                      : Icons.arrow_upward_rounded,
+                                                  color: isCredit
+                                                      ? const Color(0xFF2E7D32)
+                                                      : const Color(0xFFE65100),
+                                                  size: 20,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 12),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      txn.description,
+                                                      style: GoogleFonts.plusJakartaSans(
+                                                        fontSize: 13,
+                                                        fontWeight: FontWeight.w700,
+                                                        color: const Color(0xFF111111),
+                                                      ),
+                                                      maxLines: 1,
+                                                      overflow: TextOverflow.ellipsis,
+                                                    ),
+                                                    const SizedBox(height: 3),
+                                                    Text(
+                                                      txn.status,
+                                                      style: GoogleFonts.plusJakartaSans(
+                                                        fontSize: 11,
+                                                        fontWeight: FontWeight.w600,
+                                                        color: const Color(0xFF6B7280),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  const CoinIcon(size: 13),
+                                                  const SizedBox(width: 3),
+                                                  Text(
+                                                    '${isCredit ? '+' : '-'}${txn.coins}',
+                                                    style: GoogleFonts.plusJakartaSans(
+                                                      fontSize: 14,
+                                                      fontWeight: FontWeight.w800,
+                                                      color: isCredit
+                                                          ? const Color(0xFF007A78)
+                                                          : const Color(0xFFDC2626),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                      },
+                                    ),
+                            ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _BlockedUsersSheet extends StatefulWidget {
+  final ValueChanged<int>? onCountChanged;
+  const _BlockedUsersSheet({this.onCountChanged});
+
+  @override
+  State<_BlockedUsersSheet> createState() => _BlockedUsersSheetState();
+}
+
+class _BlockedUsersSheetState extends State<_BlockedUsersSheet> {
+  bool _isLoading = true;
+  String? _errorMessage;
+  List<Map<String, dynamic>> _blockedUsers = [];
+  final Set<String> _unblockingIds = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadBlockedUsers();
+  }
+
+  Future<void> _loadBlockedUsers() async {
+    if (mounted) {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+      });
+    }
+    final res = await ApiService.instance.getBlockedUsers();
+    if (!mounted) return;
+    if (res['success'] == true && res['data'] is List) {
+      final list = (res['data'] as List)
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      setState(() {
+        _blockedUsers = list;
+        _isLoading = false;
+      });
+      widget.onCountChanged?.call(list.length);
+    } else {
+      setState(() {
+        _isLoading = false;
+        _errorMessage = res['error']?.toString() ?? 'Could not load blocked users.';
+      });
+    }
+  }
+
+  Future<void> _unblock(Map<String, dynamic> item) async {
+    final targetUserId = item['blockedUserId']?.toString() ?? '';
+    if (targetUserId.isEmpty || _unblockingIds.contains(targetUserId)) return;
+    setState(() => _unblockingIds.add(targetUserId));
+    final res = await ApiService.instance.unblockUser(targetUserId);
+    if (!mounted) return;
+    setState(() => _unblockingIds.remove(targetUserId));
+    if (res['success'] == true) {
+      setState(() {
+        _blockedUsers.removeWhere((e) => e['blockedUserId']?.toString() == targetUserId);
+      });
+      widget.onCountChanged?.call(_blockedUsers.length);
+      final name = item['name']?.toString() ?? 'User';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('$name has been unblocked.'),
+          backgroundColor: const Color(0xFF007A78),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res['error']?.toString() ?? 'Failed to unblock user.'),
+          backgroundColor: const Color(0xFFDC2626),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Container(
+        height: MediaQuery.of(context).size.height * 0.65,
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        child: Column(
+          children: [
+            Container(
+              width: 44,
+              height: 4,
+              margin: const EdgeInsets.only(top: 12, bottom: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFE5E7EB),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Blocked Users (${_blockedUsers.length})',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: const Color(0xFF0F2B32),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1, color: Color(0xFFE5E7EB)),
+            Expanded(
+              child: _isLoading
+                  ? const Center(
+                      child: CircularProgressIndicator(color: Color(0xFF007A78)),
+                    )
+                  : _errorMessage != null
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.error_outline_rounded,
+                                  size: 44,
+                                  color: Color(0xFF94A3B8),
+                                ),
+                                const SizedBox(height: 10),
+                                Text(
+                                  _errorMessage!,
+                                  textAlign: TextAlign.center,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontWeight: FontWeight.w600,
+                                    color: const Color(0xFF475569),
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                OutlinedButton(
+                                  onPressed: _loadBlockedUsers,
+                                  child: const Text('Retry'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      : RefreshIndicator(
+                          onRefresh: _loadBlockedUsers,
+                          child: _blockedUsers.isEmpty
+                              ? ListView(
+                                  physics: const AlwaysScrollableScrollPhysics(),
+                                  children: [
+                                    const SizedBox(height: 100),
+                                    const Icon(
+                                      Icons.shield_outlined,
+                                      size: 48,
+                                      color: Color(0xFF007A78),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Center(
+                                      child: Text(
+                                        'No blocked users',
+                                        style: GoogleFonts.plusJakartaSans(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w700,
+                                          color: const Color(0xFF111111),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Center(
+                                      child: Text(
+                                        'Users you block will appear here.',
+                                        style: GoogleFonts.plusJakartaSans(
+                                          fontSize: 12,
+                                          color: const Color(0xFF6B7280),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              : ListView.separated(
+                                  physics: const AlwaysScrollableScrollPhysics(),
+                                  padding: const EdgeInsets.all(16),
+                                  itemCount: _blockedUsers.length,
+                                  separatorBuilder: (_, _) => const Divider(color: Color(0xFFE5E7EB)),
+                                  itemBuilder: (context, i) {
+                                    final item = _blockedUsers[i];
+                                    final blockedUserId = item['blockedUserId']?.toString() ?? '';
+                                    final name = item['name']?.toString() ?? 'LinkUp Member';
+                                    final avatarUrl = item['avatarUrl']?.toString() ?? '';
+                                    final city = item['city']?.toString() ?? '';
+                                    final isUnblocking = _unblockingIds.contains(blockedUserId);
+                                    return ListTile(
+                                      leading: CircleAvatar(
+                                        backgroundColor: const Color(0xFFF0FAF8),
+                                        foregroundImage: getAppImageProvider(avatarUrl),
+                                        onForegroundImageError:
+                                            avatarUrl.trim().isNotEmpty ? (_, _) {} : null,
+                                        child: Text(
+                                          name.isNotEmpty ? name[0].toUpperCase() : 'U',
+                                          style: GoogleFonts.plusJakartaSans(
+                                            fontWeight: FontWeight.w800,
+                                            color: const Color(0xFF007A78),
+                                          ),
+                                        ),
+                                      ),
+                                      title: Text(
+                                        name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: GoogleFonts.plusJakartaSans(
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      subtitle: city.isNotEmpty
+                                          ? Text(
+                                              city,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: GoogleFonts.plusJakartaSans(
+                                                fontSize: 12,
+                                                color: const Color(0xFF6B7280),
+                                              ),
+                                            )
+                                          : null,
+                                      trailing: TextButton(
+                                        onPressed: isUnblocking ? null : () => _unblock(item),
+                                        child: isUnblocking
+                                            ? const SizedBox(
+                                                width: 16,
+                                                height: 16,
+                                                child: CircularProgressIndicator(
+                                                  strokeWidth: 2,
+                                                  color: Color(0xFF007A78),
+                                                ),
+                                              )
+                                            : Text(
+                                                'Unblock',
+                                                style: GoogleFonts.plusJakartaSans(
+                                                  fontWeight: FontWeight.w700,
+                                                  color: const Color(0xFF007A78),
+                                                ),
+                                              ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                        ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SupportReportSheet extends StatefulWidget {
+  final ScaffoldMessengerState parentMessenger;
+  const _SupportReportSheet({required this.parentMessenger});
+
+  @override
+  State<_SupportReportSheet> createState() => _SupportReportSheetState();
+}
+
+class _SupportReportSheetState extends State<_SupportReportSheet> {
+  final _detailsController = TextEditingController();
+  String _selectedReason = 'Fake Profile / Impersonation';
+
+  @override
+  void dispose() {
+    _detailsController.dispose();
+    super.dispose();
+  }
+
+  void _copyAndGuide() {
+    final details = _detailsController.text.trim();
+    final uid = AppState.instance.backendUserId ?? 'Guest';
+    final summary =
+        'LinkUp Issue Report\nCategory: $_selectedReason\nUser ID: $uid\nDetails: ${details.isEmpty ? 'N/A' : details}';
+    Clipboard.setData(ClipboardData(text: summary));
+    FocusScope.of(context).unfocus();
+    Navigator.pop(context);
+    widget.parentMessenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          'Report details copied. Email support@linkupapp.in or report a user directly from their profile.',
+          style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+        ),
+        backgroundColor: const Color(0xFF007A78),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Container(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+          left: 20,
+          right: 20,
+          top: 16,
+        ),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 44,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE5E7EB),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Report a Problem / Content',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: const Color(0xFF0F2B32),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'To report a specific person, use Report on their profile. For app or payment issues, copy your report summary for support@linkupapp.in.',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 12.5,
+                  color: const Color(0xFF6B7280),
+                ),
+              ),
+              const SizedBox(height: 14),
+              ...[
+                'Fake Profile / Impersonation',
+                'Harassment / Inappropriate Behavior',
+                'Spam / Scam / Financial Fraud',
+                'Payment or Coins Issue',
+                'Other safety issue',
+              ].map(
+                (reason) {
+                  final isSelected = _selectedReason == reason;
+                  return InkWell(
+                    onTap: () => setState(() => _selectedReason = reason),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                      child: Row(
+                        children: [
+                          Icon(
+                            isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
+                            color: isSelected ? const Color(0xFF007A78) : const Color(0xFF9CA3AF),
+                            size: 20,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              reason,
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 13.5,
+                                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                                color: isSelected ? const Color(0xFF0F2B32) : const Color(0xFF4B5563),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _detailsController,
+                maxLines: 2,
+                decoration: InputDecoration(
+                  hintText: 'Additional details (optional)...',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton(
+                  onPressed: _copyAndGuide,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF007A78),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  child: Text(
+                    'Copy Support Report',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

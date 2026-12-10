@@ -20,7 +20,9 @@ void main() async {
       await CallNotificationService.instance.init();
     }
   } catch (e) {
-    debugPrint('Firebase init error: $e');
+    if (kDebugMode) {
+      debugPrint('Firebase init error: $e');
+    }
   }
   runApp(const LinkUpApp());
 }

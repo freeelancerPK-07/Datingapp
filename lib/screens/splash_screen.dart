@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -116,16 +117,29 @@ class _SplashScreenState extends State<SplashScreen>
             } else {
               targetScreen = const ProfileSetupScreen();
             }
-          } else {
-            // User was deleted from DB! Completely clear session and land on WelcomeScreen
-            debugPrint('[SplashScreen] User not found or deleted from DB. Resetting to WelcomeScreen.');
+          } else if (meRes['statusCode'] == 401 || meRes['statusCode'] == 404) {
+            // User was deleted or token is invalid -> clear session and land on WelcomeScreen
+            if (kDebugMode) {
+              debugPrint('[SplashScreen] User not found or unauthorized (${meRes['statusCode']}). Resetting to WelcomeScreen.');
+            }
             await storage.deleteAll();
             ApiService.instance.clearAuthToken();
             await AppState.instance.logout();
             targetScreen = const WelcomeScreen();
+          } else {
+            // Transient server/network error -> keep cached completion state
+            if (isCompletedStr == 'true') {
+              AppState.instance.syncCreatorsFromBackend();
+              AppState.instance.loadAppConfig();
+              targetScreen = const HomeScreen();
+            } else {
+              targetScreen = const WelcomeScreen();
+            }
           }
         } catch (err) {
-          debugPrint('[SplashScreen] Backend check error: $err');
+          if (kDebugMode) {
+            debugPrint('[SplashScreen] Backend check error: $err');
+          }
           if (isCompletedStr == 'true') {
             targetScreen = const HomeScreen();
           } else {
@@ -136,7 +150,9 @@ class _SplashScreenState extends State<SplashScreen>
         targetScreen = const WelcomeScreen();
       }
     } catch (e) {
-      debugPrint('[SplashScreen] Auth check error: $e');
+      if (kDebugMode) {
+        debugPrint('[SplashScreen] Auth check error: $e');
+      }
       targetScreen = const WelcomeScreen();
     }
 

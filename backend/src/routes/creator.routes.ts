@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
-import { extractBearerUserId, getAppSettings, logStructured, requireAuth } from '../lib/settings.js';
+import { JWT_SECRET, extractBearerUserId, getAppSettings, logStructured, requireAuth } from '../lib/settings.js';
 import { getBlockedUserIds, isBlockedBetween } from '../lib/profileHelpers.js';
 import { generateAgoraTokens } from '../lib/agora.js';
 import { callBillingManager } from '../services/call-billing.manager.js';
@@ -18,6 +18,13 @@ const CREATORS_CACHE_TTL_MS = 10_000;
 export function invalidateCreatorsCache() {
   _creatorsCache = null;
   _creatorsCacheAt = 0;
+}
+
+function deriveCreatorGender(tags?: string[] | null): string {
+  const lower = (tags || []).map((t) => String(t).trim().toLowerCase());
+  if (lower.includes('male')) return 'Male';
+  if (lower.includes('other')) return 'Other';
+  return 'Female';
 }
 
 function computeEffectiveRate(baseRate: number, happyHourUntil: Date | null | undefined, discountPercent: number): {
@@ -113,6 +120,9 @@ creatorRouter.get('/', async (req, res) => {
           photoUrl: primaryPhoto,
           galleryPhotos: allPhotos,
           isOnline: c.isOnline,
+          isAvailable: c.isAvailable,
+          isBusy: Boolean(c.isOnline && !c.isAvailable),
+          gender: deriveCreatorGender(c.tags),
           isVerified: c.user.isVerified,
           bio: c.user.profile?.bio || c.user.creatorApplications?.[0]?.bio || '',
           videoCallPrice: c.videoCallPrice,
@@ -216,7 +226,7 @@ creatorRouter.get('/my-interactions', async (req, res) => {
       return res.status(401).json({ success: false, error: 'Authorization token required' });
     }
 
-    const secret = process.env.JWT_SECRET || 'linkup_jwt_secret_key';
+    const secret = JWT_SECRET;
     let decoded: any;
     try {
       decoded = jwt.verify(token, secret);
@@ -350,6 +360,16 @@ creatorRouter.post('/withdraw', requireAuth, async (req, res) => {
       return { request, balance: updatedWallet.balance };
     });
 
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`user_${authUserId}`).emit('wallet:update', {
+        balance: result.balance,
+        delta: -coins,
+        reason: 'WITHDRAW_HOLD',
+        isCreatorEarnings: true,
+      });
+    }
+
     logStructured('WALLET', 'WITHDRAW_REQUESTED', {
       userId: authUserId,
       requestId: result.request.id,
@@ -426,6 +446,7 @@ creatorRouter.post('/boost', requireAuth, async (req, res) => {
         throw new Error(`Daily boost limit (${settings.boostMaxPerDay}/day) reached.`);
       }
 
+      let boostWalletBalance: number | null = null;
       if (settings.boostCostCoins > 0) {
         const wallet = await tx.wallet.findUnique({ where: { userId: authUserId } });
         if (!wallet || wallet.balance < settings.boostCostCoins) {
@@ -435,6 +456,7 @@ creatorRouter.post('/boost', requireAuth, async (req, res) => {
           where: { id: wallet.id },
           data: { balance: { decrement: settings.boostCostCoins }, version: { increment: 1 } },
         });
+        boostWalletBalance = updatedWallet.balance;
         await tx.walletTransaction.create({
           data: {
             walletId: wallet.id,
@@ -468,10 +490,22 @@ creatorRouter.post('/boost', requireAuth, async (req, res) => {
         boostUntil,
         remainingSeconds: settings.boostDurationMinutes * 60,
         alreadyActive: false,
+        boostWalletBalance,
       };
     });
 
     invalidateCreatorsCache();
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('creators:refresh', { creatorId: result.creator.id, action: 'boost' });
+      if (result.boostWalletBalance !== null && settings.boostCostCoins > 0) {
+        io.to(`user_${authUserId}`).emit('wallet:update', {
+          balance: result.boostWalletBalance,
+          delta: -settings.boostCostCoins,
+          reason: 'BOOST_FEE',
+        });
+      }
+    }
     logStructured('CREATOR', 'BOOST_ACTIVATED', {
       userId: authUserId,
       boostUntil: result.boostUntil.toISOString(),
@@ -536,6 +570,10 @@ creatorRouter.post('/happy-hour', requireAuth, async (req, res) => {
     const rateMeta = computeEffectiveRate(updated.videoCallPrice, happyHourUntil, settings.happyHourDiscountPercent);
 
     invalidateCreatorsCache();
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('creators:refresh', { creatorId: updated.id, action: 'happy_hour' });
+    }
     logStructured('CREATOR', 'HAPPY_HOUR_ACTIVATED', {
       userId: authUserId,
       happyHourUntil: happyHourUntil.toISOString(),
@@ -685,6 +723,14 @@ creatorRouter.post('/call-requests/:requestId/accept', requireAuth, async (req, 
       return res.status(404).json({ success: false, error: 'Creator profile not found' });
     }
 
+    const activeCall = await prisma.callSession.findFirst({
+      where: { creatorId: creator.id, status: { in: ['ACTIVE', 'CONNECTED'] } },
+      select: { id: true },
+    });
+    if (activeCall || !creator.isAvailable) {
+      return res.status(409).json({ success: false, error: 'You are already in an active call' });
+    }
+
     const callRequest = await prisma.callRequest.findUnique({
       where: { id: requestId },
     });
@@ -724,7 +770,23 @@ creatorRouter.post('/call-requests/:requestId/accept', requireAuth, async (req, 
     if (fanWallet.isFrozen || settings.isFreezeBalance) {
       return res.status(403).json({ success: false, error: 'User coin balance is currently frozen' });
     }
+    const io = req.app.get('io');
     if (fanWallet.balance < minRequiredCoins) {
+      await prisma.callRequest.updateMany({
+        where: { id: callRequest.id, status: 'PENDING' },
+        data: { status: 'CANCELLED' },
+      });
+      if (io) {
+        const cancelPayload = {
+          requestId: callRequest.id,
+          creatorId: creator.id,
+          fromUserId: fanUser.id,
+          status: 'CANCELLED',
+          reason: 'INSUFFICIENT_COINS',
+        };
+        io.to(`user_${fanUser.id}`).emit('call_request:updated', cancelPayload);
+        io.to(`user_${creator.userId}`).emit('call_request:updated', cancelPayload);
+      }
       return res.status(402).json({
         success: false,
         code: 'INSUFFICIENT_COINS',
@@ -733,11 +795,6 @@ creatorRouter.post('/call-requests/:requestId/accept', requireAuth, async (req, 
         currentBalance: fanWallet.balance,
       });
     }
-
-    await prisma.callRequest.update({
-      where: { id: callRequest.id },
-      data: { status: 'NOTIFIED', notifiedAt: new Date() },
-    });
 
     const safeCreator = creator.userId.replace(/[^a-zA-Z0-9]/g, '').substring(0, 8);
     const safeTarget = fanUser.id.replace(/[^a-zA-Z0-9]/g, '').substring(0, 8);
@@ -755,25 +812,46 @@ creatorRouter.post('/call-requests/:requestId/accept', requireAuth, async (req, 
       requestedDuration = (notifDuration === 3 || notifDuration === 5 || notifDuration === 10) ? notifDuration : 3;
     }
 
-    const callSession = await prisma.callSession.create({
-      data: {
-        callerId: fanUser.id,
-        payerId: fanUser.id,
-        creatorId: creator.id,
-        callType: 'VIDEO',
-        ratePerMin,
-        durationMinutes: Math.min(requestedDuration, settings.maxCallDurationMinutes),
-        status: 'RINGING',
-        agoraChannel,
-        initiatedBy: 'CREATOR',
-      },
+    const callSession = await prisma.$transaction(async (tx) => {
+      const claim = await tx.callRequest.updateMany({
+        where: { id: callRequest.id, status: 'PENDING' },
+        data: { status: 'NOTIFIED', notifiedAt: new Date() },
+      });
+      if (claim.count === 0) {
+        return null;
+      }
+      return tx.callSession.create({
+        data: {
+          callerId: fanUser.id,
+          payerId: fanUser.id,
+          creatorId: creator.id,
+          callType: 'VIDEO',
+          ratePerMin,
+          durationMinutes: Math.min(requestedDuration, settings.maxCallDurationMinutes),
+          status: 'RINGING',
+          agoraChannel,
+          initiatedBy: 'CREATOR',
+        },
+      });
     });
+
+    if (!callSession) {
+      return res.status(409).json({ success: false, error: 'Call request is no longer pending' });
+    }
 
     const creatorName = creator.user.profile?.name || 'LinkUp Creator';
     const creatorAvatar = creator.user.profile?.avatarUrl || creator.user.profile?.galleryPhotos?.[0] || '';
 
-    const io = req.app.get('io');
     if (io) {
+      const updatedPayload = {
+        requestId: callRequest.id,
+        creatorId: creator.id,
+        fromUserId: fanUser.id,
+        status: 'ACCEPTED',
+        callId: callSession.id,
+      };
+      io.to(`user_${fanUser.id}`).emit('call_request:updated', updatedPayload);
+      io.to(`user_${creator.userId}`).emit('call_request:updated', updatedPayload);
       io.to(`user_${fanUser.id}`).emit('call:incoming', {
         callId: callSession.id,
         callerId: creator.userId,
@@ -854,64 +932,20 @@ creatorRouter.post('/call-requests/:requestId/decline', requireAuth, async (req,
       data: { status: 'CANCELLED' },
     });
 
-    return res.json({ success: true });
-  } catch (error: any) {
-    return res.status(500).json({ success: false, error: error.message });
-  }
-});
-
-/**
- * GET /api/v1/creators/:id
- * Get single creator profile
- */
-creatorRouter.get('/:id', async (req, res) => {
-  try {
-    const { id } = req.params;
-    const settings = await getAppSettings();
-    const creator = await prisma.creator.findUnique({
-      where: { id },
-      include: {
-        user: {
-          include: { profile: true },
-        },
-      },
-    });
-
-    if (!creator) {
-      return res.status(404).json({ success: false, error: 'Creator not found' });
+    const io = req.app.get('io');
+    if (io) {
+      const declinePayload = {
+        requestId,
+        creatorId: creator.id,
+        fromUserId: callRequest.fromUserId,
+        status: 'DECLINED',
+        reason: 'CREATOR_DECLINED',
+      };
+      io.to(`user_${callRequest.fromUserId}`).emit('call_request:updated', declinePayload);
+      io.to(`user_${creator.userId}`).emit('call_request:updated', declinePayload);
     }
 
-    const now = new Date();
-    const isBoosted = Boolean(creator.boostUntil && creator.boostUntil > now);
-    const rateMeta = computeEffectiveRate(creator.videoCallPrice, creator.happyHourUntil, settings.happyHourDiscountPercent);
-
-    return res.json({
-      success: true,
-      data: {
-        id: creator.id,
-        userId: creator.userId,
-        name: creator.user.profile?.name,
-        photoUrl: sanitizeUrl(creator.user.profile?.avatarUrl || creator.user.profile?.galleryPhotos?.[0] || ''),
-        bio: creator.user.profile?.bio,
-        videoCallPrice: creator.videoCallPrice,
-        voiceCallPrice: creator.voiceCallPrice,
-        photoPrice: creator.photoPrice,
-        effectiveRatePerMin: rateMeta.effectiveRatePerMin,
-        originalRatePerMin: rateMeta.originalRatePerMin,
-        isHappyHour: rateMeta.isHappyHour,
-        happyHourEndsAt: rateMeta.happyHourEndsAt,
-        isBoosted,
-        boostUntil: isBoosted ? creator.boostUntil!.toISOString() : null,
-        rating: creator.reviewCount > 0 ? Number(creator.rating) : null,
-        reviewCount: creator.reviewCount,
-        profession: creator.profession,
-        followers: creator.followers,
-        tier: creator.tier,
-        tags: creator.tags,
-        languages: creator.languages,
-        isFeatured: creator.isFeatured || isBoosted,
-      },
-    });
+    return res.json({ success: true });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: error.message });
   }
@@ -948,7 +982,7 @@ creatorRouter.post('/apply', async (req, res) => {
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith('Bearer ')) {
       try {
-        const decoded = jwt.verify(authHeader.substring(7), process.env.JWT_SECRET || 'linkup_super_secret_jwt_key_2026_secured') as any;
+        const decoded = jwt.verify(authHeader.substring(7), JWT_SECRET) as any;
         if (decoded?.userId) {
           targetUserId = decoded.userId;
         }
@@ -1129,6 +1163,12 @@ creatorRouter.post('/register', async (req, res) => {
       data: { role: 'CREATOR', isVerified: true },
     });
 
+    invalidateCreatorsCache();
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('creators:refresh', { creatorId: creator.id, action: 'created' });
+    }
+
     return res.json({
       success: true,
       message: 'Successfully registered as a Creator!',
@@ -1142,19 +1182,27 @@ creatorRouter.post('/register', async (req, res) => {
 /**
  * POST /api/v1/creators/toggle-online
  */
-creatorRouter.post('/toggle-online', async (req, res) => {
+creatorRouter.post('/toggle-online', requireAuth, async (req, res) => {
   try {
-    const { userId, isOnline } = req.body;
-    if (!userId) {
-      return res.status(400).json({ success: false, error: 'userId is required' });
-    }
+    const authUserId = (req as any).authUserId as string;
+    const { isOnline } = req.body;
 
     const creator = await prisma.creator.update({
-      where: { userId },
+      where: { userId: authUserId },
       data: { isOnline: Boolean(isOnline) },
       include: { user: { include: { profile: { select: { name: true } } } } },
     });
     invalidateCreatorsCache();
+
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('creator:status_change', {
+        creatorId: creator.id,
+        isOnline: creator.isOnline,
+        isAvailable: creator.isAvailable,
+        isBusy: Boolean(creator.isOnline && !creator.isAvailable),
+      });
+    }
 
     if (creator.isOnline) {
       const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
@@ -1198,7 +1246,9 @@ creatorRouter.post('/toggle-online', async (req, res) => {
  */
 creatorRouter.put('/rates', async (req, res) => {
   try {
-    const { userId, videoCallPrice, voiceCallPrice, photoPrice } = req.body;
+    const authUserId = extractBearerUserId(req);
+    const { userId: bodyUserId, videoCallPrice, voiceCallPrice, photoPrice } = req.body;
+    const userId = authUserId || bodyUserId;
     if (!userId) {
       return res.status(400).json({ success: false, error: 'userId is required' });
     }
@@ -1208,13 +1258,18 @@ creatorRouter.put('/rates', async (req, res) => {
       Math.min(Math.max(Math.round(Number(val)), settings.minCallRate), settings.maxCallRate);
 
     const creator = await prisma.creator.update({
-      where: { userId },
+      where: { userId: String(userId) },
       data: {
         ...(videoCallPrice !== undefined && { videoCallPrice: clampRate(videoCallPrice) }),
         ...(voiceCallPrice !== undefined && { voiceCallPrice: clampRate(voiceCallPrice) }),
         ...(photoPrice !== undefined && { photoPrice: Math.max(10, Math.round(Number(photoPrice))) }),
       },
     });
+    invalidateCreatorsCache();
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('creators:refresh', { creatorId: creator.id, action: 'updated' });
+    }
 
     logStructured('CREATOR', 'RATES_UPDATED', {
       userId,
@@ -1234,7 +1289,8 @@ creatorRouter.put('/rates', async (req, res) => {
  */
 creatorRouter.get('/studio-stats', async (req, res) => {
   try {
-    const { userId } = req.query;
+    const authUserId = extractBearerUserId(req);
+    const userId = authUserId || (req.query.userId ? String(req.query.userId) : null);
     if (!userId) {
       return res.status(400).json({ success: false, error: 'userId is required' });
     }
@@ -1272,16 +1328,34 @@ creatorRouter.get('/studio-stats', async (req, res) => {
     const withdrawRate = Number(settings.withdrawRateInrPerCoin);
     const shareFraction = settings.creatorSharePercent / 100;
 
-    // Compute real earnings from wallet + calls
-    const creatorWallet = await prisma.wallet.findUnique({ where: { userId: creator.userId } });
-    const totalCalls = creator.incomingCalls.length;
-    const completedCalls = creator.incomingCalls.filter(
-      (c) => c.status === 'COMPLETED' || c.status === 'ENDED',
-    );
-    const totalDurationSecs = completedCalls.reduce((acc, c) => acc + c.durationSecs, 0);
-    const totalCoinsGross = completedCalls.reduce((acc, c) => acc + c.totalCoins, 0);
-    const creatorCoinsEarned = creatorWallet?.balance ?? Math.round(totalCoinsGross * shareFraction);
+    // Compute real lifetime earnings from CREATOR_CREDIT ledger + accurate call counts
+    const [creatorWallet, earningsAgg, totalCallsCount, completedCallsRows] = await Promise.all([
+      prisma.wallet.findUnique({ where: { userId: creator.userId } }),
+      prisma.walletTransaction.aggregate({
+        where: { userId: creator.userId, type: 'CREATOR_CREDIT', status: 'COMPLETED' },
+        _sum: { coins: true },
+      }),
+      prisma.callSession.count({
+        where: {
+          creatorId: creator.id,
+          status: { in: ['ACTIVE', 'CONNECTED', 'COMPLETED', 'ENDED'] },
+        },
+      }),
+      prisma.callSession.findMany({
+        where: {
+          creatorId: creator.id,
+          status: { in: ['COMPLETED', 'ENDED'] },
+        },
+        select: { durationSecs: true, totalCoins: true },
+      }),
+    ]);
+
+    const totalCalls = totalCallsCount;
+    const totalDurationSecs = completedCallsRows.reduce((acc, c) => acc + c.durationSecs, 0);
+    const totalCoinsGross = completedCallsRows.reduce((acc, c) => acc + c.totalCoins, 0);
+    const creatorCoinsEarned = earningsAgg._sum.coins ?? Math.round(totalCoinsGross * shareFraction);
     const totalEarningsInr = (creatorCoinsEarned * withdrawRate).toFixed(2);
+    const availableBalance = creatorWallet?.balance ?? 0;
 
     const callersList = creator.incomingCalls.map((c) => ({
       id: c.id,
@@ -1416,9 +1490,10 @@ creatorRouter.get('/studio-stats', async (req, res) => {
         },
         stats: {
           totalCalls,
-          completedCalls: completedCalls.length,
+          completedCalls: completedCallsRows.length,
           totalDurationMinutes: Math.round(totalDurationSecs / 60),
           creatorCoinsEarned,
+          availableBalance,
           totalEarningsInr,
           profileLikes: realLikesCount,
           followers: realFollowersCount,
@@ -1427,6 +1502,76 @@ creatorRouter.get('/studio-stats', async (req, res) => {
         },
         recentCallers: callersList,
         recentFans: fansList,
+      },
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * GET /api/v1/creators/:id
+ * Get single creator profile (must remain AFTER static GET routes like /studio-stats)
+ */
+creatorRouter.get('/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const settings = await getAppSettings();
+    const creator = await prisma.creator.findUnique({
+      where: { id },
+      include: {
+        user: {
+          include: { profile: true },
+        },
+      },
+    });
+
+    if (!creator) {
+      return res.status(404).json({ success: false, error: 'Creator not found' });
+    }
+
+    const now = new Date();
+    const isBoosted = Boolean(creator.boostUntil && creator.boostUntil > now);
+    const rateMeta = computeEffectiveRate(creator.videoCallPrice, creator.happyHourUntil, settings.happyHourDiscountPercent);
+
+    const rawGallery = (creator.user.profile?.galleryPhotos || []).map(sanitizeUrl).filter(Boolean);
+    const primaryPhoto = sanitizeUrl(creator.user.profile?.avatarUrl || rawGallery[0] || '');
+    const galleryPhotos = Array.from(new Set([primaryPhoto, ...rawGallery])).filter(Boolean);
+
+    return res.json({
+      success: true,
+      data: {
+        id: creator.id,
+        userId: creator.userId,
+        name: creator.user.profile?.name,
+        age: creator.age || 23,
+        photoUrl: primaryPhoto,
+        galleryPhotos,
+        isOnline: creator.isOnline,
+        isAvailable: creator.isAvailable,
+        isBusy: Boolean(creator.isOnline && !creator.isAvailable),
+        gender: deriveCreatorGender(creator.tags),
+        isVerified: creator.user.isVerified,
+        bio: creator.user.profile?.bio,
+        videoCallPrice: creator.videoCallPrice,
+        voiceCallPrice: creator.voiceCallPrice,
+        photoPrice: creator.photoPrice,
+        effectiveRatePerMin: rateMeta.effectiveRatePerMin,
+        originalRatePerMin: rateMeta.originalRatePerMin,
+        isHappyHour: rateMeta.isHappyHour,
+        happyHourEndsAt: rateMeta.happyHourEndsAt,
+        isBoosted,
+        boostUntil: isBoosted ? creator.boostUntil!.toISOString() : null,
+        rating: creator.reviewCount > 0 ? Number(creator.rating) : null,
+        reviewCount: creator.reviewCount,
+        likesCount: creator.likesCount,
+        profession: creator.profession,
+        followers: creator.followers,
+        tier: creator.tier,
+        location: `${creator.user.profile?.city || 'Chennai'}, India`,
+        tags: creator.tags,
+        languages: creator.languages,
+        isFeatured: creator.isFeatured || isBoosted,
       },
     });
   } catch (error: any) {
@@ -1488,6 +1633,15 @@ creatorRouter.post('/:id/interact', async (req, res) => {
         followers: String(followersCount),
       },
     });
+    invalidateCreatorsCache();
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('creator:interaction', {
+        creatorId: creator.id,
+        likesCount,
+        followersCount,
+      });
+    }
 
     // Notification triggers:
     // - Follow: notify creator (collapsed if > 5 follow pushes in 10 mins)
@@ -1554,7 +1708,7 @@ creatorRouter.post('/:id/interact', async (req, res) => {
  */
 creatorRouter.post('/:id/request-call', requireAuth, async (req, res) => {
   try {
-    const fanUserId = (req as any).userId as string;
+    const fanUserId = (req as any).authUserId as string;
     const creatorParam = String(req.params.id);
 
     const creator = await prisma.creator.findFirst({
@@ -1595,11 +1749,15 @@ creatorRouter.post('/:id/request-call', requireAuth, async (req, res) => {
     }
 
     const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
+    const fiveMinsAgo = new Date(Date.now() - 5 * 60 * 1000);
     const recentSame = await prisma.callRequest.findFirst({
       where: {
         fromUserId: fanUserId,
         creatorId: creator.id,
-        createdAt: { gte: oneHourAgo },
+        OR: [
+          { status: 'PENDING', createdAt: { gte: oneHourAgo } },
+          { status: 'NOTIFIED', notifiedAt: { gte: fiveMinsAgo } },
+        ],
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -1630,7 +1788,7 @@ creatorRouter.post('/:id/request-call', requireAuth, async (req, res) => {
       });
     }
 
-    await prisma.callRequest.create({
+    const createdRequest = await prisma.callRequest.create({
       data: {
         fromUserId: fanUserId,
         creatorId: creator.id,
@@ -1640,13 +1798,27 @@ creatorRouter.post('/:id/request-call', requireAuth, async (req, res) => {
 
     const fanProfile = await prisma.userProfile.findUnique({
       where: { userId: fanUserId },
-      select: { name: true },
+      select: { name: true, avatarUrl: true, galleryPhotos: true },
     });
     const fanName = fanProfile?.name || 'A LinkUp member';
+    const fanAvatar = fanProfile?.avatarUrl || fanProfile?.galleryPhotos?.[0] || '';
+    const expiresAt = new Date(createdRequest.createdAt.getTime() + 60 * 60 * 1000).toISOString();
 
     const io = req.app.get('io');
     if (io) {
+      io.to(`user_${creator.userId}`).emit('call_request:new', {
+        id: createdRequest.id,
+        creatorId: creator.id,
+        fromUserId: fanUserId,
+        fanName,
+        fanAvatar,
+        durationMinutes,
+        status: createdRequest.status,
+        expiresAt,
+        createdAt: createdRequest.createdAt.toISOString(),
+      });
       io.to(`user_${creator.userId}`).emit('call:request', {
+        requestId: createdRequest.id,
         fanUserId,
         fanName,
         creatorId: creator.id,

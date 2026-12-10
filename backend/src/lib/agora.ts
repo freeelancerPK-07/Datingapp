@@ -3,10 +3,18 @@ const { RtcTokenBuilder, RtcRole } = pkg as any;
 
 const DEFAULT_AGORA_APP_ID = '07c1a3f8e9fc43a09d9f186c48d556dc';
 const DEFAULT_AGORA_APP_CERTIFICATE = '44875f9999944d989c5259698b6f94f2';
+let _warnedAgoraFallback = false;
 
 export function getAgoraConfig() {
   const envAppId = (process.env.AGORA_APP_ID || '').trim();
   const envCert = (process.env.AGORA_APP_CERTIFICATE || '').trim();
+
+  if ((!envAppId || !envCert) && !_warnedAgoraFallback) {
+    _warnedAgoraFallback = true;
+    console.warn(
+      '[Agora] AGORA_APP_ID or AGORA_APP_CERTIFICATE env var is unset; falling back to default dev credentials. Set env vars and rotate keys in production.'
+    );
+  }
 
   const appId = envAppId || DEFAULT_AGORA_APP_ID;
   const appCertificate = envCert || DEFAULT_AGORA_APP_CERTIFICATE;

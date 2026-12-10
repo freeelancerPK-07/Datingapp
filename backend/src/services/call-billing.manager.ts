@@ -13,6 +13,7 @@ class CallBillingManager {
   private reconciliationTimer?: NodeJS.Timeout;
   private disconnectTimers = new Map<string, NodeJS.Timeout>();
   private lowBalanceNotifiedCalls = new Set<string>();
+  private autoCutTimers = new Map<string, NodeJS.Timeout>();
 
   /**
    * Start 30-second reconciliation job & run immediately on server boot
@@ -134,9 +135,7 @@ class CallBillingManager {
     }
 
     // Payer is ALWAYS the fan/user, never the creator
-    const payerId = existing.callerId === existing.creator.userId
-      ? existing.callerId
-      : existing.callerId;
+    const payerId = existing.payerId || existing.callerId;
     const effectiveRate = await this.computeEffectiveRate(
       existing.creatorId,
       existing.callType === 'VOICE' ? 'VOICE' : 'VIDEO',
@@ -144,7 +143,11 @@ class CallBillingManager {
 
     // Pre-check payer wallet before activating
     const payerWallet = await prisma.wallet.findUnique({ where: { userId: payerId } });
-    const requiredForStart = existing.agoraChannel.startsWith('invite_')
+    const isCreatorInitiated =
+      existing.agoraChannel.startsWith('invite_') ||
+      existing.agoraChannel.startsWith('req_') ||
+      existing.initiatedBy === 'CREATOR';
+    const requiredForStart = isCreatorInitiated
       ? effectiveRate * settings.minBalanceMinutes
       : effectiveRate;
 
@@ -230,12 +233,26 @@ class CallBillingManager {
 
     this.ensureInMemoryTimer(callId, io);
 
+    const existingAutoCut = this.autoCutTimers.get(callId);
+    if (existingAutoCut) clearTimeout(existingAutoCut);
+    const msUntilEnd = Math.max(0, endsAt.getTime() - Date.now());
+    const autoCutTimer = setTimeout(() => {
+      this.autoCutTimers.delete(callId);
+      this.endCall(callId, 'MAX_DURATION', io).catch((err) =>
+        console.error('[AutoCut] Error ending call:', err),
+      );
+    }, msUntilEnd);
+    this.autoCutTimers.set(callId, autoCutTimer);
+
     const payload = {
       callId,
       status: 'ACTIVE',
       startedAt: now.toISOString(),
       endsAt: endsAt.toISOString(),
       serverNow: new Date().toISOString(),
+      durationMinutes: cappedMins,
+      maxDurationMinutes: cappedMins,
+      agoraChannel: existing.agoraChannel,
       remainingSeconds: cappedMins * 60,
       ratePerMin: effectiveRate,
       balance: minute1Result.balance,
@@ -243,6 +260,14 @@ class CallBillingManager {
 
     this.emitToCallAndUsers(io, callId, [payerId, existing.creator.userId], 'call:accepted', payload);
     this.emitToCallAndUsers(io, callId, [payerId, existing.creator.userId], 'call:connected', payload);
+    if (io) {
+      io.emit('creator:status_change', {
+        creatorId: existing.creatorId,
+        isOnline: existing.creator.isOnline,
+        isAvailable: false,
+        isBusy: existing.creator.isOnline,
+      });
+    }
 
     logStructured('CALL', 'CALL_ACTIVATED', {
       callId,
@@ -272,7 +297,7 @@ class CallBillingManager {
     }
 
     const now = new Date();
-    if (call.endsAt && now >= call.endsAt) {
+    if (call.billedMinutes >= call.durationMinutes || (call.endsAt && now >= call.endsAt)) {
       await this.endCall(callId, 'MAX_DURATION', io);
       return;
     }
@@ -290,16 +315,51 @@ class CallBillingManager {
   async billMinute(callId: string, minuteIndex: number, io?: SocketIOServer): Promise<{
     billed: boolean;
     exhausted: boolean;
+    maxReached?: boolean;
     balance: number;
   }> {
     try {
+      const settings = await getAppSettings();
       const outcome = await prisma.$transaction(async (tx) => {
         const call = await tx.callSession.findUnique({
           where: { id: callId },
           include: { creator: true },
         });
         if (!call || (call.status !== 'ACTIVE' && call.status !== 'CONNECTED')) {
-          return { billed: false, exhausted: false, balance: 0, payerId: '', creatorUserId: '', creatorBalance: 0, rate: 0 };
+          return {
+            billed: false,
+            exhausted: false,
+            maxReached: false,
+            balance: 0,
+            payerId: '',
+            creatorUserId: '',
+            creatorBalance: 0,
+            creatorShare: 0,
+            rate: 0,
+            startedAt: null as Date | null,
+            endsAt: null as Date | null,
+          };
+        }
+
+        const maxAllowedMinutes = Math.min(
+          call.durationMinutes || settings.maxCallDurationMinutes,
+          settings.maxCallDurationMinutes,
+        );
+        const now = new Date();
+        if (minuteIndex > maxAllowedMinutes || (call.endsAt && now >= call.endsAt)) {
+          return {
+            billed: false,
+            exhausted: false,
+            maxReached: true,
+            balance: 0,
+            payerId: call.payerId || call.callerId,
+            creatorUserId: call.creator.userId,
+            creatorBalance: 0,
+            creatorShare: 0,
+            rate: call.ratePerMinSnapshot ?? call.ratePerMin,
+            startedAt: call.startedAt,
+            endsAt: call.endsAt,
+          };
         }
 
         if (call.billedMinutes >= minuteIndex) {
@@ -307,11 +367,15 @@ class CallBillingManager {
           return {
             billed: true,
             exhausted: false,
+            maxReached: false,
             balance: w?.balance ?? 0,
             payerId: call.payerId || call.callerId,
             creatorUserId: call.creator.userId,
             creatorBalance: 0,
+            creatorShare: 0,
             rate: call.ratePerMinSnapshot ?? call.ratePerMin,
+            startedAt: call.startedAt,
+            endsAt: call.endsAt,
           };
         }
 
@@ -324,11 +388,15 @@ class CallBillingManager {
           return {
             billed: false,
             exhausted: true,
+            maxReached: false,
             balance: wallet?.balance ?? 0,
             payerId,
             creatorUserId: call.creator.userId,
             creatorBalance: 0,
+            creatorShare: 0,
             rate,
+            startedAt: call.startedAt,
+            endsAt: call.endsAt,
           };
         }
 
@@ -409,13 +477,22 @@ class CallBillingManager {
         return {
           billed: true,
           exhausted: false,
+          maxReached: false,
           balance: updatedPayer.balance,
           payerId,
           creatorUserId: call.creator.userId,
           creatorBalance: creatorWallet.balance,
+          creatorShare,
           rate,
+          startedAt: call.startedAt,
+          endsAt: call.endsAt,
         };
       });
+
+      if (outcome.maxReached) {
+        await this.endCall(callId, 'MAX_DURATION', io);
+        return { billed: false, exhausted: false, maxReached: true, balance: outcome.balance };
+      }
 
       if (outcome.billed && outcome.payerId) {
         logStructured('CALL', 'MINUTE_BILLED', {
@@ -426,15 +503,30 @@ class CallBillingManager {
         });
 
         if (io) {
-          io.to(`user_${outcome.payerId}`).emit('wallet:update', { balance: outcome.balance });
+          io.to(`user_${outcome.payerId}`).emit('wallet:update', {
+            balance: outcome.balance,
+            delta: -outcome.rate,
+            reason: 'CALL_DEBIT',
+          });
           io.to(`user_${outcome.creatorUserId}`).emit('wallet:update', {
             balance: outcome.creatorBalance,
+            delta: outcome.creatorShare,
+            reason: 'CREATOR_EARNING',
             isCreatorEarnings: true,
           });
+          const remainingSeconds = outcome.endsAt
+            ? Math.max(0, Math.floor((outcome.endsAt.getTime() - Date.now()) / 1000))
+            : 0;
+          const nextMinuteAt = outcome.startedAt
+            ? new Date(outcome.startedAt.getTime() + (minuteIndex + 1) * 60000).toISOString()
+            : null;
           this.emitToCallAndUsers(io, callId, [outcome.payerId, outcome.creatorUserId], 'call:tick', {
             callId,
             minuteIndex,
+            billedMinutes: minuteIndex,
             elapsedSeconds: minuteIndex * 60,
+            remainingSeconds,
+            nextMinuteAt,
             coinsDeducted: outcome.rate,
             remainingBalance: outcome.balance,
           });
@@ -442,8 +534,12 @@ class CallBillingManager {
           if (outcome.balance < outcome.rate) {
             io.to(`user_${outcome.payerId}`).emit('call:low_balance', {
               callId,
+              remainingSeconds,
+              balance: outcome.balance,
               remainingBalance: outcome.balance,
+              ratePerMin: outcome.rate,
               requiredForNextMinute: outcome.rate,
+              message: `Less than 1 minute remaining (${outcome.balance} coins left).`,
             });
             if (!this.lowBalanceNotifiedCalls.has(callId)) {
               this.lowBalanceNotifiedCalls.add(callId);
@@ -480,17 +576,16 @@ class CallBillingManager {
 
     // 1. Expire stale INITIATED/RINGING invites past inviteExpirySeconds
     const inviteCutoff = new Date(now.getTime() - settings.inviteExpirySeconds * 1000);
-    await prisma.callSession.updateMany({
+    const expiredInvites = await prisma.callSession.findMany({
       where: {
         status: { in: ['INITIATED', 'RINGING'] },
         createdAt: { lt: inviteCutoff },
       },
-      data: {
-        status: 'ENDED',
-        endReason: 'NO_ANSWER',
-        endedAt: now,
-      },
+      select: { id: true },
     });
+    for (const expired of expiredInvites) {
+      await this.endCall(expired.id, 'NO_ANSWER', io);
+    }
 
     // 2. Reconcile active calls
     const active = await prisma.callSession.findMany({
@@ -556,6 +651,11 @@ class CallBillingManager {
    */
   async endCall(callId: string, reason: string = 'COMPLETED', io?: SocketIOServer) {
     this.clearMemory(callId);
+    const autoCut = this.autoCutTimers.get(callId);
+    if (autoCut) {
+      clearTimeout(autoCut);
+      this.autoCutTimers.delete(callId);
+    }
 
     const call = await prisma.callSession.findUnique({
       where: { id: callId },
@@ -588,10 +688,19 @@ class CallBillingManager {
 
     if (cond.count === 0) return;
 
-    await prisma.creator.update({
+    const updatedCreator = await prisma.creator.update({
       where: { id: call.creatorId },
       data: { isAvailable: true },
     });
+
+    if (io) {
+      io.emit('creator:status_change', {
+        creatorId: call.creatorId,
+        isOnline: updatedCreator.isOnline,
+        isAvailable: true,
+        isBusy: false,
+      });
+    }
 
     logStructured('CALL', 'CALL_ENDED', {
       callId,
@@ -608,9 +717,13 @@ class CallBillingManager {
       {
         callId,
         reason,
+        endReason: reason,
         endedAt: endedAt.toISOString(),
         billedMinutes: call.billedMinutes,
+        billedCoins: call.totalCoins,
+        totalCoins: call.totalCoins,
         durationSecs: actualSecs,
+        durationSeconds: actualSecs,
       },
     );
 
@@ -652,12 +765,21 @@ class CallBillingManager {
     }
   }
 
-  private clearMemory(callId: string) {
+  private clearTimer(callId: string) {
     const active = this.activeCalls.get(callId);
     if (active?.intervalRef) {
       clearInterval(active.intervalRef);
     }
     this.activeCalls.delete(callId);
+    const autoCut = this.autoCutTimers.get(callId);
+    if (autoCut) {
+      clearTimeout(autoCut);
+      this.autoCutTimers.delete(callId);
+    }
+  }
+
+  private clearMemory(callId: string) {
+    this.clearTimer(callId);
   }
 }
 

@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/constants/svg_assets.dart';
 import 'package:version1/models/wallet_model.dart';
+import 'package:version1/screens/payment_result_screen.dart';
 import 'package:version1/screens/recharge_packages_sheet.dart';
 import 'package:version1/services/app_state.dart';
 import 'package:version1/services/razorpay_service.dart';
@@ -18,6 +20,56 @@ class WalletScreen extends StatefulWidget {
 class _WalletScreenState extends State<WalletScreen> {
   String _timeFilter = 'All Time'; // 'All Time', 'This Month', 'This Week'
   String _typeFilter = 'All Types'; // 'All Types', 'Purchases', 'Session Holds', 'Refunds'
+  bool _isSyncing = false;
+  bool _isBuyingPack = false;
+  String? _syncError;
+  StreamSubscription<Map<String, dynamic>>? _walletSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncWallet();
+    _walletSub = AppState.instance.walletUpdateStream.listen((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _walletSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _syncWallet() async {
+    final appState = AppState.instance;
+    if (appState.backendUserId == null || appState.backendUserId!.isEmpty) {
+      return;
+    }
+    if (mounted) {
+      setState(() {
+        _isSyncing = true;
+        _syncError = null;
+      });
+    }
+    try {
+      await Future.wait([
+        appState.syncWalletFromBackend(),
+        appState.loadAppConfig(),
+      ]);
+      if (mounted) {
+        setState(() {
+          _isSyncing = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isSyncing = false;
+          _syncError = 'Could not refresh wallet transactions. Pull down or tap Retry.';
+        });
+      }
+    }
+  }
 
   void _showInvoice(WalletTransaction txn) {
     HapticFeedback.lightImpact();
@@ -93,7 +145,15 @@ class _WalletScreenState extends State<WalletScreen> {
         final allTransactions = appState.transactions;
 
         // Apply time and type filters
+        final now = DateTime.now();
         final filteredTransactions = allTransactions.where((txn) {
+          if (_timeFilter == 'This Week') {
+            if (now.difference(txn.timestamp).inDays > 7) return false;
+          } else if (_timeFilter == 'This Month') {
+            if (txn.timestamp.year != now.year || txn.timestamp.month != now.month) {
+              return false;
+            }
+          }
           if (_typeFilter == 'Purchases' && txn.type != TransactionType.purchase) {
             return false;
           }
@@ -163,10 +223,7 @@ class _WalletScreenState extends State<WalletScreen> {
           ),
           body: RefreshIndicator(
             color: LinkUpTheme.primaryTeal,
-            onRefresh: () async {
-              await AppState.instance.syncWalletFromBackend();
-              if (mounted) setState(() {});
-            },
+            onRefresh: _syncWallet,
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -207,7 +264,51 @@ class _WalletScreenState extends State<WalletScreen> {
               const SizedBox(height: 14),
 
               // 6. Transaction Items List
-              if (filteredTransactions.isEmpty)
+              if (_syncError != null)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF2F2),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFFECACA)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.error_outline_rounded, color: Color(0xFFDC2626), size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _syncError!,
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF991B1B),
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _syncWallet,
+                        child: Text(
+                          'Retry',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontWeight: FontWeight.w800,
+                            color: const Color(0xFFDC2626),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+              if (_isSyncing && filteredTransactions.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 32),
+                  child: Center(
+                    child: CircularProgressIndicator(color: LinkUpTheme.primaryTeal),
+                  ),
+                )
+              else if (filteredTransactions.isEmpty)
                 Container(
                   margin: const EdgeInsets.symmetric(vertical: 16),
                   padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
@@ -621,6 +722,7 @@ class _WalletScreenState extends State<WalletScreen> {
   }
 
   Future<void> _buyPack(BuildContext context, Map<String, dynamic> pack) async {
+    if (_isBuyingPack) return;
     HapticFeedback.selectionClick();
     final packId = pack['id']?.toString() ?? '';
     final coins = (pack['coins'] as num?)?.toInt() ?? 0;
@@ -630,20 +732,27 @@ class _WalletScreenState extends State<WalletScreen> {
       return;
     }
 
+    setState(() => _isBuyingPack = true);
     final result = await RazorpayService.startPayment(
       packId: packId,
       description: '$coins LinkUp Coins (₹$priceInr)',
     );
+    if (!mounted) return;
+    setState(() => _isBuyingPack = false);
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          result.success
-              ? 'Added $coins Coins to your wallet!'
-              : (result.message ?? 'Payment not completed'),
-          style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PaymentResultScreen(
+          status: result.success
+              ? PaymentResultStatus.success
+              : PaymentResultStatus.failed,
+          package: CoinPackage(coins: coins, priceInr: priceInr),
+          transactionId: 'RPAY-${DateTime.now().millisecondsSinceEpoch}',
+          paymentMethod: 'Razorpay Checkout',
+          statusMessage: result.message,
         ),
-        backgroundColor: result.success ? LinkUpTheme.primaryTeal : const Color(0xFFDC2626),
       ),
     );
   }

@@ -346,6 +346,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   }
 
   Future<void> _handleFinalSubmission() async {
+    if (_isSavingFinalProfile) return;
     setState(() => _isSavingFinalProfile = true);
     HapticFeedback.heavyImpact();
 
@@ -1143,53 +1144,56 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) {
-        return Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Choose a Prompt Question',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w900,
-                  color: const Color(0xFF0F2B32),
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Choose a Prompt Question',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w900,
+                    color: const Color(0xFF0F2B32),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              Flexible(
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  itemCount: _kPromptQuestions.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1, color: Color(0xFFF1F5F9)),
-                  itemBuilder: (context, idx) {
-                    final q = _kPromptQuestions[idx];
-                    return ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        q,
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF0F2B32),
+                const SizedBox(height: 12),
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: _kPromptQuestions.length,
+                    separatorBuilder: (_, _) => const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                    itemBuilder: (context, idx) {
+                      final q = _kPromptQuestions[idx];
+                      return ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          q,
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFF0F2B32),
+                          ),
                         ),
-                      ),
-                      onTap: () {
-                        setState(() {
-                          if (index < _selectedPrompts.length) {
-                            _selectedPrompts[index]['question'] = q;
-                          } else if (_selectedPrompts.length < 3) {
-                            _selectedPrompts.add({'question': q, 'answer': ''});
-                          }
-                        });
-                        Navigator.pop(ctx);
-                      },
-                    );
-                  },
+                        onTap: () {
+                          setState(() {
+                            if (index < _selectedPrompts.length) {
+                              _selectedPrompts[index]['question'] = q;
+                            } else if (_selectedPrompts.length < 3) {
+                              _selectedPrompts.add({'question': q, 'answer': ''});
+                            }
+                          });
+                          Navigator.pop(ctx);
+                        },
+                      );
+                    },
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         );
       },
@@ -1229,6 +1233,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                   controller: _bioController,
                   maxLines: 3,
                   maxLength: 150,
+                  onChanged: (_) => setState(() {}),
                   buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 15,
@@ -1687,10 +1692,11 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
             ),
           ),
 
-          // Auto-detect GPS button
+          // Quick Select City button
           InkWell(
             borderRadius: BorderRadius.circular(16),
             onTap: () {
+              FocusScope.of(context).unfocus();
               HapticFeedback.mediumImpact();
               setState(() {
                 _selectedCity = 'Chennai';
@@ -1707,11 +1713,11 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.location_on_rounded, color: Color(0xFF007A78), size: 22),
+                  const Icon(Icons.location_city_rounded, color: Color(0xFF007A78), size: 22),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Use my current location',
+                      'Quick Select: Chennai, TN',
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
@@ -1719,7 +1725,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                       ),
                     ),
                   ),
-                  const Icon(Icons.my_location_rounded, color: Color(0xFF007A78), size: 18),
+                  const Icon(Icons.bolt_rounded, color: Color(0xFF007A78), size: 18),
                 ],
               ),
             ),
@@ -1823,6 +1829,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                   return InkWell(
                     borderRadius: BorderRadius.circular(12),
                     onTap: () {
+                      FocusScope.of(context).unfocus();
                       HapticFeedback.selectionClick();
                       setState(() {
                         _selectedCity = loc['city']!;
@@ -2025,6 +2032,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                     ),
                     GestureDetector(
                       onTap: () {
+                        FocusScope.of(context).unfocus();
                         // Go back to photo step
                         setState(() => _currentStep = 4);
                         _pageController.jumpToPage(3);

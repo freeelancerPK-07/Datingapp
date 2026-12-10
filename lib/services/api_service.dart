@@ -12,17 +12,27 @@ class ApiService {
 
   String _resolvedBaseUrl = productionUrl;
   String? _authToken;
+  String? _currentUserId;
 
   String? get authToken => _authToken;
 
+  void setCurrentUserId(String? userId) {
+    _currentUserId = (userId != null && userId.isNotEmpty) ? userId : null;
+  }
+
   void setAuthToken(String token) {
     _authToken = token;
-    debugPrint('[ApiService] Auth token updated: ${_authToken != null && _authToken!.length > 10 ? _authToken!.substring(0, 10) : ''}...');
+    if (kDebugMode) {
+      debugPrint('[ApiService] Auth token updated: ${_authToken != null && _authToken!.length > 10 ? _authToken!.substring(0, 10) : ''}...');
+    }
   }
 
   void clearAuthToken() {
     _authToken = null;
-    debugPrint('[ApiService] Auth token cleared.');
+    _currentUserId = null;
+    if (kDebugMode) {
+      debugPrint('[ApiService] Auth token cleared.');
+    }
   }
 
   Map<String, String> get _headers => {
@@ -30,7 +40,40 @@ class ApiService {
     if (_authToken != null && _authToken!.isNotEmpty) 'Authorization': 'Bearer $_authToken',
   };
 
-  static const String productionUrl = 'https://linkup-jwzs.onrender.com/api/v1';
+  static const String productionUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'https://linkup-jwzs.onrender.com/api/v1',
+  );
+
+  dynamic _safeJsonDecode(String body) {
+    final trimmed = body.trim();
+    if (trimmed.isEmpty) return <String, dynamic>{};
+    try {
+      return jsonDecode(trimmed);
+    } on FormatException {
+      return <String, dynamic>{};
+    }
+  }
+
+  Map<String, dynamic> _safeJsonMap(http.Response res) {
+    final decoded = _safeJsonDecode(res.body);
+    if (decoded is Map<String, dynamic>) {
+      return decoded;
+    }
+    if (decoded is Map) {
+      return Map<String, dynamic>.from(decoded);
+    }
+    return <String, dynamic>{
+      'success': res.statusCode >= 200 && res.statusCode < 300,
+      'statusCode': res.statusCode,
+    };
+  }
+
+  void _log(String msg) {
+    if (kDebugMode) {
+      debugPrint(msg);
+    }
+  }
 
   /// Returns appropriate base URL based on platform & connectivity
   String get baseUrl {
@@ -61,17 +104,20 @@ class ApiService {
             const Duration(seconds: 6),
           );
       if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        if (data['success'] == true && data['data'] != null) {
+        final data = _safeJsonMap(res);
+        if (data['success'] == true && data['data'] is List) {
           lastCreatorsFetchFailed = false;
           final list = data['data'] as List;
-          return list.map((c) => CreatorModel.fromJson(c)).toList();
+          return list
+              .whereType<Map>()
+              .map((c) => CreatorModel.fromJson(Map<String, dynamic>.from(c)))
+              .toList();
         }
       }
       lastCreatorsFetchFailed = true;
     } catch (e) {
       lastCreatorsFetchFailed = true;
-      debugPrint('[ApiService] Failed to fetch creators from backend: $e');
+      _log('[ApiService] Failed to fetch creators from backend: $e');
     }
     return [];
   }
@@ -86,9 +132,9 @@ class ApiService {
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'phone': phone}),
       );
-      return jsonDecode(res.body);
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] Send OTP error: $e');
+      _log('[ApiService] Send OTP error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -100,13 +146,13 @@ class ApiService {
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'phone': phone, 'otp': otp}),
       );
-      final data = jsonDecode(res.body);
+      final data = _safeJsonMap(res);
       if (data['success'] == true && data['token'] != null) {
         setAuthToken(data['token'].toString());
       }
       return data;
     } catch (e) {
-      debugPrint('[ApiService] Verify OTP error: $e');
+      _log('[ApiService] Verify OTP error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -124,13 +170,13 @@ class ApiService {
           'accessToken': accessToken,
         }),
       );
-      final data = jsonDecode(res.body);
+      final data = _safeJsonMap(res);
       if (data['success'] == true && data['token'] != null) {
         setAuthToken(data['token'].toString());
       }
       return data;
     } catch (e) {
-      debugPrint('[ApiService] MSG91 login error: $e');
+      _log('[ApiService] MSG91 login error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -154,13 +200,13 @@ class ApiService {
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode(payload),
       );
-      final data = jsonDecode(res.body);
+      final data = _safeJsonMap(res);
       if (data['success'] == true && data['token'] != null) {
         setAuthToken(data['token'].toString());
       }
       return data;
     } catch (e) {
-      debugPrint('[ApiService] Register error: $e');
+      _log('[ApiService] Register error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -178,13 +224,13 @@ class ApiService {
           'password': password,
         }),
       );
-      final data = jsonDecode(res.body);
+      final data = _safeJsonMap(res);
       if (data['success'] == true && data['token'] != null) {
         setAuthToken(data['token'].toString());
       }
       return data;
     } catch (e) {
-      debugPrint('[ApiService] Login error: $e');
+      _log('[ApiService] Login error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -208,13 +254,13 @@ class ApiService {
             }),
           )
           .timeout(const Duration(seconds: 15));
-      final data = jsonDecode(res.body);
+      final data = _safeJsonMap(res);
       if (data['success'] == true && data['token'] != null) {
         setAuthToken(data['token'].toString());
       }
       return data;
     } catch (e) {
-      debugPrint('[ApiService] Firebase sync error: $e');
+      _log('[ApiService] Firebase sync error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -224,11 +270,13 @@ class ApiService {
       final uri = Uri.parse('$baseUrl/auth/me${userId != null ? '?userId=$userId' : ''}');
       final res = await http.get(uri, headers: _headers);
       if (res.statusCode == 200) {
-        return jsonDecode(res.body);
+        final data = _safeJsonMap(res);
+        data['statusCode'] = res.statusCode;
+        return data;
       }
-      return {'success': false, 'error': 'Status ${res.statusCode}'};
+      return {'success': false, 'statusCode': res.statusCode, 'error': 'Status ${res.statusCode}'};
     } catch (e) {
-      debugPrint('[ApiService] getMe error: $e');
+      _log('[ApiService] getMe error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -243,13 +291,36 @@ class ApiService {
         headers: _headers,
       );
       if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        return data['balance'] as int?;
+        final data = _safeJsonMap(res);
+        return (data['balance'] as num?)?.toInt();
       }
     } catch (e) {
-      debugPrint('[ApiService] Fetch balance error: $e');
+      _log('[ApiService] Fetch balance error: $e');
     }
     return null;
+  }
+
+  Future<List<Map<String, dynamic>>> fetchWalletTransactions({String? userId}) async {
+    try {
+      final effectiveUid = (userId != null && userId.isNotEmpty) ? userId : _currentUserId;
+      final uri = (effectiveUid != null && effectiveUid.isNotEmpty)
+          ? Uri.parse('$baseUrl/wallet/transactions?userId=$effectiveUid')
+          : Uri.parse('$baseUrl/wallet/transactions');
+      final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final decoded = _safeJsonMap(res);
+        final rawList = decoded['data'] ?? decoded['transactions'];
+        if (rawList is List) {
+          return rawList
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        }
+      }
+    } catch (e) {
+      _log('[ApiService] fetchWalletTransactions error: $e');
+    }
+    return [];
   }
 
   Future<Map<String, dynamic>> rechargeWallet({
@@ -267,9 +338,9 @@ class ApiService {
           'amountInr': amountInr,
         }),
       );
-      return jsonDecode(res.body);
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] Recharge error: $e');
+      _log('[ApiService] Recharge error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -292,9 +363,9 @@ class ApiService {
           'callType': callType,
         }),
       );
-      return jsonDecode(res.body);
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] Initiate call error: $e');
+      _log('[ApiService] Initiate call error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -307,11 +378,34 @@ class ApiService {
         Uri.parse('$baseUrl/calls/incoming?$query'),
         headers: _headers,
       ).timeout(const Duration(seconds: 4));
-      return jsonDecode(res.body);
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] Check incoming call error: $e');
+      _log('[ApiService] Check incoming call error: $e');
       return {'success': false, 'error': e.toString()};
     }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchCallHistory({String? userId}) async {
+    try {
+      final effectiveUid = (userId != null && userId.isNotEmpty) ? userId : _currentUserId;
+      final uri = (effectiveUid != null && effectiveUid.isNotEmpty)
+          ? Uri.parse('$baseUrl/calls/history?userId=$effectiveUid')
+          : Uri.parse('$baseUrl/calls/history');
+      final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final decoded = _safeJsonMap(res);
+        final rawList = decoded['calls'] ?? decoded['data'];
+        if (rawList is List) {
+          return rawList
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        }
+      }
+    } catch (e) {
+      _log('[ApiService] fetchCallHistory error: $e');
+    }
+    return [];
   }
 
   Future<Map<String, dynamic>> getCallStatus(String callId) async {
@@ -320,9 +414,9 @@ class ApiService {
         Uri.parse('$baseUrl/calls/$callId/status'),
         headers: _headers,
       );
-      return jsonDecode(res.body);
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] Get call status error: $e');
+      _log('[ApiService] Get call status error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -342,9 +436,9 @@ class ApiService {
           'callType': callType,
         }),
       );
-      return jsonDecode(res.body);
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] Invite user to call error: $e');
+      _log('[ApiService] Invite user to call error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -364,7 +458,7 @@ class ApiService {
       );
       return res.statusCode == 200;
     } catch (e) {
-      debugPrint('[ApiService] Update FCM token error: $e');
+      _log('[ApiService] Update FCM token error: $e');
       return false;
     }
   }
@@ -376,7 +470,7 @@ class ApiService {
         headers: _headers,
       );
       if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
+        final data = _safeJsonMap(res);
         if (data['success'] == true) {
           final liked = (data['likedCreatorIds'] as List?)?.map((e) => e.toString()).toList() ?? <String>[];
           final followed = (data['followedCreatorIds'] as List?)?.map((e) => e.toString()).toList() ?? <String>[];
@@ -387,7 +481,7 @@ class ApiService {
         }
       }
     } catch (e) {
-      debugPrint('[ApiService] Fetch my interactions error: $e');
+      _log('[ApiService] Fetch my interactions error: $e');
     }
     return {
       'likedCreatorIds': <String>[],
@@ -411,9 +505,9 @@ class ApiService {
           'active': active,
         }),
       );
-      return jsonDecode(res.body);
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] Creator interact error: $e');
+      _log('[ApiService] Creator interact error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -424,14 +518,14 @@ class ApiService {
         Uri.parse('$baseUrl/calls/$callId/accept'),
         headers: _headers,
       );
-      final decoded = jsonDecode(res.body);
-      if (decoded is Map<String, dynamic>) {
-        decoded['statusCode'] = res.statusCode;
-        return decoded;
+      final decoded = _safeJsonMap(res);
+      decoded['statusCode'] = res.statusCode;
+      if (!decoded.containsKey('success')) {
+        decoded['success'] = res.statusCode >= 200 && res.statusCode < 300;
       }
-      return {'success': false, 'statusCode': res.statusCode};
+      return decoded;
     } catch (e) {
-      debugPrint('[ApiService] Accept call error: $e');
+      _log('[ApiService] Accept call error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -443,9 +537,9 @@ class ApiService {
         headers: _headers,
         body: jsonEncode({'reason': reason}),
       );
-      return jsonDecode(res.body);
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] Reject call error: $e');
+      _log('[ApiService] Reject call error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -464,9 +558,9 @@ class ApiService {
           'endReason': reason,
         }),
       );
-      return jsonDecode(res.body);
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] End call error: $e');
+      _log('[ApiService] End call error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -476,9 +570,9 @@ class ApiService {
       final res = await http
           .get(Uri.parse('$baseUrl/calls/$callId/agora-credentials'), headers: _headers)
           .timeout(const Duration(seconds: 8));
-      return jsonDecode(res.body) as Map<String, dynamic>;
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] getAgoraCallCredentials error: $e');
+      _log('[ApiService] getAgoraCallCredentials error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -515,7 +609,7 @@ class ApiService {
       );
       return res.statusCode == 200;
     } catch (e) {
-      debugPrint('[ApiService] Register creator error: $e');
+      _log('[ApiService] Register creator error: $e');
       return false;
     }
   }
@@ -532,7 +626,7 @@ class ApiService {
       );
       return res.statusCode == 200;
     } catch (e) {
-      debugPrint('[ApiService] Sync profile error: $e');
+      _log('[ApiService] Sync profile error: $e');
       return false;
     }
   }
@@ -576,9 +670,9 @@ class ApiService {
           'subscriptionPlan': subscriptionPlan,
         }),
       );
-      return jsonDecode(res.body);
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] Apply creator error: $e');
+      _log('[ApiService] Apply creator error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -590,11 +684,11 @@ class ApiService {
         headers: _headers,
       );
       if (res.statusCode == 200) {
-        return jsonDecode(res.body);
+        return _safeJsonMap(res);
       }
       return {'success': false, 'error': 'Status ${res.statusCode}'};
     } catch (e) {
-      debugPrint('[ApiService] Get application status error: $e');
+      _log('[ApiService] Get application status error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -611,7 +705,7 @@ class ApiService {
       );
       return res.statusCode == 200;
     } catch (e) {
-      debugPrint('[ApiService] Toggle online error: $e');
+      _log('[ApiService] Toggle online error: $e');
       return false;
     }
   }
@@ -635,7 +729,7 @@ class ApiService {
       );
       return res.statusCode == 200;
     } catch (e) {
-      debugPrint('[ApiService] Update rates error: $e');
+      _log('[ApiService] Update rates error: $e');
       return false;
     }
   }
@@ -647,11 +741,11 @@ class ApiService {
         headers: _headers,
       );
       if (res.statusCode == 200) {
-        return jsonDecode(res.body);
+        return _safeJsonMap(res);
       }
       return {'success': false, 'error': 'Status ${res.statusCode}'};
     } catch (e) {
-      debugPrint('[ApiService] Fetch studio stats error: $e');
+      _log('[ApiService] Fetch studio stats error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -666,7 +760,7 @@ class ApiService {
       );
       return res.statusCode == 200;
     } catch (e) {
-      debugPrint('[ApiService] Delete account error: $e');
+      _log('[ApiService] Delete account error: $e');
       return false;
     }
   }
@@ -676,7 +770,7 @@ class ApiService {
     try {
       final file = File(filePath);
       if (!await file.exists()) {
-        debugPrint('[ApiService] File does not exist at $filePath');
+        _log('[ApiService] File does not exist at $filePath');
         return null;
       }
       final bytes = await file.readAsBytes();
@@ -693,7 +787,7 @@ class ApiService {
       );
 
       if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
+        final data = _safeJsonMap(res);
         if (data['success'] == true) {
           final serverUrl = data['url'] as String?;
           final relativeUrl = data['relativeUrl'] as String?;
@@ -704,10 +798,10 @@ class ApiService {
           return '$rootBase$relativeUrl';
         }
       }
-      debugPrint('[ApiService] Upload failed with status: ${res.statusCode} ${res.body}');
+      _log('[ApiService] Upload failed with status: ${res.statusCode} ${res.body}');
       return null;
     } catch (e) {
-      debugPrint('[ApiService] Upload image error: $e');
+      _log('[ApiService] Upload image error: $e');
       return null;
     }
   }
@@ -722,11 +816,11 @@ class ApiService {
         headers: _headers,
       ).timeout(const Duration(seconds: 6));
       if (res.statusCode == 200) {
-        return jsonDecode(res.body) as Map<String, dynamic>;
+        return _safeJsonMap(res);
       }
       return {'success': false, 'error': 'Status ${res.statusCode}'};
     } catch (e) {
-      debugPrint('[ApiService] fetchAppConfig error: $e');
+      _log('[ApiService] fetchAppConfig error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -744,9 +838,9 @@ class ApiService {
           'plan': ?plan,
         }),
       );
-      return jsonDecode(res.body) as Map<String, dynamic>;
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] createPaymentOrder error: $e');
+      _log('[ApiService] createPaymentOrder error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -766,9 +860,9 @@ class ApiService {
           'razorpay_signature': razorpaySignature,
         }),
       );
-      return jsonDecode(res.body) as Map<String, dynamic>;
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] verifyPayment error: $e');
+      _log('[ApiService] verifyPayment error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -783,9 +877,9 @@ class ApiService {
         headers: _headers,
         body: jsonEncode({'coins': coins, 'upiId': upiId}),
       );
-      return jsonDecode(res.body) as Map<String, dynamic>;
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] requestWithdrawal error: $e');
+      _log('[ApiService] requestWithdrawal error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -796,9 +890,9 @@ class ApiService {
         Uri.parse('$baseUrl/creators/withdrawals'),
         headers: _headers,
       );
-      return jsonDecode(res.body) as Map<String, dynamic>;
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] fetchWithdrawals error: $e');
+      _log('[ApiService] fetchWithdrawals error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -809,9 +903,9 @@ class ApiService {
         Uri.parse('$baseUrl/creators/boost'),
         headers: _headers,
       );
-      return jsonDecode(res.body) as Map<String, dynamic>;
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] toggleCreatorBoost error: $e');
+      _log('[ApiService] toggleCreatorBoost error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -822,9 +916,9 @@ class ApiService {
         Uri.parse('$baseUrl/creators/happy-hour'),
         headers: _headers,
       );
-      return jsonDecode(res.body) as Map<String, dynamic>;
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] toggleCreatorHappyHour error: $e');
+      _log('[ApiService] toggleCreatorHappyHour error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -835,9 +929,9 @@ class ApiService {
         Uri.parse('$baseUrl/creators/me/status'),
         headers: _headers,
       );
-      return jsonDecode(res.body) as Map<String, dynamic>;
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] fetchCreatorMeStatus error: $e');
+      _log('[ApiService] fetchCreatorMeStatus error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -852,14 +946,14 @@ class ApiService {
         headers: _headers,
         body: jsonEncode(payload),
       );
-      final decoded = jsonDecode(res.body);
-      if (decoded is Map<String, dynamic>) {
-        decoded['statusCode'] = res.statusCode;
-        return decoded;
+      final decoded = _safeJsonMap(res);
+      decoded['statusCode'] = res.statusCode;
+      if (!decoded.containsKey('success')) {
+        decoded['success'] = res.statusCode >= 200 && res.statusCode < 300;
       }
-      return {'success': res.statusCode == 200, 'statusCode': res.statusCode};
+      return decoded;
     } catch (e) {
-      debugPrint('[ApiService] updateProfile error: $e');
+      _log('[ApiService] updateProfile error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -872,14 +966,14 @@ class ApiService {
             headers: _headers,
           )
           .timeout(const Duration(seconds: 8));
-      final decoded = jsonDecode(res.body);
-      if (decoded is Map<String, dynamic>) {
-        decoded['statusCode'] = res.statusCode;
-        return decoded;
+      final decoded = _safeJsonMap(res);
+      decoded['statusCode'] = res.statusCode;
+      if (!decoded.containsKey('success')) {
+        decoded['success'] = res.statusCode >= 200 && res.statusCode < 300;
       }
-      return {'success': false, 'statusCode': res.statusCode};
+      return decoded;
     } catch (e) {
-      debugPrint('[ApiService] fetchUserProfile error: $e');
+      _log('[ApiService] fetchUserProfile error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -890,9 +984,9 @@ class ApiService {
         Uri.parse('$baseUrl/users/$targetUserId/block'),
         headers: _headers,
       );
-      return jsonDecode(res.body) as Map<String, dynamic>;
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] blockUser error: $e');
+      _log('[ApiService] blockUser error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -903,9 +997,9 @@ class ApiService {
         Uri.parse('$baseUrl/users/$targetUserId/block'),
         headers: _headers,
       );
-      return jsonDecode(res.body) as Map<String, dynamic>;
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] unblockUser error: $e');
+      _log('[ApiService] unblockUser error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -916,12 +1010,14 @@ class ApiService {
         Uri.parse('$baseUrl/users/blocked'),
         headers: _headers,
       );
-      return jsonDecode(res.body) as Map<String, dynamic>;
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] fetchBlockedUsers error: $e');
+      _log('[ApiService] fetchBlockedUsers error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
+
+  Future<Map<String, dynamic>> getBlockedUsers() => fetchBlockedUsers();
 
   Future<Map<String, dynamic>> reportUser({
     required String targetUserId,
@@ -941,9 +1037,9 @@ class ApiService {
           'callId': ?callId,
         }),
       );
-      return jsonDecode(res.body) as Map<String, dynamic>;
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] reportUser error: $e');
+      _log('[ApiService] reportUser error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -962,9 +1058,35 @@ class ApiService {
           'tags': tags,
         }),
       );
-      return jsonDecode(res.body) as Map<String, dynamic>;
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] rateUserInCall error: $e');
+      _log('[ApiService] rateUserInCall error: $e');
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>> submitCreatorReview({
+    required String callId,
+    required int rating,
+    String? comment,
+  }) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/calls/$callId/rate-creator'),
+        headers: _headers,
+        body: jsonEncode({
+          'rating': rating,
+          if (comment != null && comment.trim().isNotEmpty) 'comment': comment.trim(),
+        }),
+      );
+      final decoded = _safeJsonMap(res);
+      decoded['statusCode'] = res.statusCode;
+      if (!decoded.containsKey('success')) {
+        decoded['success'] = res.statusCode >= 200 && res.statusCode < 300;
+      }
+      return decoded;
+    } catch (e) {
+      _log('[ApiService] submitCreatorReview error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -978,9 +1100,9 @@ class ApiService {
         Uri.parse('$baseUrl/notifications/prefs'),
         headers: _headers,
       );
-      return jsonDecode(res.body) as Map<String, dynamic>;
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] fetchNotificationPrefs error: $e');
+      _log('[ApiService] fetchNotificationPrefs error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -992,9 +1114,9 @@ class ApiService {
         headers: _headers,
         body: jsonEncode(prefs),
       );
-      return jsonDecode(res.body) as Map<String, dynamic>;
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] updateNotificationPrefs error: $e');
+      _log('[ApiService] updateNotificationPrefs error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -1008,9 +1130,9 @@ class ApiService {
         Uri.parse('$baseUrl/notifications$q'),
         headers: _headers,
       );
-      return jsonDecode(res.body) as Map<String, dynamic>;
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] fetchNotifications error: $e');
+      _log('[ApiService] fetchNotifications error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -1022,7 +1144,7 @@ class ApiService {
         headers: _headers,
       );
       if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
+        final data = _safeJsonMap(res);
         return (data['unreadCount'] as num?)?.toInt() ?? 0;
       }
     } catch (_) {}
@@ -1039,7 +1161,7 @@ class ApiService {
           if (all) 'all': true,
         }),
       );
-      return jsonDecode(res.body) as Map<String, dynamic>;
+      return _safeJsonMap(res);
     } catch (e) {
       return {'success': false, 'error': e.toString()};
     }
@@ -1051,9 +1173,9 @@ class ApiService {
         Uri.parse('$baseUrl/notifications/test'),
         headers: _headers,
       );
-      return jsonDecode(res.body) as Map<String, dynamic>;
+      return _safeJsonMap(res);
     } catch (e) {
-      debugPrint('[ApiService] sendTestNotification error: $e');
+      _log('[ApiService] sendTestNotification error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -1097,12 +1219,12 @@ class ApiService {
         headers: {..._headers, 'Content-Type': 'application/json'},
         body: jsonEncode({'durationMinutes': durationMinutes}),
       );
-      final decoded = jsonDecode(res.body);
-      if (decoded is Map<String, dynamic>) {
-        decoded['statusCode'] = res.statusCode;
-        return decoded;
+      final decoded = _safeJsonMap(res);
+      decoded['statusCode'] = res.statusCode;
+      if (!decoded.containsKey('success')) {
+        decoded['success'] = res.statusCode >= 200 && res.statusCode < 300;
       }
-      return {'success': false, 'statusCode': res.statusCode};
+      return decoded;
     } catch (e) {
       return {'success': false, 'error': e.toString()};
     }
@@ -1115,8 +1237,8 @@ class ApiService {
         headers: _headers,
       );
       if (res.statusCode == 200) {
-        final decoded = jsonDecode(res.body);
-        if (decoded is Map<String, dynamic> && decoded['requests'] is List) {
+        final decoded = _safeJsonMap(res);
+        if (decoded['requests'] is List) {
           return (decoded['requests'] as List)
               .whereType<Map>()
               .map((e) => Map<String, dynamic>.from(e))
@@ -1134,12 +1256,12 @@ class ApiService {
         headers: {..._headers, 'Content-Type': 'application/json'},
         body: durationMinutes != null ? jsonEncode({'durationMinutes': durationMinutes}) : null,
       );
-      final decoded = jsonDecode(res.body);
-      if (decoded is Map<String, dynamic>) {
-        decoded['statusCode'] = res.statusCode;
-        return decoded;
+      final decoded = _safeJsonMap(res);
+      decoded['statusCode'] = res.statusCode;
+      if (!decoded.containsKey('success')) {
+        decoded['success'] = res.statusCode >= 200 && res.statusCode < 300;
       }
-      return {'success': false, 'statusCode': res.statusCode};
+      return decoded;
     } catch (e) {
       return {'success': false, 'error': e.toString()};
     }

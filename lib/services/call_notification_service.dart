@@ -34,7 +34,9 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       );
     }
   } catch (e) {
-    debugPrint('[FCM Background] Firebase init error: $e');
+    if (kDebugMode) {
+      debugPrint('[FCM Background] Firebase init error: $e');
+    }
   }
 
   final data = message.data;
@@ -145,7 +147,9 @@ class CallNotificationService {
         _handleCallkitEvent(event);
       });
     } catch (e) {
-      debugPrint('[CallNotificationService] Init error: $e');
+      if (kDebugMode) {
+        debugPrint('[CallNotificationService] Init error: $e');
+      }
     }
   }
 
@@ -163,7 +167,9 @@ class CallNotificationService {
         await FlutterCallkitIncoming.requestFullIntentPermission();
       }
     } catch (e) {
-      debugPrint('[CallNotificationService] Permission check error: $e');
+      if (kDebugMode) {
+        debugPrint('[CallNotificationService] Permission check error: $e');
+      }
     }
   }
 
@@ -180,7 +186,9 @@ class CallNotificationService {
         );
       }
     } catch (e) {
-      debugPrint('[CallNotificationService] Token sync error: $e');
+      if (kDebugMode) {
+        debugPrint('[CallNotificationService] Token sync error: $e');
+      }
     }
   }
 
@@ -280,7 +288,9 @@ class CallNotificationService {
     try {
       await FlutterCallkitIncoming.showCallkitIncoming(params);
     } catch (e) {
-      debugPrint('[CallNotificationService] showCallkitIncoming error: $e');
+      if (kDebugMode) {
+        debugPrint('[CallNotificationService] showCallkitIncoming error: $e');
+      }
     }
   }
 

@@ -25,6 +25,27 @@ export async function deleteUserPermanently(userId: string): Promise<DeleteUserR
   const walletId = user.wallet?.id;
 
   await prisma.$transaction(async (tx) => {
+    await tx.notification.deleteMany({
+      where: { OR: [{ userId }, { actorUserId: userId }] },
+    });
+    await tx.notificationPref.deleteMany({ where: { userId } });
+    await tx.deviceToken.deleteMany({ where: { userId } });
+    await tx.block.deleteMany({
+      where: { OR: [{ blockerId: userId }, { blockedId: userId }] },
+    });
+    await tx.report.deleteMany({
+      where: { OR: [{ reporterId: userId }, { reportedUserId: userId }] },
+    });
+    await tx.callRequest.deleteMany({ where: { fromUserId: userId } });
+    await tx.creatorInteraction.deleteMany({ where: { userId } });
+    await tx.creatorLikeEvent.deleteMany({ where: { likerUserId: userId } });
+    await tx.userBehaviorRating.deleteMany({
+      where: { OR: [{ userId }, { raterCreatorId: userId }] },
+    });
+    await tx.creatorReview.deleteMany({ where: { reviewerId: userId } });
+    await tx.payment.deleteMany({ where: { userId } });
+    await tx.pushLog.deleteMany({ where: { userId } });
+
     await tx.chatMessage.deleteMany({
       where: {
         OR: [
@@ -34,9 +55,15 @@ export async function deleteUserPermanently(userId: string): Promise<DeleteUserR
       },
     });
 
-    const callWhereOr: any[] = [{ callerId: userId }];
+    const callWhereOr: any[] = [{ callerId: userId }, { payerId: userId }];
     if (creatorId) {
       callWhereOr.push({ creatorId });
+      await tx.callRequest.deleteMany({ where: { creatorId } });
+      await tx.creatorInteraction.deleteMany({ where: { creatorId } });
+      await tx.creatorLikeEvent.deleteMany({ where: { creatorId } });
+      await tx.creatorReview.deleteMany({ where: { creatorId } });
+      await tx.creatorSubscription.deleteMany({ where: { creatorId } });
+      await tx.withdrawalRequest.deleteMany({ where: { creatorId } });
     }
     await tx.callSession.deleteMany({
       where: {
@@ -71,7 +98,7 @@ export async function deleteUserPermanently(userId: string): Promise<DeleteUserR
     await tx.user.delete({
       where: { id: userId },
     });
-  });
+  }, { maxWait: 15000, timeout: 60000 });
 
   // Sync deletion to Firebase Authentication
   const fbRes = await deleteFirebaseUser({

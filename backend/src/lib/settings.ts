@@ -2,7 +2,7 @@ import type { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { prisma } from './prisma.js';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'linkup_jwt_secret_key';
+export const JWT_SECRET = process.env.JWT_SECRET || 'linkup_jwt_secret_key';
 
 export const DEFAULT_COIN_PACKS = [
   { name: 'Starter', priceInr: 49, coins: 50, bonusLabel: '0% Bonus', isActive: true, showOnHome: false, sortOrder: 1 },
@@ -101,6 +101,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction) {
     return res.status(401).json({ success: false, error: 'Authentication required' });
   }
   (req as any).authUserId = userId;
+  (req as any).userId = userId;
   return next();
 }
 

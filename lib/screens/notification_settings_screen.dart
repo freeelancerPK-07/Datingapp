@@ -200,8 +200,16 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
               ),
             ),
           ),
-          body: ListView(
-            padding: const EdgeInsets.all(16),
+          body: RefreshIndicator(
+            onRefresh: () async {
+              await Future.wait([
+                AppState.instance.loadNotificationPrefs(),
+                _checkBatteryOptimizationStatus(),
+              ]);
+            },
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+              padding: const EdgeInsets.all(16),
             children: [
               if (!appState.batteryCardDismissed) ...[
                 Container(
@@ -394,6 +402,7 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
               _buildBackgroundDeliveryCard(),
               const SizedBox(height: 24),
             ],
+            ),
           ),
         );
       },

@@ -1,4 +1,10 @@
+import type { Server as SocketIOServer } from 'socket.io';
 import { prisma } from '../lib/prisma.js';
+
+let _notificationIo: SocketIOServer | null = null;
+export function setNotificationIo(io: SocketIOServer) {
+  _notificationIo = io;
+}
 import { getFirebaseMessaging } from '../lib/firebaseAdmin.js';
 import { logStructured } from '../lib/settings.js';
 import { isBlockedBetween } from '../lib/profileHelpers.js';
@@ -189,7 +195,7 @@ export async function notify(params: NotifyParams): Promise<void> {
 
     // Always store Notification row for SOCIAL types (even if push is skipped by toggle/quiet hours)
     if (params.channel === 'SOCIAL' && params.type !== 'INCOMING_CALL' && params.type !== 'CALL_CANCEL') {
-      await prisma.notification.create({
+      const createdNotif = await prisma.notification.create({
         data: {
           userId: params.userId,
           type: params.type as NotificationTypeName,
@@ -199,6 +205,20 @@ export async function notify(params: NotifyParams): Promise<void> {
           actorUserId: params.actorUserId,
         },
       });
+      if (_notificationIo) {
+        const unreadCount = await prisma.notification.count({
+          where: { userId: params.userId, readAt: null },
+        });
+        _notificationIo.to(`user_${params.userId}`).emit('notification:new', {
+          id: createdNotif.id,
+          type: createdNotif.type,
+          title: createdNotif.title,
+          body: createdNotif.body,
+          data: dataMap,
+          unreadCount,
+          createdAt: createdNotif.createdAt.toISOString(),
+        });
+      }
     }
 
     // Check per-type toggle

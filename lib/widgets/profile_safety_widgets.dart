@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/constants/svg_assets.dart';
 import 'package:version1/services/api_service.dart';
+import 'package:version1/widgets/app_image.dart';
 
 class ProfileNetworkImage extends StatelessWidget {
   final String url;
@@ -21,51 +22,39 @@ class ProfileNetworkImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final child = url.isEmpty
-        ? Container(
-            width: width,
-            height: height,
-            color: const Color(0xFFF1F5F9),
-            child: const Icon(Icons.person_outline_rounded, size: 42, color: Color(0xFF94A3B8)),
-          )
-        : Image.network(
-            url,
+    final trimmed = url.trim();
+    final emptyPlaceholder = Container(
+      width: width,
+      height: height,
+      color: const Color(0xFFF1F5F9),
+      child: const Icon(Icons.person_outline_rounded, size: 42, color: Color(0xFF94A3B8)),
+    );
+
+    final child = trimmed.isEmpty
+        ? emptyPlaceholder
+        : AppImage(
+            path: trimmed,
             width: width,
             height: height,
             fit: fit,
-            frameBuilder: (context, imgChild, frame, wasSynchronouslyLoaded) {
-              if (wasSynchronouslyLoaded) return imgChild;
-              return AnimatedOpacity(
-                opacity: frame == null ? 0.0 : 1.0,
-                duration: const Duration(milliseconds: 260),
-                curve: Curves.easeOut,
-                child: imgChild,
-              );
-            },
-            loadingBuilder: (context, imgChild, progress) {
-              if (progress == null) return imgChild;
-              return Container(
-                width: width,
-                height: height,
-                color: const Color(0xFFF1F5F9),
-                child: const Center(
-                  child: SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: LinkUpTheme.primaryTeal),
-                  ),
+            placeholder: Container(
+              width: width,
+              height: height,
+              color: const Color(0xFFF1F5F9),
+              child: const Center(
+                child: SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: LinkUpTheme.primaryTeal),
                 ),
-              );
-            },
-            errorBuilder: (context, error, stackTrace) {
-              debugPrint('[ProfileNetworkImage] Failed to load URL: $url | Error: $error');
-              return Container(
-                width: width,
-                height: height,
-                color: const Color(0xFFF1F5F9),
-                child: const Icon(Icons.broken_image_outlined, size: 36, color: Color(0xFF94A3B8)),
-              );
-            },
+              ),
+            ),
+            errorWidget: Container(
+              width: width,
+              height: height,
+              color: const Color(0xFFF1F5F9),
+              child: const Icon(Icons.broken_image_outlined, size: 36, color: Color(0xFF94A3B8)),
+            ),
           );
 
     if (borderRadius != null) {
@@ -221,10 +210,6 @@ class ReportBlockHelper {
     String contextType = 'PROFILE',
     String? callId,
   }) async {
-    String selectedReason = reportReasons.first['value']!;
-    final noteController = TextEditingController();
-    bool isSubmitting = false;
-
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -232,108 +217,12 @@ class ReportBlockHelper {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.fromLTRB(20, 16, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Report $targetName',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: LinkUpTheme.darkSlate,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Select a reason. Our safety team reviews every report.',
-                  style: GoogleFonts.plusJakartaSans(fontSize: 13, color: const Color(0xFF64748B)),
-                ),
-                const SizedBox(height: 12),
-                ...reportReasons.map((r) {
-                  final selected = selectedReason == r['value'];
-                  return ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(
-                      selected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-                      color: selected ? LinkUpTheme.primaryTeal : const Color(0xFF94A3B8),
-                    ),
-                    title: Text(
-                      r['label']!,
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 13.5,
-                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                        color: LinkUpTheme.darkSlate,
-                      ),
-                    ),
-                    onTap: () => setModalState(() => selectedReason = r['value']!),
-                  );
-                }),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: noteController,
-                  maxLines: 2,
-                  maxLength: 500,
-                  decoration: InputDecoration(
-                    hintText: 'Optional note for reviewers',
-                    filled: true,
-                    fillColor: const Color(0xFFF8FAFC),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                ElevatedButton(
-                  onPressed: isSubmitting
-                      ? null
-                      : () async {
-                          setModalState(() => isSubmitting = true);
-                          final res = await ApiService.instance.reportUser(
-                            targetUserId: targetUserId,
-                            reason: selectedReason,
-                            note: noteController.text.trim(),
-                            context: contextType,
-                            callId: callId,
-                          );
-                          if (!ctx.mounted) return;
-                          Navigator.pop(ctx);
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  res['success'] == true
-                                      ? 'Report submitted. Thank you for helping keep LinkUp safe.'
-                                      : (res['error']?.toString() ?? 'Could not submit report.'),
-                                ),
-                                backgroundColor: res['success'] == true
-                                    ? LinkUpTheme.primaryTeal
-                                    : const Color(0xFFDC2626),
-                              ),
-                            );
-                          }
-                        },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFDC2626),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: Text(
-                    isSubmitting ? 'Submitting...' : 'Submit Report',
-                    style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w800),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+      builder: (ctx) => _ReportSheetContent(
+        parentContext: context,
+        targetUserId: targetUserId,
+        targetName: targetName,
+        contextType: contextType,
+        callId: callId,
       ),
     );
   }
@@ -391,5 +280,147 @@ class ReportBlockHelper {
         ),
       );
     }
+  }
+}
+
+class _ReportSheetContent extends StatefulWidget {
+  final BuildContext parentContext;
+  final String targetUserId;
+  final String targetName;
+  final String contextType;
+  final String? callId;
+
+  const _ReportSheetContent({
+    required this.parentContext,
+    required this.targetUserId,
+    required this.targetName,
+    required this.contextType,
+    this.callId,
+  });
+
+  @override
+  State<_ReportSheetContent> createState() => _ReportSheetContentState();
+}
+
+class _ReportSheetContentState extends State<_ReportSheetContent> {
+  String _selectedReason = ReportBlockHelper.reportReasons.first['value']!;
+  late final TextEditingController _noteController;
+  bool _isSubmitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _noteController = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 16, 20, MediaQuery.of(context).viewInsets.bottom + 24),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Report ${widget.targetName}',
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: LinkUpTheme.darkSlate,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Select a reason. Our safety team reviews every report.',
+              style: GoogleFonts.plusJakartaSans(fontSize: 13, color: const Color(0xFF64748B)),
+            ),
+            const SizedBox(height: 12),
+            ...ReportBlockHelper.reportReasons.map((r) {
+              final selected = _selectedReason == r['value'];
+              return ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  selected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                  color: selected ? LinkUpTheme.primaryTeal : const Color(0xFF94A3B8),
+                ),
+                title: Text(
+                  r['label']!,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 13.5,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: LinkUpTheme.darkSlate,
+                  ),
+                ),
+                onTap: () => setState(() => _selectedReason = r['value']!),
+              );
+            }),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _noteController,
+              maxLines: 2,
+              maxLength: 500,
+              decoration: InputDecoration(
+                hintText: 'Optional note for reviewers',
+                filled: true,
+                fillColor: const Color(0xFFF8FAFC),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            ElevatedButton(
+              onPressed: _isSubmitting
+                  ? null
+                  : () async {
+                      setState(() => _isSubmitting = true);
+                      final res = await ApiService.instance.reportUser(
+                        targetUserId: widget.targetUserId,
+                        reason: _selectedReason,
+                        note: _noteController.text.trim(),
+                        context: widget.contextType,
+                        callId: widget.callId,
+                      );
+                      if (!context.mounted) return;
+                      Navigator.pop(context);
+                      if (widget.parentContext.mounted) {
+                        ScaffoldMessenger.of(widget.parentContext).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              res['success'] == true
+                                  ? 'Report submitted. Thank you for helping keep LinkUp safe.'
+                                  : (res['error']?.toString() ?? 'Could not submit report.'),
+                            ),
+                            backgroundColor: res['success'] == true
+                                ? LinkUpTheme.primaryTeal
+                                : const Color(0xFFDC2626),
+                          ),
+                        );
+                      }
+                    },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFDC2626),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              child: Text(
+                _isSubmitting ? 'Submitting...' : 'Submit Report',
+                style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

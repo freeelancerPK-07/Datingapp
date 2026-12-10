@@ -2,8 +2,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { generateAgoraTokens, generateAgoraTokenForChannel, getAgoraConfig } from '../lib/agora.js';
-import { sendIncomingCallPushNotification } from '../lib/firebaseAdmin.js';
 import { extractBearerUserId, getAppSettings, logStructured, requireAuth } from '../lib/settings.js';
+import { invalidateCreatorsCache } from './creator.routes.js';
 import { isBlockedBetween } from '../lib/profileHelpers.js';
 import { callBillingManager } from '../services/call-billing.manager.js';
 import { notify } from '../services/notification.service.js';
@@ -636,14 +636,21 @@ callRouter.post('/:id/end', async (req, res) => {
  */
 callRouter.get('/history', async (req, res) => {
   try {
-    const { userId } = req.query;
+    const authUserId = extractBearerUserId(req);
+    const userId = authUserId || (req.query.userId ? String(req.query.userId) : '');
     if (!userId) {
       return res.status(400).json({ error: 'userId is required' });
     }
 
     const history = await prisma.callSession.findMany({
-      where: { callerId: String(userId) },
+      where: {
+        OR: [
+          { callerId: String(userId) },
+          { creator: { userId: String(userId) } },
+        ],
+      },
       include: {
+        caller: { include: { profile: true } },
         creator: {
           include: {
             user: { include: { profile: true } },
@@ -654,21 +661,127 @@ callRouter.get('/history', async (req, res) => {
       take: 30,
     });
 
-    const formatted = history.map((c) => ({
-      id: c.id,
-      creatorId: c.creatorId,
-      name: c.creator.user.profile?.name || 'Creator',
-      photoUrl: c.creator.user.profile?.avatarUrl || '',
-      type: c.status,
-      callType: c.callType,
-      timestamp: c.createdAt,
-      durationSeconds: c.durationSecs,
-      coinsUsed: c.totalCoins,
-    }));
+    const formatted = history.map((c) => {
+      const viewerIsCreator = c.creator.userId === String(userId);
+      const otherName = viewerIsCreator
+        ? (c.caller.profile?.name || 'LinkUp User')
+        : (c.creator.user.profile?.name || 'Creator');
+      const otherPhoto = viewerIsCreator
+        ? (c.caller.profile?.avatarUrl || c.caller.profile?.galleryPhotos?.[0] || '')
+        : (c.creator.user.profile?.avatarUrl || c.creator.user.profile?.galleryPhotos?.[0] || '');
+      const durationFormatted = `${Math.floor(c.durationSecs / 60)}m ${c.durationSecs % 60}s`;
+      return {
+        id: c.id,
+        creatorId: c.creatorId,
+        callerId: c.callerId,
+        direction: viewerIsCreator ? 'INCOMING' : 'OUTGOING',
+        otherUserName: otherName,
+        otherUserPhoto: otherPhoto,
+        name: otherName,
+        photoUrl: otherPhoto,
+        type: c.status,
+        status: c.status,
+        endReason: c.endReason,
+        callType: c.callType,
+        timestamp: c.createdAt,
+        durationSecs: c.durationSecs,
+        durationSeconds: c.durationSecs,
+        durationFormatted,
+        coins: c.totalCoins,
+        coinsUsed: c.totalCoins,
+      };
+    });
 
-    return res.json({ success: true, data: formatted });
+    return res.json({ success: true, calls: formatted, data: formatted });
   } catch (error: any) {
     return res.status(500).json({ error: error.message });
+  }
+});
+
+const rateCreatorSchema = z.object({
+  rating: z.number().int().min(1).max(5),
+  comment: z.string().trim().max(500).optional().default(''),
+});
+
+/**
+ * POST /api/v1/calls/:id/rate-creator
+ * Fan rates a creator once per completed call and updates Creator.rating & reviewCount.
+ */
+callRouter.post('/:id/rate-creator', requireAuth, async (req, res) => {
+  try {
+    const reviewerId = (req as any).authUserId as string;
+    const callId = String(req.params.id);
+
+    const parsed = rateCreatorSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        error: parsed.error.issues[0]?.message || 'Invalid review payload',
+      });
+    }
+
+    const call = await prisma.callSession.findUnique({
+      where: { id: callId },
+      include: { creator: true },
+    });
+    if (!call) {
+      return res.status(404).json({ success: false, error: 'Call session not found' });
+    }
+    if (call.callerId !== reviewerId && call.payerId !== reviewerId) {
+      return res.status(403).json({ success: false, error: 'Only the caller can review this creator' });
+    }
+
+    const reviewerProfile = await prisma.userProfile.findUnique({
+      where: { userId: reviewerId },
+      select: { name: true },
+    });
+    const reviewerFirstName = (reviewerProfile?.name || 'Member').trim().split(/\s+/)[0] || 'Member';
+
+    await prisma.creatorReview.upsert({
+      where: { callId },
+      create: {
+        callId,
+        creatorId: call.creatorId,
+        reviewerId,
+        reviewerFirstName,
+        stars: parsed.data.rating,
+        comment: parsed.data.comment || '',
+      },
+      update: {
+        stars: parsed.data.rating,
+        comment: parsed.data.comment || '',
+      },
+    });
+
+    const agg = await prisma.creatorReview.aggregate({
+      where: { creatorId: call.creatorId },
+      _avg: { stars: true },
+      _count: { stars: true },
+    });
+
+    const avgRating = Number((agg._avg?.stars ?? parsed.data.rating).toFixed(2));
+    const totalReviews = agg._count?.stars ?? 1;
+
+    await prisma.creator.update({
+      where: { id: call.creatorId },
+      data: {
+        rating: avgRating,
+        reviewCount: totalReviews,
+      },
+    });
+    invalidateCreatorsCache();
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('creators:refresh', { creatorId: call.creatorId, action: 'rated' });
+    }
+
+    return res.json({
+      success: true,
+      rating: avgRating,
+      reviewCount: totalReviews,
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
   }
 });
 
@@ -683,7 +796,7 @@ const rateUserSchema = z.object({
  */
 callRouter.post('/:id/rate-user', requireAuth, async (req, res) => {
   try {
-    const raterUserId = (req as any).userId as string;
+    const raterUserId = (req as any).authUserId as string;
     const callId = String(req.params.id);
 
     const parsed = rateUserSchema.safeParse(req.body);

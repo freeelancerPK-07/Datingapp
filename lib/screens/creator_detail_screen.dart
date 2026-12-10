@@ -1,4 +1,5 @@
-﻿import 'package:flutter/material.dart';
+﻿import 'dart:async';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/constants/svg_assets.dart';
@@ -6,6 +7,7 @@ import 'package:version1/models/creator_model.dart';
 import 'package:version1/screens/recharge_packages_sheet.dart';
 import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
+import 'package:version1/widgets/app_image.dart';
 import 'package:version1/widgets/coin_icon.dart';
 import 'package:version1/widgets/profile_safety_widgets.dart';
 
@@ -51,6 +53,7 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
   bool _isRequestingCall = false;
   bool _requestSent = false;
   int _selectedDurationMinutes = 3;
+  StreamSubscription<Map<String, dynamic>>? _callRequestSub;
 
   // Platform Standard Services with Duration Options (PRD Section Pricing)
   late final List<ServiceOption> _services;
@@ -60,8 +63,48 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
     super.initState();
     _isFavorite = AppState.instance.isCreatorLiked(widget.creator.id);
     _targetUserId = widget.creator.userId;
-    _availability = widget.creator.isOnline ? 'ONLINE' : 'OFFLINE';
+    _availability = !widget.creator.isOnline
+        ? 'OFFLINE'
+        : (widget.creator.isBusy ? 'BUSY' : 'ONLINE');
     _hydrateFromBackend();
+
+    AppState.instance.addListener(_onAppStateChanged);
+    _callRequestSub = AppState.instance.callRequestEventStream.listen((data) {
+      if (!mounted) return;
+      final cid = data['creatorId']?.toString() ?? '';
+      if (cid.isNotEmpty &&
+          cid != widget.creator.id &&
+          cid != widget.creator.userId) {
+        return;
+      }
+      final status = (data['status']?.toString() ?? '').toUpperCase();
+      if (status == 'DECLINED' || status == 'CANCELLED' || status == 'EXPIRED') {
+        final reason = data['reason']?.toString() ?? '';
+        setState(() => _requestSent = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              reason == 'INSUFFICIENT_COINS'
+                  ? 'Call request cancelled: insufficient coins.'
+                  : '${widget.creator.name} declined or missed the request. You can try again.',
+              style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+            ),
+            backgroundColor: const Color(0xFFD97706),
+          ),
+        );
+      } else if (status == 'ACCEPTED') {
+        setState(() => _requestSent = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${widget.creator.name} accepted your request! Connecting call...',
+              style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+            ),
+            backgroundColor: LinkUpTheme.primaryTeal,
+          ),
+        );
+      }
+    });
     
     // Build real gallery from creator's uploaded primary photo + gallery photos (no dummy images)
     final List<String> photos = [];
@@ -84,17 +127,34 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
     _services = [
       ServiceOption(
         id: 'video_call',
-        title: 'Video Call (5 - 15 Mins)',
+        title: 'Video Call (3, 5 & 10 Min Sessions)',
         description: 'Private 1-on-1 live HD video call interaction',
-        basePrice: ratePerMin * 5,
-        baseDuration: '5 Minutes HD',
+        basePrice: ratePerMin * 3,
+        baseDuration: '3, 5 & 10 Min Sessions',
         icon: Icons.videocam_rounded,
       ),
     ];
   }
 
+  void _onAppStateChanged() {
+    if (!mounted) return;
+    final liveCreator = AppState.instance.getCreatorById(widget.creator.id);
+    if (liveCreator != null) {
+      final nextAvail = !liveCreator.isOnline
+          ? 'OFFLINE'
+          : (liveCreator.isBusy ? 'BUSY' : 'ONLINE');
+      if (nextAvail != _availability) {
+        setState(() => _availability = nextAvail);
+        return;
+      }
+    }
+    setState(() {});
+  }
+
   @override
   void dispose() {
+    AppState.instance.removeListener(_onAppStateChanged);
+    _callRequestSub?.cancel();
     _pageController.dispose();
     super.dispose();
   }
@@ -460,30 +520,24 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
                 setState(() => _currentImageIndex = index);
               },
               itemBuilder: (context, index) {
-                return Image.network(
-                  _gallery[index],
+                return AppImage(
+                  path: _gallery[index],
                   fit: BoxFit.cover,
-                  loadingBuilder: (context, child, loadingProgress) {
-                    if (loadingProgress == null) return child;
-                    return Container(
-                      color: const Color(0xFF0F2B32),
-                      child: const Center(
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.5,
-                          color: Color(0xFF00A896),
-                        ),
+                  placeholder: Container(
+                    color: const Color(0xFF0F2B32),
+                    child: const Center(
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        color: Color(0xFF00A896),
                       ),
-                    );
-                  },
-                  errorBuilder: (context, error, stackTrace) {
-                    debugPrint('[CreatorDetailScreen] Gallery image load failed for ${_gallery[index]}: $error');
-                    return Container(
-                      color: const Color(0xFF0F2B32),
-                      child: const Center(
-                        child: Icon(Icons.person, size: 80, color: Color(0xFF00A896)),
-                      ),
-                    );
-                  },
+                    ),
+                  ),
+                  errorWidget: Container(
+                    color: const Color(0xFF0F2B32),
+                    child: const Center(
+                      child: Icon(Icons.person, size: 80, color: Color(0xFF00A896)),
+                    ),
+                  ),
                 );
               },
             ),
@@ -529,14 +583,19 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
                     width: 7,
                     height: 7,
                     decoration: BoxDecoration(
-                      color: widget.creator.isOnline
+                      color: _availability == 'ONLINE'
                           ? const Color(0xFF10B981)
-                          : const Color(0xFF9CA3AF),
+                          : (_availability == 'BUSY'
+                              ? const Color(0xFFF59E0B)
+                              : const Color(0xFF9CA3AF)),
                       shape: BoxShape.circle,
-                      boxShadow: widget.creator.isOnline
+                      boxShadow: _availability == 'ONLINE' || _availability == 'BUSY'
                           ? [
                               BoxShadow(
-                                color: const Color(0xFF10B981).withValues(alpha: 0.6),
+                                color: (_availability == 'BUSY'
+                                        ? const Color(0xFFF59E0B)
+                                        : const Color(0xFF10B981))
+                                    .withValues(alpha: 0.6),
                                 blurRadius: 6,
                                 spreadRadius: 1,
                               ),
@@ -1207,6 +1266,11 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
         // 4 Standard Service Cards
         ..._services.map((service) {
           final isVideo = service.id == 'video_call';
+          final ratePerMin = widget.creator.effectiveRatePerMin > 0
+              ? widget.creator.effectiveRatePerMin
+              : (widget.creator.diamondsPerMin > 0 ? widget.creator.diamondsPerMin : 50);
+          final displayPrice = isVideo ? ratePerMin * _selectedDurationMinutes : service.basePrice;
+          final displayDuration = isVideo ? '$_selectedDurationMinutes Min Session (3, 5 & 10 Min)' : service.baseDuration;
 
           return Container(
             margin: const EdgeInsets.only(bottom: 10),
@@ -1278,7 +1342,7 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
                                   const CoinIcon(size: 14),
                                   const SizedBox(width: 4),
                                   Text(
-                                    '${service.basePrice}',
+                                    '$displayPrice',
                                     style: GoogleFonts.plusJakartaSans(
                                       fontSize: 16,
                                       fontWeight: FontWeight.w900,
@@ -1306,7 +1370,7 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
                             children: [
                               Flexible(
                                 child: Text(
-                                  'Duration: ${service.baseDuration}',
+                                  'Duration: $displayDuration • $ratePerMin Coins/min',
                                   style: GoogleFonts.plusJakartaSans(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
@@ -1332,6 +1396,54 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
   Future<void> _requestCreatorCall() async {
     if (_isRequestingCall || _requestSent) return;
     HapticFeedback.lightImpact();
+
+    final appState = AppState.instance;
+    if (!appState.isVideoConnectionEnabled) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Video connections are temporarily disabled by the administrator.',
+            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+          ),
+          backgroundColor: const Color(0xFFDC2626),
+        ),
+      );
+      return;
+    }
+    if (appState.isFreezeBalance) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Your coin balance is currently frozen per administrative restrictions.',
+            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+          ),
+          backgroundColor: const Color(0xFFDC2626),
+        ),
+      );
+      return;
+    }
+    final check = appState.canStartVideoCall(
+      widget.creator,
+      minMinutes: _selectedDurationMinutes,
+    );
+    if (!check.isAllowed) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            check.errorMessage ?? 'Unable to request video call.',
+            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+          ),
+          backgroundColor: check.isInsufficientBalance
+              ? const Color(0xFFD97706)
+              : const Color(0xFFDC2626),
+        ),
+      );
+      if (check.isInsufficientBalance) {
+        RechargePackagesSheet.show(context);
+      }
+      return;
+    }
+
     setState(() => _isRequestingCall = true);
     final res = await ApiService.instance.requestCreatorCall(
       widget.creator.id,

@@ -6,6 +6,7 @@ import 'package:version1/models/creator_model.dart';
 import 'package:version1/screens/creator_detail_screen.dart';
 import 'package:version1/screens/notification_center_screen.dart';
 import 'package:version1/services/app_state.dart';
+import 'package:version1/widgets/app_image.dart';
 import 'package:version1/widgets/coin_icon.dart';
 
 class LikedSavedScreen extends StatefulWidget {
@@ -183,116 +184,129 @@ class _LikedSavedScreenState extends State<LikedSavedScreen>
     required String emptySubtitle,
   }) {
     if (creators.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 32.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 80,
-                height: 80,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE5F7F4),
-                  shape: BoxShape.circle,
-                  border: Border.all(color: const Color(0xFFCEF1EB), width: 2),
-                ),
-                child: Center(
-                  child: Icon(
-                    isLikedTab ? Icons.favorite_border_rounded : Icons.people_outline_rounded,
-                    size: 38,
-                    color: LinkUpTheme.primaryTeal,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-              Text(
-                emptyTitle,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w900,
-                  color: LinkUpTheme.darkSlate,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                emptySubtitle,
-                textAlign: TextAlign.center,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 13,
-                  color: const Color(0xFF6B7280),
-                  height: 1.45,
-                ),
-              ),
-              const SizedBox(height: 24),
-              SizedBox(
-                height: 46,
-                child: DecoratedBox(
+      return RefreshIndicator(
+        color: LinkUpTheme.primaryTeal,
+        onRefresh: () => AppState.instance.syncCreatorsFromBackend(),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+          padding: const EdgeInsets.symmetric(horizontal: 32.0, vertical: 60),
+          children: [
+            Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 80,
+                  height: 80,
                   decoration: BoxDecoration(
-                    gradient: LinkUpTheme.buttonGradient,
-                    borderRadius: BorderRadius.circular(23),
-                    boxShadow: [
-                      BoxShadow(
-                        color: LinkUpTheme.primaryTeal.withValues(alpha: 0.3),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
+                    color: const Color(0xFFE5F7F4),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: const Color(0xFFCEF1EB), width: 2),
                   ),
-                  child: ElevatedButton.icon(
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.explore_rounded, color: Colors.white, size: 18),
-                    label: Text(
-                      'Discover Creators',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
-                      ),
+                  child: Center(
+                    child: Icon(
+                      isLikedTab ? Icons.favorite_border_rounded : Icons.people_outline_rounded,
+                      size: 38,
+                      color: LinkUpTheme.primaryTeal,
                     ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.transparent,
-                      shadowColor: Colors.transparent,
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(23),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  emptyTitle,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w900,
+                    color: LinkUpTheme.darkSlate,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  emptySubtitle,
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 13,
+                    color: const Color(0xFF6B7280),
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 24),
+                SizedBox(
+                  height: 46,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinkUpTheme.buttonGradient,
+                      borderRadius: BorderRadius.circular(23),
+                      boxShadow: [
+                        BoxShadow(
+                          color: LinkUpTheme.primaryTeal.withValues(alpha: 0.3),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: ElevatedButton.icon(
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.explore_rounded, color: Colors.white, size: 18),
+                      label: Text(
+                        'Discover Creators',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.transparent,
+                        shadowColor: Colors.transparent,
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(23),
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
+          ],
         ),
       );
     }
 
     if (!isLikedTab) {
-      return ListView.separated(
-        padding: const EdgeInsets.all(16),
-        physics: const BouncingScrollPhysics(),
-        itemCount: creators.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 10),
-        itemBuilder: (context, index) {
-          return _buildFollowingRowCard(creators[index]);
-        },
+      return RefreshIndicator(
+        color: LinkUpTheme.primaryTeal,
+        onRefresh: () => AppState.instance.syncCreatorsFromBackend(),
+        child: ListView.separated(
+          padding: const EdgeInsets.all(16),
+          physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+          itemCount: creators.length,
+          separatorBuilder: (_, _) => const SizedBox(height: 10),
+          itemBuilder: (context, index) {
+            return _buildFollowingRowCard(creators[index]);
+          },
+        ),
       );
     }
 
-    return GridView.builder(
-      padding: const EdgeInsets.all(16),
-      physics: const BouncingScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        crossAxisSpacing: 14,
-        mainAxisSpacing: 14,
-        childAspectRatio: 0.64,
+    return RefreshIndicator(
+      color: LinkUpTheme.primaryTeal,
+      onRefresh: () => AppState.instance.syncCreatorsFromBackend(),
+      child: GridView.builder(
+        padding: const EdgeInsets.all(16),
+        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          crossAxisSpacing: 14,
+          mainAxisSpacing: 14,
+          childAspectRatio: 0.64,
+        ),
+        itemCount: creators.length,
+        itemBuilder: (context, index) {
+          final creator = creators[index];
+          return _buildCreatorGridCard(creator, isLikedTab);
+        },
       ),
-      itemCount: creators.length,
-      itemBuilder: (context, index) {
-        final creator = creators[index];
-        return _buildCreatorGridCard(creator, isLikedTab);
-      },
     );
   }
 
@@ -338,10 +352,12 @@ class _LikedSavedScreenState extends State<LikedSavedScreen>
                   ),
                   child: ClipOval(
                     child: photo.isNotEmpty
-                        ? Image.network(
-                            photo,
+                        ? AppImage(
+                            path: photo,
+                            width: 50,
+                            height: 50,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => Container(
+                            errorWidget: Container(
                               color: const Color(0xFFE5F7F4),
                               alignment: Alignment.center,
                               child: const Icon(Icons.person, color: LinkUpTheme.primaryTeal, size: 26),
@@ -460,10 +476,10 @@ class _LikedSavedScreenState extends State<LikedSavedScreen>
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    Image.network(
-                      creator.photoUrl,
+                    AppImage(
+                      path: creator.photoUrl,
                       fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) => Container(
+                      errorWidget: Container(
                         color: const Color(0xFFE5F7F4),
                         child: const Icon(Icons.person, color: LinkUpTheme.primaryTeal, size: 48),
                       ),
@@ -483,7 +499,7 @@ class _LikedSavedScreenState extends State<LikedSavedScreen>
                         ),
                       ),
                     ),
-                    // Online Badge
+                    // Online / Busy Badge
                     if (creator.isOnline)
                       Positioned(
                         top: 10,
@@ -491,7 +507,9 @@ class _LikedSavedScreenState extends State<LikedSavedScreen>
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF10B981),
+                            color: creator.isBusy
+                                ? const Color(0xFFF59E0B)
+                                : const Color(0xFF10B981),
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Row(
@@ -507,7 +525,7 @@ class _LikedSavedScreenState extends State<LikedSavedScreen>
                               ),
                               const SizedBox(width: 4),
                               Text(
-                                'LIVE',
+                                creator.isBusy ? 'BUSY' : 'LIVE',
                                 style: GoogleFonts.plusJakartaSans(
                                   fontSize: 9,
                                   fontWeight: FontWeight.w900,

@@ -9,6 +9,7 @@ import 'package:version1/screens/recharge_packages_sheet.dart';
 import 'package:version1/services/agora_call_service.dart';
 import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
+import 'package:version1/widgets/app_image.dart';
 import 'package:version1/widgets/coin_icon.dart';
 import 'package:version1/widgets/profile_safety_widgets.dart';
 
@@ -54,6 +55,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
   Timer? _callCountdownTimer;
   Timer? _remoteStatusPollTimer;
   StreamSubscription<Map<String, dynamic>>? _callEndedSub;
+  StreamSubscription<Map<String, dynamic>>? _callAcceptedSub;
   StreamSubscription<Map<String, dynamic>>? _lowBalanceSub;
   AgoraCallService? _agora;
 
@@ -61,6 +63,8 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
   DateTime? _endsAt;
   Duration _clockOffset = Duration.zero;
   bool _hasEnded = false;
+  bool _serverLowBalanceWarning = false;
+  String? _lowBalanceBannerText;
 
   // Call Controls State
   bool _isMuted = false;
@@ -85,12 +89,12 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _isVideoEnabled = widget.isVideoCall;
-    _startedAt = widget.startedAt?.toUtc() ?? DateTime.now().toUtc();
+    _startedAt = widget.startedAt?.toUtc();
     if (widget.serverNow != null) {
       _clockOffset = widget.serverNow!.toUtc().difference(DateTime.now().toUtc());
     }
     _endsAt = widget.endsAt?.toUtc() ??
-        (widget.initialDurationSeconds != null
+        (_startedAt != null && widget.initialDurationSeconds != null
             ? _startedAt!.add(Duration(seconds: widget.initialDurationSeconds!))
             : null);
     _recomputeClock();
@@ -114,20 +118,50 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
       // Immediate sync with server status
       _syncServerStatus();
 
+      // Listen for Socket.IO call:accepted / call:connected
+      _callAcceptedSub = AppState.instance.onCallAccepted.listen((data) {
+        if (!mounted || _hasEnded) return;
+        if (data['callId']?.toString() == widget.callId) {
+          if (data['serverNow'] != null) {
+            final sn = DateTime.tryParse(data['serverNow'].toString())?.toUtc();
+            if (sn != null) _clockOffset = sn.difference(DateTime.now().toUtc());
+          }
+          if (data['startedAt'] != null) {
+            final sa = DateTime.tryParse(data['startedAt'].toString())?.toUtc();
+            if (sa != null) _startedAt = sa;
+          } else {
+            _startedAt ??= DateTime.now().toUtc().add(_clockOffset);
+          }
+          if (data['endsAt'] != null) {
+            final ea = DateTime.tryParse(data['endsAt'].toString())?.toUtc();
+            if (ea != null) _endsAt = ea;
+          } else if (_endsAt == null && data['remainingSeconds'] != null) {
+            final rem = (data['remainingSeconds'] as num).toInt();
+            _endsAt = DateTime.now().toUtc().add(_clockOffset).add(Duration(seconds: rem));
+          }
+          _recomputeClock();
+          setState(() {});
+        }
+      });
+
       // Listen for Socket.IO call:ended
       _callEndedSub = AppState.instance.onCallEnded.listen((data) {
         if (!mounted || _hasEnded) return;
         if (data['callId']?.toString() == widget.callId) {
-          final reason = data['endReason']?.toString() ?? 'COMPLETED';
-          if (data['totalCoins'] != null) {
-            _diamondsUsed = (data['totalCoins'] as num).toInt();
+          final reason = (data['reason'] ?? data['endReason'])?.toString() ?? 'COMPLETED';
+          final billedCoins = (data['billedCoins'] ?? data['totalCoins']) as num?;
+          final durSecs = (data['durationSecs'] ?? data['durationSeconds']) as num?;
+          if (billedCoins != null) {
+            _diamondsUsed = billedCoins.toInt();
           }
-          if (data['durationSeconds'] != null) {
-            _elapsedSeconds = (data['durationSeconds'] as num).toInt();
+          if (durSecs != null) {
+            _elapsedSeconds = durSecs.toInt();
           }
           AppState.instance.syncWalletFromBackend();
+          AppState.instance.fetchCallHistory();
           _handleEndCall(
             fromRemote: true,
+            endReason: reason,
             isAutoEnd: reason == 'BALANCE_EXHAUSTED',
             isTimeout: reason == 'MAX_DURATION',
           );
@@ -138,10 +172,16 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
       _lowBalanceSub = AppState.instance.onCallLowBalance.listen((data) {
         if (!mounted || _hasEnded) return;
         if (data['callId']?.toString() == widget.callId) {
+          final msg = data['message']?.toString() ??
+              'Low coin balance: less than 1 minute remaining.';
+          setState(() {
+            _serverLowBalanceWarning = true;
+            _lowBalanceBannerText = msg;
+          });
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                'Low coin balance: less than 2 minutes remaining.',
+                msg,
                 style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
               ),
               backgroundColor: const Color(0xFFD97706),
@@ -174,7 +214,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
           _networkQuality = _pingMs > 50 ? NetworkQuality.fair : NetworkQuality.strong;
         }
       });
-      if (_endsAt != null && _secondsRemaining <= 0) {
+      if (_startedAt != null && _endsAt != null && _secondsRemaining <= 0) {
         _syncServerStatus();
       }
     });
@@ -195,12 +235,17 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
   }
 
   void _recomputeClock() {
-    final serverNowEst = DateTime.now().toUtc().add(_clockOffset);
-    if (_startedAt != null) {
-      _elapsedSeconds = serverNowEst.difference(_startedAt!).inSeconds.clamp(0, 86400);
-    } else {
-      _elapsedSeconds++;
+    if (_startedAt == null) {
+      // Call is still RINGING / connecting; do NOT tick elapsed seconds or bill coins.
+      _elapsedSeconds = 0;
+      _diamondsUsed = 0;
+      _secondsRemaining = widget.initialDurationSeconds ?? 0;
+      return;
     }
+
+    final serverNowEst = DateTime.now().toUtc().add(_clockOffset);
+    _elapsedSeconds = serverNowEst.difference(_startedAt!).inSeconds.clamp(0, 86400);
+
     if (_endsAt != null) {
       _secondsRemaining = _endsAt!.difference(serverNowEst).inSeconds.clamp(0, 86400);
     }
@@ -232,18 +277,27 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
           final ea = DateTime.tryParse(d['endsAt'].toString())?.toUtc();
           if (ea != null) _endsAt = ea;
         }
-        if (d['totalCoins'] != null) {
-          _diamondsUsed = (d['totalCoins'] as num).toInt();
+        final billedCoins = (d['billedCoins'] ?? d['totalCoins']) as num?;
+        if (billedCoins != null) {
+          _diamondsUsed = billedCoins.toInt();
         }
         _recomputeClock();
         if (mounted) setState(() {});
 
-        final st = d['status'] as String?;
-        if (st == 'COMPLETED' || st == 'ENDED' || st == 'REJECTED') {
-          final reason = d['endReason']?.toString() ?? 'COMPLETED';
+        final st = (d['status'] as String?)?.toUpperCase();
+        if (st == 'COMPLETED' ||
+            st == 'ENDED' ||
+            st == 'REJECTED' ||
+            st == 'NO_ANSWER' ||
+            st == 'MISSED') {
+          final reason = (d['endReason'] ?? d['reason'])?.toString() ?? st ?? 'COMPLETED';
+          final dur = (d['durationSecs'] ?? d['durationSeconds']) as num?;
+          if (dur != null) _elapsedSeconds = dur.toInt();
           AppState.instance.syncWalletFromBackend();
+          AppState.instance.fetchCallHistory();
           _handleEndCall(
             fromRemote: true,
+            endReason: reason,
             isAutoEnd: reason == 'BALANCE_EXHAUSTED',
             isTimeout: reason == 'MAX_DURATION',
           );
@@ -266,6 +320,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
     _remoteStatusPollTimer?.cancel();
     _callCountdownTimer?.cancel();
     _callEndedSub?.cancel();
+    _callAcceptedSub?.cancel();
     _lowBalanceSub?.cancel();
     _pulseController.dispose();
     super.dispose();
@@ -277,74 +332,118 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
     return '$mins:$secs';
   }
 
-  void _handleEndCall({bool isTimeout = false, bool isAutoEnd = false, bool fromRemote = false}) {
+  String _describeEndReason(String reason, bool fromRemote) {
+    final upper = reason.toUpperCase();
+    if (upper == 'MAX_DURATION') {
+      final scheduledMins = widget.initialDurationSeconds != null
+          ? (widget.initialDurationSeconds! / 60).round()
+          : (_elapsedSeconds > 0 ? (_elapsedSeconds / 60).round() : 3);
+      return '$scheduledMins-min limit reached. Session ended automatically.';
+    }
+    if (upper == 'BALANCE_EXHAUSTED') {
+      return 'Insufficient coins. Call ended automatically.';
+    }
+    if (upper == 'REJECTED' || upper == 'CREATOR_DECLINED') {
+      return 'Call declined by ${widget.creator.name}.';
+    }
+    if (upper == 'NO_ANSWER' || upper == 'CALL_TIMEOUT') {
+      return '${widget.creator.name} did not answer.';
+    }
+    if (upper == 'DISCONNECTED') {
+      return 'Call disconnected due to network drop.';
+    }
+    if (fromRemote) {
+      return '${widget.creator.name} ended the call.';
+    }
+    return 'Call ended.';
+  }
+
+  void _handleEndCall({
+    bool isTimeout = false,
+    bool isAutoEnd = false,
+    bool fromRemote = false,
+    String endReason = 'COMPLETED',
+  }) {
     if (_hasEnded) return;
     _hasEnded = true;
     _remoteStatusPollTimer?.cancel();
     _callCountdownTimer?.cancel();
     _callEndedSub?.cancel();
+    _callAcceptedSub?.cancel();
     _lowBalanceSub?.cancel();
+
+    final effectiveReason = isAutoEnd
+        ? 'BALANCE_EXHAUSTED'
+        : (isTimeout ? 'MAX_DURATION' : endReason);
 
     // Notify backend
     if (!fromRemote && widget.callId != null) {
+      final localEndReason = _startedAt == null ? 'CALLER_CANCELLED' : effectiveReason;
       ApiService.instance.endCall(
         callId: widget.callId!,
         durationSeconds: _elapsedSeconds,
-        reason: isAutoEnd ? 'BALANCE_EXHAUSTED' : (isTimeout ? 'MAX_DURATION' : 'COMPLETED'),
-      ).then((_) => AppState.instance.syncWalletFromBackend());
+        reason: localEndReason,
+      ).then((_) {
+        AppState.instance.syncWalletFromBackend();
+        AppState.instance.fetchCallHistory();
+      });
     }
 
-    // Persist completed call record to AppState Call History
+    // Persist completed call record to AppState Call History if not already synced
+    final upperReason = effectiveReason.toUpperCase();
+    final CallType recordType = (upperReason == 'NO_ANSWER' || upperReason == 'CALL_TIMEOUT')
+        ? CallType.missed
+        : ((upperReason == 'REJECTED' || upperReason == 'CREATOR_DECLINED')
+            ? CallType.rejected
+            : CallType.completed);
+
     AppState.instance.addCallRecord(
       CallRecord(
-        id: 'call_${DateTime.now().millisecondsSinceEpoch}',
+        id: widget.callId ?? 'call_${DateTime.now().millisecondsSinceEpoch}',
         creatorId: widget.creator.id,
         name: widget.creator.name,
         age: widget.creator.age,
         photoUrl: widget.creator.photoUrl,
-        type: CallType.completed,
+        type: recordType,
         timestamp: DateTime.now(),
         durationSeconds: _elapsedSeconds,
         coinsUsed: _diamondsUsed,
         isOnline: widget.creator.isOnline,
         isAvailableForCall: true,
+        direction: widget.isCaller ? 'OUTGOING' : 'INCOMING',
+        endReason: effectiveReason,
+        status: recordType == CallType.missed
+            ? 'NO_ANSWER'
+            : (recordType == CallType.rejected ? 'REJECTED' : 'ENDED'),
       ),
     );
 
-    if (isTimeout && mounted) {
-      final scheduledMins = ((widget.initialDurationSeconds ?? _elapsedSeconds) / 60).round();
+    if (mounted && (isTimeout || isAutoEnd || fromRemote)) {
+      final msg = _describeEndReason(effectiveReason, fromRemote);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            '$scheduledMins-minute session completed. Call ended automatically.',
+            msg,
             style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
           ),
-          backgroundColor: const Color(0xFF007A78),
+          backgroundColor: isAutoEnd
+              ? const Color(0xFFEF4444)
+              : (isTimeout ? const Color(0xFF007A78) : const Color(0xFF1F2937)),
           duration: const Duration(seconds: 3),
         ),
       );
-    } else if (isAutoEnd && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Call ended: Diamond balance reached 0.',
-            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
-          ),
-          backgroundColor: const Color(0xFFEF4444),
-          duration: const Duration(seconds: 3),
-        ),
-      );
-    } else if (fromRemote && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Call ended by ${widget.creator.name}.',
-            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
-          ),
-          backgroundColor: const Color(0xFF1F2937),
-          duration: const Duration(seconds: 3),
-        ),
-      );
+    }
+
+    // If call never connected (cancelled/declined/missed while ringing), pop without review sheet
+    if (_startedAt == null &&
+        _elapsedSeconds == 0 &&
+        (upperReason == 'CALLER_CANCELLED' ||
+            upperReason == 'REJECTED' ||
+            upperReason == 'CREATOR_DECLINED' ||
+            upperReason == 'NO_ANSWER' ||
+            upperReason == 'CALL_TIMEOUT')) {
+      if (mounted) Navigator.of(context).pop();
+      return;
     }
 
     if (!widget.isCaller) {
@@ -376,6 +475,8 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
       backgroundColor: Colors.transparent,
       builder: (ctx) => _PostCallReviewSheet(
         creator: widget.creator,
+        callId: widget.callId,
+        endReason: effectiveReason,
         durationSeconds: _elapsedSeconds,
         diamondsUsed: _diamondsUsed,
         remainingBalance: AppState.instance.diamondBalance,
@@ -383,8 +484,8 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
         isTimeout: isTimeout,
         initialDurationSeconds: widget.initialDurationSeconds ?? _elapsedSeconds,
         onDone: () {
-          Navigator.of(ctx).pop();
-          Navigator.of(context).pop();
+          if (ctx.mounted) Navigator.of(ctx).pop();
+          if (mounted) Navigator.of(context).pop();
         },
       ),
     );
@@ -415,13 +516,11 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
                     : Stack(
                         fit: StackFit.expand,
                         children: [
-                          if (widget.creator.photoUrl.isNotEmpty &&
-                              !widget.creator.photoUrl.startsWith('blob:') &&
-                              widget.creator.photoUrl.startsWith('http'))
-                            Image.network(
-                              widget.creator.photoUrl,
+                          if (widget.creator.photoUrl.isNotEmpty)
+                            AppImage(
+                              path: widget.creator.photoUrl,
                               fit: BoxFit.cover,
-                              errorBuilder: (context, error, stackTrace) => Container(
+                              errorWidget: Container(
                                 color: const Color(0xFF1A1A24),
                                 child: const Center(
                                   child: Icon(Icons.videocam_off_rounded, color: Colors.white54, size: 48),
@@ -545,14 +644,8 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
                                   CircleAvatar(
                                     radius: 60,
                                     backgroundColor: const Color(0xFF1E293B),
-                                    backgroundImage: (widget.creator.photoUrl.isNotEmpty &&
-                                            !widget.creator.photoUrl.startsWith('blob:') &&
-                                            widget.creator.photoUrl.startsWith('http'))
-                                        ? NetworkImage(widget.creator.photoUrl)
-                                        : null,
-                                    child: (widget.creator.photoUrl.isEmpty ||
-                                            widget.creator.photoUrl.startsWith('blob:') ||
-                                            !widget.creator.photoUrl.startsWith('http'))
+                                    backgroundImage: getAppImageProvider(widget.creator.photoUrl),
+                                    child: getAppImageProvider(widget.creator.photoUrl) == null
                                         ? const Icon(Icons.person, color: Colors.white, size: 50)
                                         : null,
                                   ),
@@ -609,14 +702,8 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
                       CircleAvatar(
                         radius: 20,
                         backgroundColor: const Color(0xFF1E293B),
-                        backgroundImage: (widget.creator.photoUrl.isNotEmpty &&
-                                !widget.creator.photoUrl.startsWith('blob:') &&
-                                widget.creator.photoUrl.startsWith('http'))
-                            ? NetworkImage(widget.creator.photoUrl)
-                            : null,
-                        child: (widget.creator.photoUrl.isEmpty ||
-                                widget.creator.photoUrl.startsWith('blob:') ||
-                                !widget.creator.photoUrl.startsWith('http'))
+                        backgroundImage: getAppImageProvider(widget.creator.photoUrl),
+                        child: getAppImageProvider(widget.creator.photoUrl) == null
                             ? const Icon(Icons.person, color: Colors.white70, size: 20)
                             : null,
                       ),
@@ -638,12 +725,19 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
                               children: [
                                 const CoinIcon(size: 13),
                                 const SizedBox(width: 4),
-                                Text(
-                                  '${widget.creator.diamondsPerMin}/min • Live',
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: const Color(0xFFFFD43B),
+                                Flexible(
+                                  child: Text(
+                                    _startedAt == null
+                                        ? '${widget.creator.diamondsPerMin}/min • Waiting for answer...'
+                                        : '${widget.creator.diamondsPerMin}/min • Live (${_formatDuration(_elapsedSeconds)})',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: _startedAt == null
+                                          ? const Color(0xFFFCD34D)
+                                          : const Color(0xFFFFD43B),
+                                    ),
                                   ),
                                 ),
                               ],
@@ -681,16 +775,18 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
                         ),
                       ),
 
-                      // Timer & Network Quality Pill (Shows remaining countdown and auto-cut indicator)
+                      // Timer & Network Quality Pill (Shows ringing or remaining countdown)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                         decoration: BoxDecoration(
-                          color: _secondsRemaining <= 60
-                              ? const Color(0xFFDC2626).withValues(alpha: 0.85)
-                              : Colors.black54,
+                          color: _startedAt == null
+                              ? Colors.black54
+                              : (_endsAt != null && _secondsRemaining <= 60
+                                  ? const Color(0xFFDC2626).withValues(alpha: 0.85)
+                                  : Colors.black54),
                           borderRadius: BorderRadius.circular(20),
                           border: Border.all(
-                            color: _secondsRemaining <= 60
+                            color: _startedAt != null && _endsAt != null && _secondsRemaining <= 60
                                 ? const Color(0xFFEF4444)
                                 : Colors.white24,
                           ),
@@ -702,23 +798,29 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
                               width: 8,
                               height: 8,
                               decoration: BoxDecoration(
-                                color: _secondsRemaining <= 60
-                                    ? Colors.white
-                                    : (_networkQuality == NetworkQuality.strong
-                                        ? const Color(0xFF22C55E)
-                                        : const Color(0xFFF59E0B)),
+                                color: _startedAt == null
+                                    ? const Color(0xFFF59E0B)
+                                    : (_endsAt != null && _secondsRemaining <= 60
+                                        ? Colors.white
+                                        : (_networkQuality == NetworkQuality.strong
+                                            ? const Color(0xFF22C55E)
+                                            : const Color(0xFFF59E0B))),
                                 shape: BoxShape.circle,
                               ),
                             ),
                             const SizedBox(width: 5),
                             Icon(
-                              Icons.timer_outlined,
+                              _startedAt == null ? Icons.ring_volume_rounded : Icons.timer_outlined,
                               size: 13,
-                              color: _secondsRemaining <= 60 ? Colors.white : const Color(0xFFFFD43B),
+                              color: _startedAt != null && _endsAt != null && _secondsRemaining <= 60
+                                  ? Colors.white
+                                  : const Color(0xFFFFD43B),
                             ),
                             const SizedBox(width: 4),
                             Text(
-                              _formatDuration(_secondsRemaining),
+                              _startedAt == null
+                                  ? 'Ringing...'
+                                  : _formatDuration(_secondsRemaining),
                               style: GoogleFonts.plusJakartaSans(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w800,
@@ -732,7 +834,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
                   ),
 
                   // 1-minute auto-cut warning banner
-                  if (_secondsRemaining <= 60)
+                  if (_startedAt != null && _endsAt != null && _secondsRemaining <= 60)
                     Container(
                       margin: const EdgeInsets.only(top: 8),
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -764,13 +866,17 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
                       ),
                     ),
 
-                  // Low Balance Warning Banner (caller only, balance < 1 min, Recharge without call cut)
+                  // Low Balance Warning Banner (caller only, call:low_balance or balance < 1 min, Recharge without call cut)
                   if (widget.isCaller)
                     AnimatedBuilder(
                     animation: AppState.instance,
                     builder: (context, _) {
                       final balance = AppState.instance.diamondBalance;
-                      final isLow = balance < widget.creator.diamondsPerMin;
+                      final rate = widget.creator.effectiveRatePerMin > 0
+                          ? widget.creator.effectiveRatePerMin
+                          : widget.creator.diamondsPerMin;
+                      final isLow = _serverLowBalanceWarning ||
+                          (_startedAt != null && balance < rate);
 
                       if (!isLow) return const SizedBox.shrink();
 
@@ -794,7 +900,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                'Low Diamonds (< 1 min left)! Call ends soon.',
+                                _lowBalanceBannerText ?? 'Low Coins (< 1 min left)! Recharge to stay connected.',
                                 style: GoogleFonts.plusJakartaSans(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
@@ -1041,9 +1147,11 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
   }
 }
 
-// Post-Call Review & Summary Sheet (Duration, Diamonds Used, Remaining Balance, Rating, Report)
+// Post-Call Review & Summary Sheet (Duration, Coins Used, Remaining Balance, Rating, Report)
 class _PostCallReviewSheet extends StatefulWidget {
   final CreatorModel creator;
+  final String? callId;
+  final String endReason;
   final int durationSeconds;
   final int diamondsUsed;
   final int remainingBalance;
@@ -1054,6 +1162,8 @@ class _PostCallReviewSheet extends StatefulWidget {
 
   const _PostCallReviewSheet({
     required this.creator,
+    this.callId,
+    this.endReason = 'COMPLETED',
     required this.durationSeconds,
     required this.diamondsUsed,
     required this.remainingBalance,
@@ -1070,11 +1180,65 @@ class _PostCallReviewSheet extends StatefulWidget {
 class _PostCallReviewSheetState extends State<_PostCallReviewSheet> {
   int _selectedRating = 5;
   final TextEditingController _feedbackController = TextEditingController();
+  bool _isSubmitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    AppState.instance.syncWalletFromBackend();
+    AppState.instance.fetchCallHistory();
+  }
 
   String _formatDuration(int secs) {
     final m = (secs ~/ 60).toString().padLeft(2, '0');
     final s = (secs % 60).toString().padLeft(2, '0');
     return '$m:$s';
+  }
+
+  Future<void> _submitReview() async {
+    if (_isSubmitting) return;
+    setState(() => _isSubmitting = true);
+
+    await Future.wait([
+      AppState.instance.syncWalletFromBackend(),
+      AppState.instance.fetchCallHistory(),
+    ]);
+
+    if (widget.callId != null && widget.callId!.isNotEmpty) {
+      final res = await ApiService.instance.submitCreatorReview(
+        callId: widget.callId!,
+        rating: _selectedRating,
+        comment: _feedbackController.text.trim(),
+      );
+      if (!mounted) return;
+      if (res['success'] != true) {
+        setState(() => _isSubmitting = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              res['error']?.toString() ?? 'Could not submit review. Please try again.',
+              style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+            ),
+            backgroundColor: const Color(0xFFEF4444),
+          ),
+        );
+        return;
+      }
+      AppState.instance.syncCreatorsFromBackend(silent: true);
+    }
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Thank you for your review! $_selectedRating stars submitted.',
+          style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+        ),
+        backgroundColor: const Color(0xFF10B981),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+    widget.onDone();
   }
 
   @override
@@ -1085,8 +1249,16 @@ class _PostCallReviewSheetState extends State<_PostCallReviewSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final avatarProvider = getAppImageProvider(widget.creator.photoUrl);
+    final upperReason = widget.endReason.toUpperCase();
+
     return Container(
-      padding: const EdgeInsets.all(24),
+      padding: EdgeInsets.fromLTRB(
+        24,
+        24,
+        24,
+        MediaQuery.of(context).viewInsets.bottom + MediaQuery.of(context).padding.bottom + 24,
+      ),
       decoration: const BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
@@ -1106,7 +1278,18 @@ class _PostCallReviewSheetState extends State<_PostCallReviewSheet> {
             const SizedBox(height: 16),
             CircleAvatar(
               radius: 34,
-              backgroundImage: NetworkImage(widget.creator.photoUrl),
+              backgroundColor: const Color(0xFFE5F7F4),
+              backgroundImage: avatarProvider,
+              child: avatarProvider == null
+                  ? Text(
+                      widget.creator.name.isNotEmpty ? widget.creator.name[0].toUpperCase() : 'C',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        color: const Color(0xFF007A78),
+                      ),
+                    )
+                  : null,
             ),
             const SizedBox(height: 10),
             Text(
@@ -1119,7 +1302,11 @@ class _PostCallReviewSheetState extends State<_PostCallReviewSheet> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Call Summary & Review',
+              upperReason == 'BALANCE_EXHAUSTED'
+                  ? 'Ended due to insufficient coin balance'
+                  : (widget.isTimeout
+                      ? 'Session limit reached • Auto-Cut'
+                      : 'Call Summary & Review'),
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 13,
                 color: const Color(0xFF6B7280),
@@ -1139,12 +1326,16 @@ class _PostCallReviewSheetState extends State<_PostCallReviewSheet> {
                   children: [
                     const Icon(Icons.check_circle_rounded, color: Color(0xFF34A853), size: 14),
                     const SizedBox(width: 5),
-                    Text(
-                      '${(widget.initialDurationSeconds / 60).round()}-Minute Session Completed • Auto-Cut',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF137333),
+                    Flexible(
+                      child: Text(
+                        '${(widget.initialDurationSeconds / 60).round()}-Minute Session Completed • Auto-Cut',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF137333),
+                        ),
                       ),
                     ),
                   ],
@@ -1428,44 +1619,40 @@ class _PostCallReviewSheetState extends State<_PostCallReviewSheet> {
               width: double.infinity,
               height: 50,
               child: ElevatedButton(
-                onPressed: () {
-                  // Settle escrow booking (PRD Requirement G - Step 10)
-                  AppState.instance.completeBookingSettlement(
-                    serviceName: widget.isVideoCall ? 'Video Call' : 'Voice Call',
-                    amount: widget.diamondsUsed.toDouble(),
-                    creatorSharePercent: 0.70,
-                  );
-
-                  AppState.instance.addRatingAndReview(
-                    creatorId: widget.creator.id,
-                    rating: _selectedRating,
-                    review: _feedbackController.text.trim(),
-                  );
-
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        'Thank you for your review! ⭐ $_selectedRating stars submitted.',
-                        style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
-                      ),
-                      backgroundColor: const Color(0xFF10B981),
-                      duration: const Duration(seconds: 2),
-                    ),
-                  );
-                  widget.onDone();
-                },
+                onPressed: _isSubmitting ? null : _submitReview,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF007A78),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                   elevation: 2,
                 ),
-                child: Text(
-                  'Submit & Close',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 16,
-                    color: Colors.white,
-                  ),
+                child: _isSubmitting
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          color: Colors.white,
+                          strokeWidth: 2.4,
+                        ),
+                      )
+                    : Text(
+                        'Submit & Close',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 16,
+                          color: Colors.white,
+                        ),
+                      ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: _isSubmitting ? null : widget.onDone,
+              child: Text(
+                'Skip',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF6B7280),
                 ),
               ),
             ),
@@ -1592,12 +1779,28 @@ class _CreatorRateFanSheetState extends State<_CreatorRateFanSheet> {
                 ? null
                 : () async {
                     setState(() => _isSubmitting = true);
-                    await ApiService.instance.rateUserInCall(
+                    final res = await ApiService.instance.rateUserInCall(
                       callId: widget.callId,
                       stars: _stars,
                       tags: _selectedTags.toList(),
                     );
-                    if (mounted) widget.onDone();
+                    await AppState.instance.syncWalletFromBackend();
+                    await AppState.instance.fetchCallHistory();
+                    if (!mounted) return;
+                    if (res['success'] == true || res['statusCode'] == 409) {
+                      widget.onDone();
+                    } else {
+                      setState(() => _isSubmitting = false);
+                      ScaffoldMessenger.of(this.context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            res['error']?.toString() ?? 'Could not submit rating.',
+                            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+                          ),
+                          backgroundColor: const Color(0xFFEF4444),
+                        ),
+                      );
+                    }
                   },
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF007A78),

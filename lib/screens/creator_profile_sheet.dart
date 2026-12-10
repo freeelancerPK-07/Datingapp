@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/constants/svg_assets.dart';
@@ -7,6 +6,7 @@ import 'package:version1/screens/creator_detail_screen.dart';
 import 'package:version1/screens/recharge_packages_sheet.dart';
 import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
+import 'package:version1/widgets/app_image.dart';
 
 class CreatorProfileSheet extends StatefulWidget {
   final CreatorModel creator;
@@ -158,7 +158,13 @@ class _CreatorProfileSheetState extends State<CreatorProfileSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final creator = widget.creator;
+    final creator = AppState.instance.getCreatorById(widget.creator.id) ?? widget.creator;
+    final statusColor = !creator.isOnline
+        ? const Color(0xFF9CA3AF)
+        : (creator.isBusy ? const Color(0xFFF59E0B) : const Color(0xFF10B981));
+    final statusLabel = !creator.isOnline
+        ? 'Offline'
+        : (creator.isBusy ? 'Busy on Call' : 'Live Online');
 
     return Container(
       decoration: const BoxDecoration(
@@ -202,12 +208,12 @@ class _CreatorProfileSheetState extends State<CreatorProfileSheet> {
                 children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(20),
-                    child: Image.network(
-                      CreatorModel.sanitizeImageUrl(creator.photoUrl),
+                    child: AppImage(
+                      path: CreatorModel.sanitizeImageUrl(creator.photoUrl),
                       width: 84,
                       height: 84,
                       fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) => Container(
+                      errorWidget: Container(
                         width: 84,
                         height: 84,
                         decoration: BoxDecoration(
@@ -229,9 +235,7 @@ class _CreatorProfileSheetState extends State<CreatorProfileSheet> {
                       width: 14,
                       height: 14,
                       decoration: BoxDecoration(
-                        color: creator.isOnline
-                            ? const Color(0xFF10B981)
-                            : const Color(0xFF9CA3AF),
+                        color: statusColor,
                         shape: BoxShape.circle,
                         border: Border.all(color: Colors.white, width: 2.2),
                       ),
@@ -278,22 +282,45 @@ class _CreatorProfileSheetState extends State<CreatorProfileSheet> {
                     ),
                     const SizedBox(height: 8),
 
-                    // Rate Badge
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFF5F9),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFFFDE1EE)),
-                      ),
-                      child: Text(
-                        '${creator.diamondsPerMin} Coins / min',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: LinkUpTheme.activePink,
+                    // Rate Badge & Live Status Pill
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFF5F9),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFFDE1EE)),
+                          ),
+                          child: Text(
+                            '${creator.diamondsPerMin} Coins / min • 3, 5 & 10 Min',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: LinkUpTheme.activePink,
+                            ),
+                          ),
                         ),
-                      ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: statusColor.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            statusLabel,
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: !creator.isOnline
+                                  ? const Color(0xFF6B7280)
+                                  : (creator.isBusy ? const Color(0xFFB45309) : const Color(0xFF047857)),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -372,7 +399,7 @@ class _CreatorProfileSheetState extends State<CreatorProfileSheet> {
             height: 52,
             child: ElevatedButton.icon(
               key: const ValueKey('video_call_btn'),
-              onPressed: _handleVideoCall,
+              onPressed: _isRequestingCall ? null : _handleVideoCall,
               style: ElevatedButton.styleFrom(
                 backgroundColor: LinkUpTheme.activePink,
                 elevation: 3,
@@ -380,13 +407,21 @@ class _CreatorProfileSheetState extends State<CreatorProfileSheet> {
                   borderRadius: BorderRadius.circular(26),
                 ),
               ),
-              icon: const Icon(
-                Icons.videocam_rounded,
-                color: Colors.white,
-                size: 22,
-              ),
+              icon: _isRequestingCall
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                    )
+                  : const Icon(
+                      Icons.videocam_rounded,
+                      color: Colors.white,
+                      size: 22,
+                    ),
               label: Text(
-                'Start Video Call • ${creator.diamondsPerMin} Diamonds/min',
+                _isRequestingCall
+                    ? 'Sending Request...'
+                    : 'Request Video Call • ${creator.diamondsPerMin} Coins/min',
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
@@ -400,208 +435,5 @@ class _CreatorProfileSheetState extends State<CreatorProfileSheet> {
     ),
   ),
 );
-  }
-}
-
-/// Simulated Live Call with Real-Time Diamond Deduction
-class _LiveVideoCallDialog extends StatefulWidget {
-  final CreatorModel creator;
-  const _LiveVideoCallDialog({required this.creator});
-
-  @override
-  State<_LiveVideoCallDialog> createState() => _LiveVideoCallDialogState();
-}
-
-class _LiveVideoCallDialogState extends State<_LiveVideoCallDialog> {
-  Timer? _callTimer;
-  int _secondsElapsed = 0;
-  bool _isMuted = false;
-  bool _isVideoOff = false;
-
-  @override
-  void initState() {
-    super.initState();
-    // Initial 1 minute deduction
-    AppState.instance.deductDiamonds(widget.creator.diamondsPerMin, widget.creator.name);
-
-    _callTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) {
-        timer.cancel();
-        return;
-      }
-      setState(() {
-        _secondsElapsed++;
-      });
-
-      // Deduct per minute (60s)
-      if (_secondsElapsed > 0 && _secondsElapsed % 60 == 0) {
-        final success = AppState.instance.deductDiamonds(
-          widget.creator.diamondsPerMin,
-          widget.creator.name,
-        );
-        if (!success) {
-          // Insufficient diamonds or frozen balance -> Disconnect call!
-          timer.cancel();
-          Navigator.of(context).pop();
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              backgroundColor: Colors.redAccent,
-              behavior: SnackBarBehavior.floating,
-              content: Text(
-                'Call ended: Insufficient diamond balance to continue.',
-                style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
-              ),
-            ),
-          );
-        }
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _callTimer?.cancel();
-    super.dispose();
-  }
-
-  String _formatCallDuration(int sec) {
-    final m = sec ~/ 60;
-    final s = sec % 60;
-    return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final appState = AppState.instance;
-
-    return Dialog.fullscreen(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          // Background simulated video stream
-          Image.network(
-            CreatorModel.sanitizeImageUrl(widget.creator.photoUrl),
-            fit: BoxFit.cover,
-            errorBuilder: (context, error, stackTrace) => Container(color: Colors.black),
-          ),
-          Container(
-            color: Colors.black.withValues(alpha: 0.45),
-          ),
-
-          // Call info bar top
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            widget.creator.name,
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.white,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            _formatCallDuration(_secondsElapsed),
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.white70,
-                            ),
-                          ),
-                        ],
-                      ),
-
-                      // Diamond deduction indicator
-                      AnimatedBuilder(
-                        animation: appState,
-                        builder: (context, _) => Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.5),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: Colors.white24),
-                          ),
-                          child: Text(
-                            '${appState.diamondBalance}',
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          // Bottom Call Controls
-          Positioned(
-            bottom: 40,
-            left: 0,
-            right: 0,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                // Mute
-                IconButton.filled(
-                  style: IconButton.styleFrom(
-                    backgroundColor: Colors.white.withValues(alpha: 0.25),
-                  ),
-                  onPressed: () => setState(() => _isMuted = !_isMuted),
-                  icon: Icon(
-                    _isMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
-                    color: Colors.white,
-                  ),
-                ),
-
-                // End call
-                GestureDetector(
-                  onTap: () => Navigator.of(context).pop(),
-                  child: Container(
-                    width: 68,
-                    height: 68,
-                    decoration: const BoxDecoration(
-                      color: Colors.redAccent,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.call_end_rounded,
-                      color: Colors.white,
-                      size: 32,
-                    ),
-                  ),
-                ),
-
-                // Video toggle
-                IconButton.filled(
-                  style: IconButton.styleFrom(
-                    backgroundColor: Colors.white.withValues(alpha: 0.25),
-                  ),
-                  onPressed: () => setState(() => _isVideoOff = !_isVideoOff),
-                  icon: Icon(
-                    _isVideoOff ? Icons.videocam_off_rounded : Icons.videocam_rounded,
-                    color: Colors.white,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
   }
 }

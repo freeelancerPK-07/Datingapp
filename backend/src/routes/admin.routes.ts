@@ -6,6 +6,7 @@ import { ensureDefaultCoinPacks, invalidateAppSettingsCache, logStructured, requ
 import { computeProfileCompleteness, normalizePhotos } from '../lib/profileHelpers.js';
 import { sendGenericPushNotification } from '../lib/firebaseAdmin.js';
 import { notify } from '../services/notification.service.js';
+import { invalidateCreatorsCache } from './creator.routes.js';
 
 export const adminRouter = Router();
 adminRouter.use(requireAdmin);
@@ -106,7 +107,7 @@ adminRouter.put('/settings', async (req, res) => {
 
     const io = req.app.get('io');
     if (io) {
-      io.emit('config:updated', { settings });
+      io.emit('config:updated', { settings, timestamp: new Date().toISOString() });
     }
 
     logStructured('ADMIN', 'SETTINGS_UPDATED', { creatorSharePercent: nextShare, commissionPercent: nextCommission });
@@ -227,6 +228,12 @@ adminRouter.post('/creators/:applicationId/approve', async (req, res) => {
         galleryPhotos: finalGallery,
       },
     });
+
+    invalidateCreatorsCache();
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('creators:refresh', { creatorId: creator.id, action: 'created' });
+    }
 
     console.log(`[ADMIN] Creator application ${applicationId} approved. Creator ${creator.id} is now LIVE on app!`);
 
@@ -358,7 +365,7 @@ adminRouter.post('/creators/create-direct', async (req, res) => {
           create: {
             name: String(name).trim(),
             bio: bio ? String(bio).trim() : 'Official LinkUp Verified Creator',
-            avatarUrl: photoUrl ? String(photoUrl).trim() : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=600&q=80',
+            avatarUrl: photoUrl ? String(photoUrl).trim() : '',
             isCompleted: true,
             currentStep: 10,
           },
@@ -389,6 +396,12 @@ adminRouter.post('/creators/create-direct', async (req, res) => {
         creator: true,
       },
     });
+
+    invalidateCreatorsCache();
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('creators:refresh', { creatorId: user.creator?.id, action: 'created' });
+    }
 
     return res.status(201).json({
       success: true,
@@ -454,6 +467,12 @@ adminRouter.put('/creators/:creatorId', async (req, res) => {
       });
     }
 
+    invalidateCreatorsCache();
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('creators:refresh', { creatorId, action: 'updated' });
+    }
+
     return res.json({
       success: true,
       message: 'Creator profile updated successfully',
@@ -475,6 +494,11 @@ adminRouter.delete('/creators/:creatorId', async (req, res) => {
       where: { id: creatorId },
       data: { isActive: false, isApproved: false },
     });
+    invalidateCreatorsCache();
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('creators:refresh', { creatorId, action: 'deleted' });
+    }
     return res.json({ success: true, message: 'Creator deactivated' });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: error.message });
@@ -856,6 +880,10 @@ adminRouter.post('/coin-packs', async (req, res) => {
     }
 
     const pack = await prisma.coinPack.create({ data: parsed.data });
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('config:updated', { timestamp: new Date().toISOString() });
+    }
     logStructured('ADMIN', 'COIN_PACK_CREATED', { packId: pack.id, name: pack.name });
     return res.json({ success: true, pack });
   } catch (error: any) {
@@ -889,6 +917,10 @@ adminRouter.put('/coin-packs/:id', async (req, res) => {
       where: { id },
       data: partial.data,
     });
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('config:updated', { timestamp: new Date().toISOString() });
+    }
     logStructured('ADMIN', 'COIN_PACK_UPDATED', { packId: id });
     return res.json({ success: true, pack });
   } catch (error: any) {
@@ -899,6 +931,10 @@ adminRouter.put('/coin-packs/:id', async (req, res) => {
 adminRouter.delete('/coin-packs/:id', async (req, res) => {
   try {
     await prisma.coinPack.delete({ where: { id: String(req.params.id) } });
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('config:updated', { timestamp: new Date().toISOString() });
+    }
     return res.json({ success: true });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: error.message });
@@ -978,12 +1014,22 @@ adminRouter.post('/payouts/:id/pay', async (req, res) => {
         data: { status: 'COMPLETED', referenceId: utr },
       });
 
-      return { resPayout, creatorUser: payout.creator.user };
+      const creatorWallet = await tx.wallet.findUnique({ where: { userId: payout.creator.userId } });
+      return { resPayout, creatorUser: payout.creator.user, balance: creatorWallet?.balance ?? 0 };
     });
 
     logStructured('ADMIN', 'PAYOUT_PAID', { payoutId: id, utr });
 
     if (updated.creatorUser.id) {
+      const io = req.app.get('io');
+      if (io) {
+        io.to(`user_${updated.creatorUser.id}`).emit('wallet:update', {
+          balance: updated.balance,
+          delta: 0,
+          reason: 'PAYOUT_PAID',
+          isCreatorEarnings: true,
+        });
+      }
       notify({
         userId: updated.creatorUser.id,
         type: 'PAYOUT_PAID',
@@ -1022,11 +1068,13 @@ adminRouter.post('/payouts/:id/reject', async (req, res) => {
       });
 
       const wallet = await tx.wallet.findUnique({ where: { userId: payout.creator.userId } });
+      let refundedBalance = wallet?.balance ?? 0;
       if (wallet) {
         const refunded = await tx.wallet.update({
           where: { id: wallet.id },
           data: { balance: { increment: payout.coins }, version: { increment: 1 } },
         });
+        refundedBalance = refunded.balance;
         await tx.walletTransaction.updateMany({
           where: { refId: id, type: 'WITHDRAW_HOLD' },
           data: { status: 'REVERTED' },
@@ -1048,12 +1096,21 @@ adminRouter.post('/payouts/:id/reject', async (req, res) => {
         });
       }
 
-      return { resPayout, creatorUser: payout.creator.user };
+      return { resPayout, creatorUser: payout.creator.user, refundedBalance };
     });
 
     logStructured('ADMIN', 'PAYOUT_REJECTED', { payoutId: id, reason });
 
     if (updated.creatorUser.id) {
+      const io = req.app.get('io');
+      if (io) {
+        io.to(`user_${updated.creatorUser.id}`).emit('wallet:update', {
+          balance: updated.refundedBalance,
+          delta: updated.resPayout.coins,
+          reason: 'PAYOUT_REFUND',
+          isCreatorEarnings: true,
+        });
+      }
       notify({
         userId: updated.creatorUser.id,
         type: 'PAYOUT_REJECTED',

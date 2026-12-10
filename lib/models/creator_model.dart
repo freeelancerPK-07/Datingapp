@@ -30,6 +30,8 @@ class CreatorModel {
   final DateTime? happyHourEndsAt;
   final bool isBoosted;
   final DateTime? boostUntil;
+  final String gender;
+  final bool isBusy;
 
   const CreatorModel({
     required this.id,
@@ -63,7 +65,81 @@ class CreatorModel {
     this.happyHourEndsAt,
     this.isBoosted = false,
     this.boostUntil,
+    this.gender = 'Female',
+    this.isBusy = false,
   });
+
+  CreatorModel copyWith({
+    String? id,
+    String? userId,
+    String? name,
+    int? age,
+    String? photoUrl,
+    List<String>? galleryPhotos,
+    bool? isOnline,
+    bool? isVerified,
+    bool? isActive,
+    String? bio,
+    int? diamondsPerMin,
+    String? location,
+    List<String>? tags,
+    List<String>? languages,
+    double? rating,
+    int? reviewCount,
+    String? statusText,
+    String? profession,
+    String? followers,
+    String? responseTime,
+    String? tier,
+    int? photoPrice,
+    int? videoGreetingPrice,
+    int? voiceCallPrice,
+    int? videoCallPrice,
+    int? effectiveRatePerMin,
+    int? originalRatePerMin,
+    bool? isHappyHour,
+    DateTime? happyHourEndsAt,
+    bool? isBoosted,
+    DateTime? boostUntil,
+    String? gender,
+    bool? isBusy,
+  }) {
+    return CreatorModel(
+      id: id ?? this.id,
+      userId: userId ?? this.userId,
+      name: name ?? this.name,
+      age: age ?? this.age,
+      photoUrl: photoUrl ?? this.photoUrl,
+      galleryPhotos: galleryPhotos ?? this.galleryPhotos,
+      isOnline: isOnline ?? this.isOnline,
+      isVerified: isVerified ?? this.isVerified,
+      isActive: isActive ?? this.isActive,
+      bio: bio ?? this.bio,
+      diamondsPerMin: diamondsPerMin ?? this.diamondsPerMin,
+      location: location ?? this.location,
+      tags: tags ?? this.tags,
+      languages: languages ?? this.languages,
+      rating: rating ?? this.rating,
+      reviewCount: reviewCount ?? this.reviewCount,
+      statusText: statusText ?? this.statusText,
+      profession: profession ?? this.profession,
+      followers: followers ?? this.followers,
+      responseTime: responseTime ?? this.responseTime,
+      tier: tier ?? this.tier,
+      photoPrice: photoPrice ?? this.photoPrice,
+      videoGreetingPrice: videoGreetingPrice ?? this.videoGreetingPrice,
+      voiceCallPrice: voiceCallPrice ?? this.voiceCallPrice,
+      videoCallPrice: videoCallPrice ?? this.videoCallPrice,
+      effectiveRatePerMin: effectiveRatePerMin ?? this.effectiveRatePerMin,
+      originalRatePerMin: originalRatePerMin ?? this.originalRatePerMin,
+      isHappyHour: isHappyHour ?? this.isHappyHour,
+      happyHourEndsAt: happyHourEndsAt ?? this.happyHourEndsAt,
+      isBoosted: isBoosted ?? this.isBoosted,
+      boostUntil: boostUntil ?? this.boostUntil,
+      gender: gender ?? this.gender,
+      isBusy: isBusy ?? this.isBusy,
+    );
+  }
 
   static String sanitizeImageUrl(String url) {
     final trimmed = url.trim();
@@ -101,6 +177,11 @@ class CreatorModel {
       gallery.insert(0, photo);
     }
 
+    final isOnline = json['isOnline'] ?? true;
+    final isBusy = json['isBusy'] == true || (isOnline == true && json['isAvailable'] == false);
+    final rawGender = json['gender']?.toString().trim();
+    final gender = (rawGender != null && rawGender.isNotEmpty) ? rawGender : 'Female';
+
     return CreatorModel(
       id: json['id'] ?? '',
       userId: json['userId'],
@@ -108,7 +189,7 @@ class CreatorModel {
       age: json['age'] ?? 23,
       photoUrl: photo,
       galleryPhotos: gallery,
-      isOnline: json['isOnline'] ?? true,
+      isOnline: isOnline == true,
       isVerified: json['isVerified'] ?? true,
       isActive: json['isActive'] ?? true,
       bio: json['bio'] ?? '',
@@ -120,7 +201,7 @@ class CreatorModel {
           ? (json['rating'] as num).toDouble()
           : 0.0,
       reviewCount: (json['reviewCount'] as num?)?.toInt() ?? 0,
-      statusText: (json['isOnline'] == true) ? 'Online' : 'Offline',
+      statusText: (isOnline != true) ? 'Offline' : (isBusy ? 'Busy' : 'Online'),
       profession: json['profession'] ?? 'Creator',
       followers: json['followers']?.toString() ?? '0',
       responseTime: json['responseTime'] ?? 'Under 5m',
@@ -145,6 +226,8 @@ class CreatorModel {
       boostUntil: json['boostUntil'] != null
           ? DateTime.tryParse(json['boostUntil'].toString())
           : null,
+      gender: gender,
+      isBusy: isBusy,
     );
   }
 
@@ -180,6 +263,8 @@ class CreatorModel {
       'happyHourEndsAt': happyHourEndsAt?.toIso8601String(),
       'isBoosted': isBoosted,
       'boostUntil': boostUntil?.toIso8601String(),
+      'gender': gender,
+      'isBusy': isBusy,
     };
   }
 }

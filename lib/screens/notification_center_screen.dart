@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/constants/svg_assets.dart';
@@ -21,22 +22,43 @@ class NotificationCenterScreen extends StatefulWidget {
 
 class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
   final ScrollController _scrollController = ScrollController();
+  StreamSubscription<Map<String, dynamic>>? _notificationSub;
   List<AppNotification> _items = [];
   String? _nextCursor;
   bool _isLoading = true;
   bool _isLoadingMore = false;
+  bool _markingAllRead = false;
+  String? _errorMessage;
+  final Set<String> _callingBackIds = {};
 
   @override
   void initState() {
     super.initState();
     _loadInitial();
     _scrollController.addListener(_onScroll);
+    _notificationSub = AppState.instance.notificationEventStream.listen(_onRealtimeNotification);
   }
 
   @override
   void dispose() {
+    _notificationSub?.cancel();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _onRealtimeNotification(Map<String, dynamic> event) {
+    if (!mounted) return;
+    final incoming = AppNotification.fromJson(event);
+    if (incoming.id.isEmpty) {
+      _loadInitial(silent: true);
+      return;
+    }
+    setState(() {
+      _items.removeWhere((n) => n.id == incoming.id);
+      _items.insert(0, incoming);
+      _errorMessage = null;
+      _isLoading = false;
+    });
   }
 
   void _onScroll() {
@@ -47,8 +69,13 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
     }
   }
 
-  Future<void> _loadInitial() async {
-    setState(() => _isLoading = true);
+  Future<void> _loadInitial({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+      });
+    }
     final res = await ApiService.instance.fetchNotifications(limit: 20);
     if (!mounted) return;
     if (res['success'] == true) {
@@ -60,10 +87,16 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
         _items = raw;
         _nextCursor = res['nextCursor']?.toString();
         _isLoading = false;
+        _errorMessage = null;
       });
       AppState.instance.setUnreadNotificationCount((res['unreadCount'] as num?)?.toInt() ?? 0);
     } else {
-      setState(() => _isLoading = false);
+      setState(() {
+        _isLoading = false;
+        if (_items.isEmpty) {
+          _errorMessage = res['error']?.toString() ?? 'Could not load notifications.';
+        }
+      });
     }
   }
 
@@ -88,8 +121,11 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
   }
 
   Future<void> _markAllRead() async {
+    if (_markingAllRead) return;
+    setState(() => _markingAllRead = true);
     final res = await ApiService.instance.markNotificationsRead(all: true);
     if (!mounted) return;
+    setState(() => _markingAllRead = false);
     if (res['success'] == true) {
       final now = DateTime.now();
       setState(() {
@@ -139,6 +175,18 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
   }
 
   Future<void> _handleCallBack(AppNotification item) async {
+    if (_callingBackIds.contains(item.id)) return;
+    setState(() => _callingBackIds.add(item.id));
+    try {
+      await _performCallBack(item);
+    } finally {
+      if (mounted) {
+        setState(() => _callingBackIds.remove(item.id));
+      }
+    }
+  }
+
+  Future<void> _performCallBack(AppNotification item) async {
     final appState = AppState.instance;
     final callerId = item.data['callerId']?.toString() ?? item.actorUserId ?? '';
     final creatorId = item.data['creatorId']?.toString() ?? '';
@@ -265,75 +313,125 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
 
     final bodyContent = _isLoading
         ? const Center(child: CircularProgressIndicator(color: LinkUpTheme.primaryTeal))
-        : RefreshIndicator(
-            onRefresh: _loadInitial,
-            child: _items.isEmpty
-                ? ListView(
-                    children: [
-                      const SizedBox(height: 120),
-                      const Icon(Icons.notifications_none_rounded, size: 52, color: Color(0xFF94A3B8)),
-                      const SizedBox(height: 12),
-                      Center(
-                        child: Text(
-                          "You're all caught up",
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: const Color(0xFF475569),
-                          ),
+        : _errorMessage != null && _items.isEmpty
+            ? RefreshIndicator(
+                onRefresh: _loadInitial,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+                  children: [
+                    const SizedBox(height: 110),
+                    const Icon(Icons.wifi_off_rounded, size: 50, color: Color(0xFF94A3B8)),
+                    const SizedBox(height: 12),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 32),
+                      child: Text(
+                        _errorMessage!,
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF475569),
                         ),
                       ),
-                    ],
-                  )
-                : ListView(
-                    controller: _scrollController,
-                    padding: const EdgeInsets.all(16),
-                    children: [
-                      if (widget.embedded)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: Row(
-                            children: [
-                              Text(
-                                'Activity & Notifications',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: const Color(0xFF64748B),
-                                ),
+                    ),
+                    const SizedBox(height: 14),
+                    Center(
+                      child: OutlinedButton.icon(
+                        onPressed: _loadInitial,
+                        icon: const Icon(Icons.refresh_rounded, size: 18, color: LinkUpTheme.primaryTeal),
+                        label: const Text(
+                          'Retry',
+                          style: TextStyle(color: LinkUpTheme.primaryTeal, fontWeight: FontWeight.w700),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          side: const BorderSide(color: LinkUpTheme.primaryTeal),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            : RefreshIndicator(
+                onRefresh: _loadInitial,
+                child: _items.isEmpty
+                    ? ListView(
+                        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+                        children: [
+                          const SizedBox(height: 120),
+                          const Icon(Icons.notifications_none_rounded, size: 52, color: Color(0xFF94A3B8)),
+                          const SizedBox(height: 12),
+                          Center(
+                            child: Text(
+                              "You're all caught up",
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF475569),
                               ),
-                              const Spacer(),
-                              if (_items.any((i) => i.isUnread))
-                                TextButton(
-                                  onPressed: _markAllRead,
-                                  style: TextButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                                    minimumSize: const Size(0, 32),
-                                  ),
-                                  child: const Text('Mark all read'),
-                                ),
-                            ],
+                            ),
                           ),
-                        ),
-                      if (todayItems.isNotEmpty) ...[
-                        _groupHeader('Today'),
-                        const SizedBox(height: 8),
-                        ...todayItems.map(_buildTile),
-                        const SizedBox(height: 16),
-                      ],
-                      if (earlierItems.isNotEmpty) ...[
-                        _groupHeader('Earlier'),
-                        const SizedBox(height: 8),
-                        ...earlierItems.map(_buildTile),
-                      ],
-                      if (_isLoadingMore)
-                        const Padding(
-                          padding: EdgeInsets.all(16),
-                          child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                        ),
-                    ],
-                  ),
-          );
+                          const SizedBox(height: 4),
+                          Center(
+                            child: Text(
+                              'Pull down to check for new activity.',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 12.5,
+                                color: const Color(0xFF94A3B8),
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : ListView(
+                        controller: _scrollController,
+                        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+                        padding: const EdgeInsets.all(16),
+                        children: [
+                          if (widget.embedded)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: Row(
+                                children: [
+                                  Text(
+                                    'Activity & Notifications',
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: const Color(0xFF64748B),
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  if (_items.any((i) => i.isUnread))
+                                    TextButton(
+                                      onPressed: _markingAllRead ? null : _markAllRead,
+                                      style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                                        minimumSize: const Size(0, 32),
+                                      ),
+                                      child: Text(_markingAllRead ? 'Marking...' : 'Mark all read'),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          if (todayItems.isNotEmpty) ...[
+                            _groupHeader('Today'),
+                            const SizedBox(height: 8),
+                            ...todayItems.map(_buildTile),
+                            const SizedBox(height: 16),
+                          ],
+                          if (earlierItems.isNotEmpty) ...[
+                            _groupHeader('Earlier'),
+                            const SizedBox(height: 8),
+                            ...earlierItems.map(_buildTile),
+                          ],
+                          if (_isLoadingMore)
+                            const Padding(
+                              padding: EdgeInsets.all(16),
+                              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                            ),
+                        ],
+                      ),
+              );
 
     if (widget.embedded) {
       return Container(
@@ -362,8 +460,8 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
         actions: [
           if (_items.any((i) => i.isUnread))
             TextButton(
-              onPressed: _markAllRead,
-              child: const Text('Mark all read'),
+              onPressed: _markingAllRead ? null : _markAllRead,
+              child: Text(_markingAllRead ? 'Marking...' : 'Mark all read'),
             ),
         ],
       ),
@@ -427,9 +525,18 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
             if (item.type == 'CALL_MISSED') ...[
               const SizedBox(height: 8),
               OutlinedButton.icon(
-                onPressed: () => _handleCallBack(item),
-                icon: const Icon(Icons.videocam_rounded, size: 16, color: LinkUpTheme.primaryTeal),
-                label: const Text('Call back'),
+                onPressed: _callingBackIds.contains(item.id) ? null : () => _handleCallBack(item),
+                icon: _callingBackIds.contains(item.id)
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: LinkUpTheme.primaryTeal,
+                        ),
+                      )
+                    : const Icon(Icons.videocam_rounded, size: 16, color: LinkUpTheme.primaryTeal),
+                label: Text(_callingBackIds.contains(item.id) ? 'Requesting...' : 'Call back'),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: LinkUpTheme.primaryTeal,
                   side: const BorderSide(color: LinkUpTheme.primaryTeal),

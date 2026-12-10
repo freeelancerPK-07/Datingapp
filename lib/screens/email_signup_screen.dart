@@ -34,7 +34,9 @@ class _EmailSignUpScreenState extends State<EmailSignUpScreen> {
   }
 
   Future<void> _handleSignUp() async {
+    if (_isLoading) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    FocusScope.of(context).unfocus();
     setState(() => _isLoading = true);
 
     final result = await AuthService.instance.signUpWithEmail(

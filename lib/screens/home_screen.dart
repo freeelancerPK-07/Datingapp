@@ -14,6 +14,7 @@ import 'package:version1/screens/video_calls_screen.dart';
 import 'package:version1/screens/creator_studio_screen.dart';
 import 'package:version1/screens/wallet_screen.dart';
 import 'package:version1/services/app_state.dart';
+import 'package:version1/widgets/app_image.dart';
 import 'package:version1/widgets/coin_icon.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -82,6 +83,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return {
       'id': c.id,
+      'userId': c.userId,
       'name': c.name,
       'age': c.age,
       'profession': c.profession,
@@ -99,13 +101,14 @@ class _HomeScreenState extends State<HomeScreen> {
       'rating': (c.reviewCount > 0 && c.rating > 0) ? c.rating.toStringAsFixed(1) : 'New',
       'reviewCount': c.reviewCount,
       'likes': AppState.instance.getCreatorLikeCount(c.id, initialCount: 0),
-      'comments': 0,
+      'comments': c.reviewCount,
       'tags': c.tags,
       'categories': ['Featured', 'Trending', 'Recommended'],
       'languages': c.languages,
-      'gender': 'Female',
+      'gender': c.gender,
       'isVerified': c.isVerified,
       'isOnline': c.isOnline,
+      'isBusy': c.isBusy,
       'isLiked': AppState.instance.isCreatorLiked(c.id),
       'isFollowing': AppState.instance.isCreatorFollowed(c.id),
       'isSaved': AppState.instance.isCreatorSaved(c.id),
@@ -241,6 +244,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   CreatorModel _convertToCreatorModel(Map<String, dynamic> c) {
     final isOnline = c['isOnline'] == true;
+    final isBusy = c['isBusy'] == true;
     final reviewCount = (c['reviewCount'] as num?)?.toInt() ?? 0;
     final rating = reviewCount > 0 ? (double.tryParse(c['rating']?.toString() ?? '') ?? 0.0) : 0.0;
     final langs = ((c['languages'] as List<dynamic>?) ?? ['Tamil', 'English', 'Hindi'])
@@ -259,12 +263,15 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     return CreatorModel(
-      id: c['id'] ?? 'c1',
+      id: c['id']?.toString() ?? 'c1',
+      userId: c['userId']?.toString(),
       name: c['name'] ?? 'Creator',
       age: (c['age'] as num?)?.toInt() ?? 22,
       photoUrl: photo,
       galleryPhotos: finalGallery,
       isOnline: isOnline,
+      isBusy: isBusy,
+      gender: c['gender']?.toString() ?? 'Female',
       isVerified: c['isVerified'] == true,
       isActive: true,
       bio: c['bio'] ?? c['caption'] ?? '',
@@ -274,7 +281,7 @@ class _HomeScreenState extends State<HomeScreen> {
       languages: langs,
       rating: rating,
       reviewCount: reviewCount,
-      statusText: isOnline ? 'Online' : 'Offline, last seen 2h ago',
+      statusText: !isOnline ? 'Offline' : (isBusy ? 'Busy' : 'Online'),
       profession: c['profession'] ?? 'Fashion Designer',
       followers: AppState.instance.getCreatorFollowerCount(c['id']?.toString() ?? '', initialCount: int.tryParse(c['followers']?.toString() ?? '0') ?? 0).toString(),
       responseTime: c['responseTime'] ?? 'Under 5m',
@@ -1130,7 +1137,53 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
             )
-          else
+          else ...[
+            if (appState.creatorsSyncFailed)
+              SliverToBoxAdapter(
+                child: Container(
+                  margin: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF2F2),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFFECACA)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.cloud_off_rounded, color: Color(0xFFDC2626), size: 18),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Could not refresh live creator feed.',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF991B1B),
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          HapticFeedback.lightImpact();
+                          appState.syncCreatorsFromBackend();
+                        },
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          minimumSize: Size.zero,
+                        ),
+                        child: Text(
+                          'Retry',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                            color: const Color(0xFFDC2626),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(16, 6, 16, 100),
               sliver: SliverList(
@@ -1143,6 +1196,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
             ),
+          ],
           ],
         ),
       );
@@ -1546,6 +1600,13 @@ class _HomeScreenState extends State<HomeScreen> {
     final bool isFollowing = AppState.instance.isCreatorFollowed(id) || ((creator['isFollowing'] as bool?) ?? false);
     final bool isSaved = AppState.instance.isCreatorSaved(id) || ((creator['isSaved'] as bool?) ?? false);
     final bool isOnline = (creator['isOnline'] as bool?) ?? false;
+    final bool isBusy = (creator['isBusy'] as bool?) ?? false;
+    final Color statusColor = !isOnline
+        ? const Color(0xFF9CA3AF)
+        : (isBusy ? const Color(0xFFF59E0B) : const Color(0xFF10B981));
+    final String statusLabel = !isOnline
+        ? 'Offline'
+        : (isBusy ? 'Busy on Call' : 'Live Online');
     final creatorModel = _convertToCreatorModel(creator);
 
     return Container(
@@ -1582,55 +1643,43 @@ class _HomeScreenState extends State<HomeScreen> {
                           border: Border.all(color: LinkUpTheme.primaryTeal, width: 2),
                         ),
                         child: ClipOval(
-                          child: Image.network(
-                            creator['avatar'],
+                          child: AppImage(
+                            path: creator['avatar']?.toString(),
                             width: 42,
                             height: 42,
                             fit: BoxFit.cover,
-                            loadingBuilder: (context, child, loadingProgress) {
-                              if (loadingProgress == null) return child;
-                              return Container(
-                                width: 42,
-                                height: 42,
-                                color: const Color(0xFFE5F7F4),
-                                child: const Center(
-                                  child: SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: LinkUpTheme.primaryTeal,
-                                    ),
+                            errorWidget: Container(
+                              width: 42,
+                              height: 42,
+                              color: const Color(0xFFE5F7F4),
+                              child: Center(
+                                child: Text(
+                                  (creator['name']?.toString() ?? 'C').isNotEmpty
+                                      ? creator['name'].toString()[0].toUpperCase()
+                                      : 'C',
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontWeight: FontWeight.w800,
+                                    color: LinkUpTheme.primaryTeal,
                                   ),
                                 ),
-                              );
-                            },
-                            errorBuilder: (context, error, stackTrace) {
-                              debugPrint('[HomeScreen] Avatar load failed for ${creator['avatar']}: $error');
-                              return Container(
-                                width: 42,
-                                height: 42,
-                                color: const Color(0xFFE5F7F4),
-                                child: const Icon(Icons.person, color: LinkUpTheme.primaryTeal),
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                      if (isOnline)
-                        Positioned(
-                          bottom: 0,
-                          right: 0,
-                          child: Container(
-                            width: 12,
-                            height: 12,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF10B981),
-                              shape: BoxShape.circle,
-                              border: Border.all(color: Colors.white, width: 2),
+                              ),
                             ),
                           ),
                         ),
+                      ),
+                      Positioned(
+                        bottom: 0,
+                        right: 0,
+                        child: Container(
+                          width: 12,
+                          height: 12,
+                          decoration: BoxDecoration(
+                            color: statusColor,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 2),
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -1662,14 +1711,52 @@ class _HomeScreenState extends State<HomeScreen> {
                           ],
                         ),
                         const SizedBox(height: 2),
-                        Text(
-                          '${creator['profession']} · ${creator['location']}',
-                          overflow: TextOverflow.ellipsis,
-                          maxLines: 1,
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 12,
-                            color: const Color(0xFF64748B),
-                            fontWeight: FontWeight.w500,
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${creator['profession']} · ${creator['location']}',
+                                overflow: TextOverflow.ellipsis,
+                                maxLines: 1,
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 12,
+                                  color: const Color(0xFF64748B),
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: statusColor.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  color: statusColor,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                statusLabel,
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: !isOnline
+                                      ? const Color(0xFF6B7280)
+                                      : (isBusy ? const Color(0xFFB45309) : const Color(0xFF047857)),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -1978,30 +2065,28 @@ class CreatorMediaCard extends StatelessWidget {
                         child: Icon(Icons.person, size: 64, color: LinkUpTheme.primaryTeal),
                       ),
                     )
-                  : Image.network(
-                      validImage,
+                  : AppImage(
+                      path: validImage,
                       fit: BoxFit.cover,
-                      loadingBuilder: (context, child, loadingProgress) {
-                        if (loadingProgress == null) return child;
-                        return Container(
-                          color: const Color(0xFFE5F7F4),
-                          child: const Center(
+                      placeholder: Container(
+                        color: const Color(0xFFE5F7F4),
+                        child: const Center(
+                          child: SizedBox(
+                            width: 24,
+                            height: 24,
                             child: CircularProgressIndicator(
                               strokeWidth: 2.5,
                               color: LinkUpTheme.primaryTeal,
                             ),
                           ),
-                        );
-                      },
-                      errorBuilder: (context, error, stackTrace) {
-                        debugPrint('[HomeScreen] Creator card image load failed for $validImage: $error');
-                        return Container(
-                          color: const Color(0xFFE5F7F4),
-                          child: const Center(
-                            child: Icon(Icons.person, size: 64, color: LinkUpTheme.primaryTeal),
-                          ),
-                        );
-                      },
+                        ),
+                      ),
+                      errorWidget: Container(
+                        color: const Color(0xFFE5F7F4),
+                        child: const Center(
+                          child: Icon(Icons.person, size: 64, color: LinkUpTheme.primaryTeal),
+                        ),
+                      ),
                     ),
             ),
           ),

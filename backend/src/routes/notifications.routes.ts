@@ -22,7 +22,7 @@ const prefsUpdateSchema = z.object({
 
 notificationsRouter.get('/prefs', async (req, res) => {
   try {
-    const userId = (req as any).userId as string;
+    const userId = (req as any).authUserId as string;
     const prefs = await prisma.notificationPref.upsert({
       where: { userId },
       update: {},
@@ -36,7 +36,7 @@ notificationsRouter.get('/prefs', async (req, res) => {
 
 notificationsRouter.put('/prefs', async (req, res) => {
   try {
-    const userId = (req as any).userId as string;
+    const userId = (req as any).authUserId as string;
     const parsed = prefsUpdateSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({
@@ -59,7 +59,7 @@ notificationsRouter.put('/prefs', async (req, res) => {
 
 notificationsRouter.get('/unread-count', async (req, res) => {
   try {
-    const userId = (req as any).userId as string;
+    const userId = (req as any).authUserId as string;
     const count = await prisma.notification.count({
       where: { userId, readAt: null },
     });
@@ -71,7 +71,7 @@ notificationsRouter.get('/unread-count', async (req, res) => {
 
 notificationsRouter.get('/', async (req, res) => {
   try {
-    const userId = (req as any).userId as string;
+    const userId = (req as any).authUserId as string;
     const cursor = req.query.cursor ? String(req.query.cursor) : undefined;
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
 
@@ -108,7 +108,7 @@ const readSchema = z.object({
 
 notificationsRouter.post('/read', async (req, res) => {
   try {
-    const userId = (req as any).userId as string;
+    const userId = (req as any).authUserId as string;
     const parsed = readSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ success: false, error: 'Invalid read request' });
@@ -139,7 +139,7 @@ notificationsRouter.post('/read', async (req, res) => {
 
 notificationsRouter.post('/test', async (req, res) => {
   try {
-    const authUserId = (req as any).userId as string;
+    const authUserId = (req as any).authUserId as string;
     await notify({
       userId: authUserId,
       type: 'CALL_REQUEST',

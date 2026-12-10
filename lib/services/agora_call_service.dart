@@ -67,6 +67,12 @@ class AgoraCallService extends ChangeNotifier {
     this.preloadedToken,
   });
 
+  void _log(String msg) {
+    if (kDebugMode) {
+      debugPrint(msg);
+    }
+  }
+
   void _setStatus(String status, {bool isError = false}) {
     if (_disposed) return;
     _connectionStatus = status;
@@ -125,7 +131,7 @@ class AgoraCallService extends ChangeNotifier {
                   (await Permission.camera.isGranted));
         }
       } catch (e) {
-        debugPrint('[Agora] Permission check fallback: $e');
+        _log('[Agora] Permission check fallback: $e');
         micOk = await Permission.microphone.isGranted;
         camOk = !isVideoCall || (await Permission.camera.isGranted);
       }
@@ -208,14 +214,14 @@ class AgoraCallService extends ChangeNotifier {
       step = 'registerEventHandler';
       _eventHandler = RtcEngineEventHandler(
         onJoinChannelSuccess: (RtcConnection connection, int elapsed) async {
-          debugPrint('[Agora] Local user ${connection.localUid} joined $channelName (${elapsed}ms)');
+          _log('[Agora] Local user ${connection.localUid} joined $channelName (${elapsed}ms)');
           if (_disposed) return;
           _localUserJoined = true;
           // Note: setEnableSpeakerphone must ONLY be called after joining channel (calling before throws -3 ERR_NOT_READY)
           try {
             await _engine?.setEnableSpeakerphone(true);
           } catch (e) {
-            debugPrint('[Agora] Post-join speakerphone skipped: $e');
+            _log('[Agora] Post-join speakerphone skipped: $e');
           }
           if (_disposed) return;
           if (!_isRemoteConnected) {
@@ -223,7 +229,7 @@ class AgoraCallService extends ChangeNotifier {
           }
         },
         onUserJoined: (RtcConnection connection, int remoteUid, int elapsed) {
-          debugPrint('[Agora] Remote user $remoteUid joined $channelName');
+          _log('[Agora] Remote user $remoteUid joined $channelName');
           if (_disposed) return;
           _remoteUid = remoteUid;
           _isRemoteConnected = true;
@@ -232,7 +238,7 @@ class AgoraCallService extends ChangeNotifier {
           _setStatus(isVideoCall ? 'Live Video Connected' : 'Live Voice Connected');
         },
         onUserOffline: (RtcConnection connection, int remoteUid, UserOfflineReasonType reason) {
-          debugPrint('[Agora] Remote user $remoteUid went offline ($reason)');
+          _log('[Agora] Remote user $remoteUid went offline ($reason)');
           if (_disposed) return;
           if (_remoteUid == remoteUid) {
             _remoteUid = null;
@@ -243,7 +249,7 @@ class AgoraCallService extends ChangeNotifier {
           }
         },
         onFirstRemoteVideoDecoded: (RtcConnection connection, int remoteUid, int width, int height, int elapsed) {
-          debugPrint('[Agora] First remote video decoded ($remoteUid: ${width}x$height)');
+          _log('[Agora] First remote video decoded ($remoteUid: ${width}x$height)');
           if (_disposed) return;
           _isRemoteVideoOff = false;
           _remoteUid = remoteUid;
@@ -259,7 +265,7 @@ class AgoraCallService extends ChangeNotifier {
           int elapsed,
         ) {
           if (_disposed) return;
-          debugPrint('[Agora] Remote video state ($remoteUid): $state ($reason)');
+          _log('[Agora] Remote video state ($remoteUid): $state ($reason)');
           if (reason == RemoteVideoStateReason.remoteVideoStateReasonRemoteMuted ||
               state == RemoteVideoState.remoteVideoStateStopped) {
             _isRemoteVideoOff = true;
@@ -273,26 +279,26 @@ class AgoraCallService extends ChangeNotifier {
           notifyListeners();
         },
         onLocalVideoStateChanged: (VideoSourceType source, LocalVideoStreamState state, LocalVideoStreamReason error) {
-          debugPrint('[Agora] Local video state ($source): $state (err: $error)');
+          _log('[Agora] Local video state ($source): $state (err: $error)');
           if (_disposed) return;
           if (state == LocalVideoStreamState.localVideoStreamStateFailed) {
             _setStatus('Camera capture error: ${error.name}', isError: true);
           }
         },
         onConnectionStateChanged: (RtcConnection connection, ConnectionStateType state, ConnectionChangedReasonType reason) {
-          debugPrint('[Agora] Connection state: $state ($reason)');
+          _log('[Agora] Connection state: $state ($reason)');
           if (_disposed) return;
           if (state == ConnectionStateType.connectionStateFailed) {
             _setStatus('Connection failed (${reason.name}). Tap Retry.', isError: true);
           }
         },
         onPermissionError: (PermissionType permissionType) {
-          debugPrint('[Agora] Permission error callback: $permissionType');
+          _log('[Agora] Permission error callback: $permissionType');
           if (_disposed) return;
           _setStatus('Permission denied for ${permissionType.name}.', isError: true);
         },
         onError: (ErrorCodeType err, String msg) {
-          debugPrint('[Agora Error] $err: $msg');
+          _log('[Agora Error] $err: $msg');
           if (_disposed) return;
           if (err == ErrorCodeType.errInvalidAppId) {
             _setStatus('Invalid Agora App ID on server.', isError: true);
@@ -313,7 +319,7 @@ class AgoraCallService extends ChangeNotifier {
       try {
         await rtcEngine.setDefaultAudioRouteToSpeakerphone(true);
       } catch (e) {
-        debugPrint('[Agora] setDefaultAudioRouteToSpeakerphone skipped: $e');
+        _log('[Agora] setDefaultAudioRouteToSpeakerphone skipped: $e');
       }
 
       // 6. Enable Video & Start Local Camera Preview IMMEDIATELY before joining channel
@@ -330,7 +336,7 @@ class AgoraCallService extends ChangeNotifier {
             ),
           );
         } catch (e) {
-          debugPrint('[Agora] setVideoEncoderConfiguration skipped: $e');
+          _log('[Agora] setVideoEncoderConfiguration skipped: $e');
         }
 
         _localVideoController = VideoViewController(
@@ -371,7 +377,7 @@ class AgoraCallService extends ChangeNotifier {
       );
       if (!_disposed) notifyListeners();
     } catch (e) {
-      debugPrint('[Agora] Initialize exception at step=$step: $e');
+      _log('[Agora] Initialize exception at step=$step: $e');
       _setStatus('Agora $step failed: $e', isError: true);
     }
   }
@@ -385,7 +391,7 @@ class AgoraCallService extends ChangeNotifier {
         _previewStarted = true;
       }
     } catch (e) {
-      debugPrint('[Agora] ensureLocalPreviewStarted warning: $e');
+      _log('[Agora] ensureLocalPreviewStarted warning: $e');
     }
   }
 
