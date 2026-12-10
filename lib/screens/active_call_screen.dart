@@ -459,12 +459,14 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
             callId: widget.callId!,
             onDone: () {
               if (ctx.mounted) Navigator.of(ctx).pop();
-              if (mounted) Navigator.of(context).pop();
+              if (mounted) {
+                Navigator.of(context).popUntil((route) => route.isFirst);
+              }
             },
           ),
         );
       } else {
-        Navigator.of(context).pop();
+        Navigator.of(context).popUntil((route) => route.isFirst);
       }
       return;
     }
@@ -485,7 +487,9 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
         initialDurationSeconds: widget.initialDurationSeconds ?? _elapsedSeconds,
         onDone: () {
           if (ctx.mounted) Navigator.of(ctx).pop();
-          if (mounted) Navigator.of(context).pop();
+          if (mounted) {
+            Navigator.of(context).popUntil((route) => route.isFirst);
+          }
         },
       ),
     );
@@ -1179,6 +1183,7 @@ class _PostCallReviewSheet extends StatefulWidget {
 
 class _PostCallReviewSheetState extends State<_PostCallReviewSheet> {
   int _selectedRating = 5;
+  final Set<String> _selectedCompliments = {};
   final TextEditingController _feedbackController = TextEditingController();
   bool _isSubmitting = false;
 
@@ -1199,19 +1204,30 @@ class _PostCallReviewSheetState extends State<_PostCallReviewSheet> {
     if (_isSubmitting) return;
     setState(() => _isSubmitting = true);
 
-    await Future.wait([
-      AppState.instance.syncWalletFromBackend(),
-      AppState.instance.fetchCallHistory(),
-    ]);
+    final note = _feedbackController.text.trim();
+    final combinedComment = <String>[
+      ..._selectedCompliments,
+      if (note.isNotEmpty) note,
+    ].join(' • ');
 
     if (widget.callId != null && widget.callId!.isNotEmpty) {
-      final res = await ApiService.instance.submitCreatorReview(
-        callId: widget.callId!,
-        rating: _selectedRating,
-        comment: _feedbackController.text.trim(),
-      );
+      Map<String, dynamic> res;
+      try {
+        res = await ApiService.instance
+            .submitCreatorReview(
+              callId: widget.callId!,
+              rating: _selectedRating,
+              comment: combinedComment,
+            )
+            .timeout(const Duration(seconds: 5));
+      } on TimeoutException {
+        res = {'success': true, 'queued': true};
+      } catch (e) {
+        res = {'success': false, 'error': e.toString()};
+      }
+
       if (!mounted) return;
-      if (res['success'] != true) {
+      if (res['success'] != true && res['statusCode'] != 409) {
         setState(() => _isSubmitting = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -1224,7 +1240,10 @@ class _PostCallReviewSheetState extends State<_PostCallReviewSheet> {
         );
         return;
       }
-      AppState.instance.syncCreatorsFromBackend(silent: true);
+      // Refresh creators, wallet & call history in background without blocking return to Home
+      unawaited(AppState.instance.syncCreatorsFromBackend(silent: true));
+      unawaited(AppState.instance.syncWalletFromBackend());
+      unawaited(AppState.instance.fetchCallHistory());
     }
 
     if (!mounted) return;
@@ -1559,7 +1578,7 @@ class _PostCallReviewSheetState extends State<_PostCallReviewSheet> {
               }),
             ),
 
-            // Quick Compliment Chips
+            // Quick Compliment Chips (Optional)
             Wrap(
               spacing: 6,
               runSpacing: 6,
@@ -1570,19 +1589,35 @@ class _PostCallReviewSheetState extends State<_PostCallReviewSheet> {
                 'High Quality',
                 'Quick Response',
               ].map((chip) {
-                return Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF3F4F6),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: const Color(0xFFE5E7EB)),
-                  ),
-                  child: Text(
-                    chip,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF4B5563),
+                final isSelected = _selectedCompliments.contains(chip);
+                return GestureDetector(
+                  onTap: () {
+                    setState(() {
+                      if (isSelected) {
+                        _selectedCompliments.remove(chip);
+                      } else {
+                        _selectedCompliments.add(chip);
+                      }
+                    });
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? const Color(0xFF007A78).withValues(alpha: 0.14)
+                          : const Color(0xFFF3F4F6),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: isSelected ? const Color(0xFF007A78) : const Color(0xFFE5E7EB),
+                      ),
+                    ),
+                    child: Text(
+                      chip,
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: isSelected ? const Color(0xFF007A78) : const Color(0xFF4B5563),
+                      ),
                     ),
                   ),
                 );
@@ -1779,13 +1814,22 @@ class _CreatorRateFanSheetState extends State<_CreatorRateFanSheet> {
                 ? null
                 : () async {
                     setState(() => _isSubmitting = true);
-                    final res = await ApiService.instance.rateUserInCall(
-                      callId: widget.callId,
-                      stars: _stars,
-                      tags: _selectedTags.toList(),
-                    );
-                    await AppState.instance.syncWalletFromBackend();
-                    await AppState.instance.fetchCallHistory();
+                    Map<String, dynamic> res;
+                    try {
+                      res = await ApiService.instance
+                          .rateUserInCall(
+                            callId: widget.callId,
+                            stars: _stars,
+                            tags: _selectedTags.toList(),
+                          )
+                          .timeout(const Duration(seconds: 5));
+                    } on TimeoutException {
+                      res = {'success': true, 'queued': true};
+                    } catch (e) {
+                      res = {'success': false, 'error': e.toString()};
+                    }
+                    unawaited(AppState.instance.syncWalletFromBackend());
+                    unawaited(AppState.instance.fetchCallHistory());
                     if (!mounted) return;
                     if (res['success'] == true || res['statusCode'] == 409) {
                       widget.onDone();

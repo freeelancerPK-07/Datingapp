@@ -487,7 +487,7 @@ class CallBillingManager {
           startedAt: call.startedAt,
           endsAt: call.endsAt,
         };
-      });
+      }, { maxWait: 10000, timeout: 15000 });
 
       if (outcome.maxReached) {
         await this.endCall(callId, 'MAX_DURATION', io);

@@ -15,6 +15,7 @@ class CreatorModel {
   final List<String> languages;
   final double rating;
   final int reviewCount;
+  final int likesCount;
   final String statusText;
   final String profession;
   final String followers;
@@ -50,6 +51,7 @@ class CreatorModel {
     this.languages = const ['English', 'Tamil', 'Hindi'],
     this.rating = 0.0,
     this.reviewCount = 0,
+    this.likesCount = 0,
     this.statusText = 'Online',
     this.profession = 'Fashion Designer',
     this.followers = '0',
@@ -86,6 +88,7 @@ class CreatorModel {
     List<String>? languages,
     double? rating,
     int? reviewCount,
+    int? likesCount,
     String? statusText,
     String? profession,
     String? followers,
@@ -121,6 +124,7 @@ class CreatorModel {
       languages: languages ?? this.languages,
       rating: rating ?? this.rating,
       reviewCount: reviewCount ?? this.reviewCount,
+      likesCount: likesCount ?? this.likesCount,
       statusText: statusText ?? this.statusText,
       profession: profession ?? this.profession,
       followers: followers ?? this.followers,
@@ -201,6 +205,7 @@ class CreatorModel {
           ? (json['rating'] as num).toDouble()
           : 0.0,
       reviewCount: (json['reviewCount'] as num?)?.toInt() ?? 0,
+      likesCount: (json['likesCount'] as num?)?.toInt() ?? 0,
       statusText: (isOnline != true) ? 'Offline' : (isBusy ? 'Busy' : 'Online'),
       profession: json['profession'] ?? 'Creator',
       followers: json['followers']?.toString() ?? '0',
@@ -249,6 +254,7 @@ class CreatorModel {
       'languages': languages,
       'rating': rating,
       'reviewCount': reviewCount,
+      'likesCount': likesCount,
       'profession': profession,
       'followers': followers,
       'responseTime': responseTime,

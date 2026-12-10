@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -8,6 +8,7 @@ import 'package:version1/screens/recharge_packages_sheet.dart';
 import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
 import 'package:version1/widgets/app_image.dart';
+import 'package:version1/widgets/call_request_interactive_sheet.dart';
 import 'package:version1/widgets/coin_icon.dart';
 import 'package:version1/widgets/profile_safety_widgets.dart';
 
@@ -32,8 +33,13 @@ class ServiceOption {
 
 class CreatorDetailScreen extends StatefulWidget {
   final CreatorModel creator;
+  final bool isPreview;
 
-  const CreatorDetailScreen({super.key, required this.creator});
+  const CreatorDetailScreen({
+    super.key,
+    required this.creator,
+    this.isPreview = false,
+  });
 
   @override
   State<CreatorDetailScreen> createState() => _CreatorDetailScreenState();
@@ -52,6 +58,8 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
   String? _targetUserId;
   bool _isRequestingCall = false;
   bool _requestSent = false;
+  bool _isCancellingRequest = false;
+  String? _pendingRequestId;
   int _selectedDurationMinutes = 3;
   StreamSubscription<Map<String, dynamic>>? _callRequestSub;
 
@@ -80,7 +88,13 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
       final status = (data['status']?.toString() ?? '').toUpperCase();
       if (status == 'DECLINED' || status == 'CANCELLED' || status == 'EXPIRED') {
         final reason = data['reason']?.toString() ?? '';
-        setState(() => _requestSent = false);
+        setState(() {
+          _requestSent = false;
+          _pendingRequestId = null;
+        });
+        if (reason == 'USER_CANCELLED') {
+          return;
+        }
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -93,7 +107,10 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
           ),
         );
       } else if (status == 'ACCEPTED') {
-        setState(() => _requestSent = false);
+        setState(() {
+          _requestSent = false;
+          _pendingRequestId = null;
+        });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -671,31 +688,33 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
           // Right action buttons (Heart & Share)
           Row(
             children: [
-              _buildCircleIconButton(
-                icon: _isFavorite
-                    ? Icons.favorite_rounded
-                    : Icons.favorite_border_rounded,
-                iconColor: _isFavorite
-                    ? const Color(0xFFEF4444)
-                    : Colors.white,
-                onTap: () {
-                  HapticFeedback.lightImpact();
-                  AppState.instance.toggleLikeCreator(widget.creator.id);
-                  final isFav = AppState.instance.isCreatorLiked(widget.creator.id);
-                  setState(() => _isFavorite = isFav);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        isFav ? 'Added to favorites' : 'Removed from favorites',
-                        style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+              if (!widget.isPreview) ...[
+                _buildCircleIconButton(
+                  icon: _isFavorite
+                      ? Icons.favorite_rounded
+                      : Icons.favorite_border_rounded,
+                  iconColor: _isFavorite
+                      ? const Color(0xFFEF4444)
+                      : Colors.white,
+                  onTap: () {
+                    HapticFeedback.lightImpact();
+                    AppState.instance.toggleLikeCreator(widget.creator.id);
+                    final isFav = AppState.instance.isCreatorLiked(widget.creator.id);
+                    setState(() => _isFavorite = isFav);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          isFav ? 'Added to favorites' : 'Removed from favorites',
+                          style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+                        ),
+                        backgroundColor: LinkUpTheme.darkSlate,
+                        duration: const Duration(seconds: 1),
                       ),
-                      backgroundColor: LinkUpTheme.darkSlate,
-                      duration: const Duration(seconds: 1),
-                    ),
-                  );
-                },
-              ),
-              const SizedBox(width: 10),
+                    );
+                  },
+                ),
+                const SizedBox(width: 10),
+              ],
               _buildCircleIconButton(
                 icon: Icons.share_rounded,
                 onTap: () {
@@ -703,44 +722,46 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
                   _showShareSheet();
                 },
               ),
-              const SizedBox(width: 8),
-              Container(
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.38),
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.18),
-                    width: 0.8,
+              if (!widget.isPreview) ...[
+                const SizedBox(width: 8),
+                Container(
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.38),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.18),
+                      width: 0.8,
+                    ),
+                  ),
+                  child: PopupMenuButton<String>(
+                    icon: const Icon(Icons.more_vert_rounded, color: Colors.white, size: 20),
+                    onSelected: (value) async {
+                      final targetId = _targetUserId ?? widget.creator.userId ?? '';
+                      if (targetId.isEmpty) return;
+                      if (value == 'report') {
+                        await ReportBlockHelper.showReportSheet(
+                          context,
+                          targetUserId: targetId,
+                          targetName: widget.creator.name,
+                        );
+                      } else if (value == 'block') {
+                        await ReportBlockHelper.confirmBlock(
+                          context,
+                          targetUserId: targetId,
+                          targetName: widget.creator.name,
+                          onBlocked: () {
+                            if (mounted) Navigator.pop(context);
+                          },
+                        );
+                      }
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'report', child: Text('Report Creator')),
+                      PopupMenuItem(value: 'block', child: Text('Block Creator')),
+                    ],
                   ),
                 ),
-                child: PopupMenuButton<String>(
-                  icon: const Icon(Icons.more_vert_rounded, color: Colors.white, size: 20),
-                  onSelected: (value) async {
-                    final targetId = _targetUserId ?? widget.creator.userId ?? '';
-                    if (targetId.isEmpty) return;
-                    if (value == 'report') {
-                      await ReportBlockHelper.showReportSheet(
-                        context,
-                        targetUserId: targetId,
-                        targetName: widget.creator.name,
-                      );
-                    } else if (value == 'block') {
-                      await ReportBlockHelper.confirmBlock(
-                        context,
-                        targetUserId: targetId,
-                        targetName: widget.creator.name,
-                        onBlocked: () {
-                          if (mounted) Navigator.pop(context);
-                        },
-                      );
-                    }
-                  },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'report', child: Text('Report Creator')),
-                    PopupMenuItem(value: 'block', child: Text('Block Creator')),
-                  ],
-                ),
-              ),
+              ],
             ],
           ),
         ],
@@ -1445,55 +1466,63 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
     }
 
     setState(() => _isRequestingCall = true);
-    final res = await ApiService.instance.requestCreatorCall(
-      widget.creator.id,
+    await CallRequestInteractiveSheet.show(
+      context,
+      creator: widget.creator,
       durationMinutes: _selectedDurationMinutes,
+      onRequestSent: (requestId) {
+        if (!mounted) return;
+        HapticFeedback.lightImpact();
+        setState(() {
+          _requestSent = true;
+          _pendingRequestId = requestId;
+        });
+      },
+      onCancelled: () {
+        if (!mounted) return;
+        setState(() {
+          _requestSent = false;
+          _pendingRequestId = null;
+        });
+      },
     );
-    if (!mounted) return;
-    setState(() => _isRequestingCall = false);
+    if (mounted) {
+      setState(() => _isRequestingCall = false);
+    }
+  }
 
-    if (res['sent'] == true || res['success'] == true) {
-      HapticFeedback.lightImpact();
-      setState(() => _requestSent = true);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Call request sent! ${widget.creator.name} will ring you once accepted.'),
-          backgroundColor: LinkUpTheme.primaryTeal,
-        ),
-      );
-    } else if (res['statusCode'] == 402 || res['code'] == 'INSUFFICIENT_COINS') {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(res['error']?.toString() ?? 'Insufficient coins to request a call.'),
-          backgroundColor: const Color(0xFFD97706),
-        ),
-      );
-      RechargePackagesSheet.show(context);
-    } else if (res['statusCode'] == 409 || res['code'] == 'CREATOR_ONLINE') {
-      setState(() => _availability = 'ONLINE');
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Creator is online now! You can book a call directly.'),
-          backgroundColor: LinkUpTheme.primaryTeal,
-        ),
-      );
-    } else if (res['statusCode'] == 429) {
-      final secs = (res['retryAfterSeconds'] as num?)?.toInt() ?? 0;
-      final mins = (secs / 60).ceil();
+  Future<void> _cancelPendingRequest() async {
+    final reqId = _pendingRequestId;
+    if (_isCancellingRequest) return;
+    if (reqId == null || reqId.isEmpty) {
+      setState(() => _requestSent = false);
+      return;
+    }
+    setState(() => _isCancellingRequest = true);
+    final res = await ApiService.instance.cancelCreatorCallRequest(reqId);
+    if (!mounted) return;
+    setState(() => _isCancellingRequest = false);
+    if (res['cancelled'] == true || res['success'] == true) {
+      setState(() {
+        _requestSent = false;
+        _pendingRequestId = null;
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            mins > 0
-                ? 'Please wait ~$mins min before requesting again.'
-                : (res['error']?.toString() ?? 'Request limit reached.'),
+            'Call request cancelled.',
+            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
           ),
-          backgroundColor: const Color(0xFFD97706),
+          backgroundColor: const Color(0xFF475569),
         ),
       );
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(res['error']?.toString() ?? 'Could not send request.'),
+          content: Text(
+            res['error']?.toString() ?? 'Could not cancel call request.',
+            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+          ),
           backgroundColor: const Color(0xFFDC2626),
         ),
       );
@@ -1507,6 +1536,51 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
         ? widget.creator.effectiveRatePerMin
         : widget.creator.diamondsPerMin;
     final packageTotal = ratePerMin * _selectedDurationMinutes;
+    if (widget.isPreview) {
+      return Positioned(
+        left: 0,
+        right: 0,
+        bottom: 0,
+        child: Container(
+          padding: EdgeInsets.fromLTRB(16, 12, 16, bottomPadding > 0 ? bottomPadding + 8 : 16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.08),
+                blurRadius: 16,
+                offset: const Offset(0, -4),
+              ),
+            ],
+          ),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF0FAF8),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFF99E2D8)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.visibility_rounded, color: LinkUpTheme.primaryTeal, size: 20),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Fan Preview Mode — This is how your public creator card appears to fans in Discovery.',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: LinkUpTheme.darkSlate,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return Positioned(
       left: 0,
       right: 0,
@@ -1561,6 +1635,32 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
                           height: 1.35,
                         ),
                       ),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton(
+                      onPressed: _isCancellingRequest ? null : _cancelPendingRequest,
+                      style: TextButton.styleFrom(
+                        foregroundColor: const Color(0xFFDC2626),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: _isCancellingRequest
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Color(0xFFDC2626),
+                              ),
+                            )
+                          : Text(
+                              'Cancel',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
                     ),
                   ],
                 ),

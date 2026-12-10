@@ -100,7 +100,7 @@ class _HomeScreenState extends State<HomeScreen> {
       'followers': AppState.instance.getCreatorFollowerCount(c.id, initialCount: int.tryParse(c.followers) ?? 0).toString(),
       'rating': (c.reviewCount > 0 && c.rating > 0) ? c.rating.toStringAsFixed(1) : 'New',
       'reviewCount': c.reviewCount,
-      'likes': AppState.instance.getCreatorLikeCount(c.id, initialCount: 0),
+      'likes': AppState.instance.getCreatorLikeCount(c.id, initialCount: c.likesCount),
       'comments': c.reviewCount,
       'tags': c.tags,
       'categories': ['Featured', 'Trending', 'Recommended'],
@@ -153,7 +153,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   List<Map<String, dynamic>> get _filteredCreators {
     final query = _searchController.text.trim().toLowerCase();
-    final liveModels = AppState.instance.allCreators;
+    final liveModels = AppState.instance.discoveryCreators;
     final sourceList = liveModels.map(_buildCreatorMap).toList();
     return sourceList.where((creator) {
       // 1. Search Query Filter
@@ -281,6 +281,7 @@ class _HomeScreenState extends State<HomeScreen> {
       languages: langs,
       rating: rating,
       reviewCount: reviewCount,
+      likesCount: (c['likes'] as num?)?.toInt() ?? (c['likesCount'] as num?)?.toInt() ?? 0,
       statusText: !isOnline ? 'Offline' : (isBusy ? 'Busy' : 'Online'),
       profession: c['profession'] ?? 'Fashion Designer',
       followers: AppState.instance.getCreatorFollowerCount(c['id']?.toString() ?? '', initialCount: int.tryParse(c['followers']?.toString() ?? '0') ?? 0).toString(),
@@ -658,12 +659,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _toggleLike(Map<String, dynamic> creator) {
     final id = creator['id']?.toString() ?? '';
+    final currentLikes = (creator['likes'] as num?)?.toInt() ?? 0;
     HapticFeedback.lightImpact();
     AppState.instance.toggleLikeCreator(id);
     final isLiked = AppState.instance.isCreatorLiked(id);
     setState(() {
       creator['isLiked'] = isLiked;
-      creator['likes'] = AppState.instance.getCreatorLikeCount(id, initialCount: 0);
+      creator['likes'] = AppState.instance.getCreatorLikeCount(id, initialCount: currentLikes);
     });
   }
 
@@ -1068,7 +1070,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     const SizedBox(height: 16),
                     Text(
-                      _activeFiltersCount > 0 ? 'No Matching Creators' : 'No Active Creators Yet',
+                      _activeFiltersCount > 0
+                          ? 'No Matching Creators'
+                          : (appState.isCreator
+                              ? 'You\'re Live in Creator Discovery'
+                              : 'No Active Creators Yet'),
+                      textAlign: TextAlign.center,
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 18,
                         fontWeight: FontWeight.w800,
@@ -1079,7 +1086,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     Text(
                       _activeFiltersCount > 0
                           ? 'We couldn\'t find anyone matching your current search or filters. Try clearing a filter to see more creators.'
-                          : 'Be the first verified Creator on LinkUp! Set up your profile to start connecting and earning on live 1-on-1 sessions.',
+                          : (appState.isCreator
+                              ? 'Your creator card is hidden from your own feed. Other creators appear here as they join, and you can manage your live status in Creator Studio.'
+                              : 'Be the first verified Creator on LinkUp! Set up your profile to start connecting and earning on live 1-on-1 sessions.'),
                       textAlign: TextAlign.center,
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 13,
@@ -1115,13 +1124,19 @@ class _HomeScreenState extends State<HomeScreen> {
                           Navigator.push(
                             context,
                             MaterialPageRoute(
-                              builder: (_) => const BecomeCreatorScreen(),
+                              builder: (_) => appState.isCreator
+                                  ? const CreatorStudioScreen()
+                                  : const BecomeCreatorScreen(),
                             ),
                           );
                         },
-                        icon: const Icon(Icons.star_rounded, color: Colors.white, size: 18),
+                        icon: Icon(
+                          appState.isCreator ? Icons.auto_awesome_rounded : Icons.star_rounded,
+                          color: Colors.white,
+                          size: 18,
+                        ),
                         label: Text(
-                          'Become a Creator',
+                          appState.isCreator ? 'Open Creator Studio' : 'Become a Creator',
                           style: GoogleFonts.plusJakartaSans(
                             fontWeight: FontWeight.w700,
                             color: Colors.white,

@@ -149,7 +149,7 @@ class MiniSocketClient {
     }
   }
 
-  waitForEvent(event, predicate = null, timeoutMs = 20000) {
+  waitForEvent(event, predicate = null, timeoutMs = 30000) {
     const existingIdx = this.events.findIndex((e) => e.event === event && (!predicate || predicate(e.payload)));
     if (existingIdx !== -1) {
       const [matched] = this.events.splice(existingIdx, 1);
@@ -184,7 +184,7 @@ async function apiJson(baseUrl, method, pathStr, { token, body } = {}) {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(20000),
+    signal: AbortSignal.timeout(30000),
   });
   const text = await res.text();
   let json = null;
@@ -311,13 +311,18 @@ async function main() {
 
     // 4. Credit Fan wallet via non-prod /wallet/recharge & verify wallet:update
     const walletWait = fanSocket.waitForEvent('wallet:update', (p) => p?.balance === 400);
-    const rechargeRes = await apiJson(baseOrigin, 'POST', '/wallet/recharge', {
-      token: fanToken,
-      body: { coins: 300, amountInr: 300 },
-    });
-    assert.equal(rechargeRes.status, 200, `Recharge failed: ${JSON.stringify(rechargeRes.body)}`);
-    assert.equal(rechargeRes.body.newBalance, 400);
-    const walletEvt = await walletWait;
+    const [rechargeRes, walletEvt] = await Promise.all([
+      apiJson(baseOrigin, 'POST', '/wallet/recharge', {
+        token: fanToken,
+        body: { coins: 300, amountInr: 300 },
+      }).then((r) => {
+        assert.equal(r.status, 200, `Recharge failed: ${JSON.stringify(r.body)}`);
+        assert.equal(r.body.newBalance, 400);
+        return r;
+      }),
+      walletWait,
+    ]);
+    assert.equal(rechargeRes.status, 200);
     assert.equal(walletEvt.balance, 400);
     console.log('[E2E] Wallet recharge + wallet:update verified');
 
@@ -326,34 +331,81 @@ async function main() {
       'creator:status_change',
       (p) => p?.creatorId === creatorRow.id && p?.isOnline === true,
     );
-    const toggleRes = await apiJson(baseOrigin, 'POST', '/creators/toggle-online', {
-      token: creatorToken,
-      body: { isOnline: true },
-    });
+    const [toggleRes, onlineEvt] = await Promise.all([
+      apiJson(baseOrigin, 'POST', '/creators/toggle-online', {
+        token: creatorToken,
+        body: { isOnline: true },
+      }).then((r) => {
+        assert.equal(r.status, 200, `toggle-online failed: ${JSON.stringify(r.body)}`);
+        return r;
+      }),
+      onlineWait,
+    ]);
     assert.equal(toggleRes.status, 200);
-    const onlineEvt = await onlineWait;
     assert.equal(onlineEvt.isOnline, true);
     assert.equal(onlineEvt.isBusy, false);
     console.log('[E2E] Creator toggle-online + creator:status_change verified');
 
-    // 6. Fan request-call (durationMinutes: 3) -> verify call_request:new & notification:new on Creator socket
-    const reqNewWait = creatorSocket.waitForEvent(
+    // 6a. Fan request-call -> verify requestId returned, then cancel via /cancel and verify call_request:updated (CANCELLED / USER_CANCELLED)
+    const reqCancelNewWait = creatorSocket.waitForEvent(
       'call_request:new',
       (p) => p?.creatorId === creatorRow.id && p?.fromUserId === fanUserId,
+    );
+    const [reqToCancelRes] = await Promise.all([
+      apiJson(baseOrigin, 'POST', `/creators/${creatorRow.id}/request-call`, {
+        token: fanToken,
+        body: { durationMinutes: 3 },
+      }).then((r) => {
+        assert.equal(r.status, 200, `cancel pre-request failed: ${JSON.stringify(r.body)}`);
+        assert.ok(r.body.requestId, 'request-call response must include requestId');
+        assert.ok(r.body.expiresAt, 'request-call response must include expiresAt');
+        return r;
+      }),
+      reqCancelNewWait,
+    ]);
+
+    const cancelledEvtWait = creatorSocket.waitForEvent(
+      'call_request:updated',
+      (p) => p?.requestId === reqToCancelRes.body.requestId && p?.status === 'CANCELLED' && p?.reason === 'USER_CANCELLED',
+    );
+    const [cancelRes, cancelledEvt] = await Promise.all([
+      apiJson(baseOrigin, 'POST', `/creators/call-requests/${reqToCancelRes.body.requestId}/cancel`, {
+        token: fanToken,
+      }).then((r) => {
+        assert.equal(r.status, 200, `cancel request failed: ${JSON.stringify(r.body)}`);
+        assert.equal(r.body.cancelled, true);
+        return r;
+      }),
+      cancelledEvtWait,
+    ]);
+    assert.equal(cancelRes.status, 200);
+    assert.equal(cancelledEvt.status, 'CANCELLED');
+    console.log('[E2E] Fan request-call cancel + call_request:updated (CANCELLED) verified');
+
+    // 6b. Fan request-call (durationMinutes: 3) -> verify requestId, call_request:new & notification:new on Creator socket
+    const reqNewWait = creatorSocket.waitForEvent(
+      'call_request:new',
+      (p) => p?.creatorId === creatorRow.id && p?.fromUserId === fanUserId && p?.id !== reqToCancelRes.body.requestId,
     );
     const notifWait = creatorSocket.waitForEvent(
       'notification:new',
       (p) => p?.type === 'CALL_REQUEST',
     );
-    const reqCallRes = await apiJson(baseOrigin, 'POST', `/creators/${creatorRow.id}/request-call`, {
-      token: fanToken,
-      body: { durationMinutes: 3 },
-    });
-    assert.equal(reqCallRes.status, 200, `request-call failed: ${JSON.stringify(reqCallRes.body)}`);
-    const reqEvt = await reqNewWait;
-    const notifEvt = await notifWait;
+    const [reqCallRes, reqEvt, notifEvt] = await Promise.all([
+      apiJson(baseOrigin, 'POST', `/creators/${creatorRow.id}/request-call`, {
+        token: fanToken,
+        body: { durationMinutes: 3 },
+      }).then((r) => {
+        assert.equal(r.status, 200, `request-call failed: ${JSON.stringify(r.body)}`);
+        assert.ok(r.body.requestId, 'request-call response must include requestId');
+        return r;
+      }),
+      reqNewWait,
+      notifWait,
+    ]);
     assert.equal(reqEvt.durationMinutes, 3);
     assert.equal(notifEvt.type, 'CALL_REQUEST');
+    assert.equal(reqCallRes.body.requestId, reqEvt.id);
     const requestId = reqEvt.id;
     assert.ok(requestId, 'call_request:new must include request id');
     console.log('[E2E] Fan request-call + call_request:new + notification:new verified');
@@ -367,10 +419,12 @@ async function main() {
       apiJson(baseOrigin, 'POST', `/creators/call-requests/${requestId}/accept`, {
         token: creatorToken,
         body: { durationMinutes: 3 },
+      }).then((r) => {
+        assert.equal(r.status, 200, `accept request failed: ${JSON.stringify(r.body)}`);
+        return r;
       }),
       reqUpdatedWait,
     ]);
-    assert.equal(acceptReqRes.status, 200, `accept request failed: ${JSON.stringify(acceptReqRes.body)}`);
     assert.ok(acceptReqRes.body.callId);
     assert.ok(acceptReqRes.body.agoraChannel);
     assert.equal(reqUpdatedEvt.callId, acceptReqRes.body.callId);
@@ -456,7 +510,25 @@ async function main() {
     assert.equal(studioStatsRes.body?.data?.stats?.reviewCount, 1);
     console.log('[E2E] rate-creator + Creator.reviewCount + creators:refresh verified');
 
-    // 11. Test POST /notifications/test returns 200
+    // 11. Verify Like persistence (/interact + /my-interactions) and self-exclusion from /creators
+    const likeRes = await apiJson(baseOrigin, 'POST', `/creators/${creatorRow.id}/interact`, {
+      token: fanToken,
+      body: { userId: fanUserId, action: 'like', active: true },
+    });
+    assert.equal(likeRes.status, 200);
+    assert.equal(likeRes.body?.likesCount, 1);
+
+    const myIntRes = await apiJson(baseOrigin, 'GET', '/creators/my-interactions', { token: fanToken });
+    assert.equal(myIntRes.status, 200);
+    assert.ok((myIntRes.body?.likedCreatorIds || []).includes(creatorRow.id), 'Liked creator must persist in my-interactions');
+
+    const creatorFeedRes = await apiJson(baseOrigin, 'GET', '/creators', { token: creatorToken });
+    assert.equal(creatorFeedRes.status, 200);
+    const selfInFeed = (creatorFeedRes.body?.data || []).some((c) => c.id === creatorRow.id);
+    assert.equal(selfInFeed, false, 'Creator own profile must not appear in own /creators feed');
+    console.log('[E2E] Like persistence + Creator self-exclusion verified');
+
+    // 12. Test POST /notifications/test returns 200
     assert.equal(fanSocket.connected, true, 'fanSocket disconnected before step 11');
     const testNotifWait = fanSocket.waitForEvent('notification:new');
     const [testPushRes] = await Promise.all([

@@ -707,3 +707,98 @@ test('reconcileActiveCalls expires stale RINGING calls via endCall(..., NO_ANSWE
     isBusy: false,
   });
 });
+
+test('GET /api/v1/creators excludes viewer own creator profile while keeping other creators visible', async (t) => {
+  const { invalidateCreatorsCache } = await import('../dist/routes/creator.routes.js');
+  invalidateCreatorsCache();
+  invalidateAppSettingsCache();
+
+  const app = createTestApp();
+  const creatorAUserId = 'aaaa1111-1111-4111-8111-111111111111';
+  const creatorBUserId = 'bbbb2222-2222-4222-8222-222222222222';
+  const creatorAToken = jwt.sign({ userId: creatorAUserId, role: 'CREATOR' }, JWT_SECRET, { expiresIn: '1h' });
+
+  stubPrisma(t, {
+    block: { findMany: async () => [] },
+    adminSetting: {
+      findUnique: async () => ({
+        id: 1,
+        happyHourDiscountPercent: 20,
+      }),
+    },
+    creator: {
+      findMany: async () => [
+        {
+          id: 'c_a',
+          userId: creatorAUserId,
+          age: 24,
+          isOnline: true,
+          isAvailable: true,
+          isActive: true,
+          isApproved: true,
+          isFeatured: false,
+          videoCallPrice: 50,
+          voiceCallPrice: 30,
+          photoPrice: 100,
+          happyHourUntil: null,
+          boostUntil: null,
+          rating: 5.0,
+          reviewCount: 2,
+          likesCount: 10,
+          profession: 'Artist',
+          followers: '5',
+          tier: 'VIP',
+          tags: ['Female'],
+          languages: ['English'],
+          user: {
+            isVerified: true,
+            profile: { name: 'Creator A', avatarUrl: 'https://cdn.example/a.jpg', galleryPhotos: [], bio: 'A', city: 'Chennai' },
+            creatorApplications: [],
+          },
+        },
+        {
+          id: 'c_b',
+          userId: creatorBUserId,
+          age: 25,
+          isOnline: true,
+          isAvailable: true,
+          isActive: true,
+          isApproved: true,
+          isFeatured: false,
+          videoCallPrice: 60,
+          voiceCallPrice: 30,
+          photoPrice: 100,
+          happyHourUntil: null,
+          boostUntil: null,
+          rating: 4.8,
+          reviewCount: 4,
+          likesCount: 25,
+          profession: 'Host',
+          followers: '12',
+          tier: 'VIP',
+          tags: ['Female'],
+          languages: ['Tamil'],
+          user: {
+            isVerified: true,
+            profile: { name: 'Creator B', avatarUrl: 'https://cdn.example/b.jpg', galleryPhotos: [], bio: 'B', city: 'Coimbatore' },
+            creatorApplications: [],
+          },
+        },
+      ],
+    },
+  });
+
+  // Creator A views discovery -> sees Creator B, NOT Creator A
+  const creatorARes = await requestApp(app, 'GET', '/api/v1/creators', {
+    headers: { Authorization: `Bearer ${creatorAToken}` },
+  });
+  assert.equal(creatorARes.status, 200);
+  const idsForA = (creatorARes.body?.data || []).map((c) => c.id);
+  assert.deepEqual(idsForA, ['c_b']);
+
+  // Unauthenticated / normal fan -> sees both Creator A and Creator B (from shared cache too)
+  const fanRes = await requestApp(app, 'GET', '/api/v1/creators');
+  assert.equal(fanRes.status, 200);
+  const idsForFan = (fanRes.body?.data || []).map((c) => c.id);
+  assert.deepEqual(idsForFan, ['c_a', 'c_b']);
+});

@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/constants/svg_assets.dart';
 import 'package:version1/models/creator_model.dart';
 import 'package:version1/screens/active_call_screen.dart';
+import 'package:version1/screens/creator_detail_screen.dart';
 import 'package:version1/screens/notification_center_screen.dart';
 import 'package:version1/screens/user_dating_profile_screen.dart';
 import 'package:version1/services/api_service.dart';
@@ -600,6 +601,87 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen>
                                             fontWeight: FontWeight.w800,
                                             color: LinkUpTheme.primaryTeal,
                                             letterSpacing: 0.3,
+                                          ),
+                                        ),
+                                      ),
+                                      InkWell(
+                                        onTap: () {
+                                          final rates = _studioData?['rates'] as Map<String, dynamic>?;
+                                          final gallery = <String>{
+                                            if (photoUrl.isNotEmpty) photoUrl,
+                                            ...appState.userProfile.galleryPhotos
+                                                .map(CreatorModel.sanitizeImageUrl)
+                                                .where((p) => p.isNotEmpty),
+                                          }.toList();
+                                          final previewModel = CreatorModel(
+                                            id: _studioData?['creatorId']?.toString() ??
+                                                appState.backendUserId ??
+                                                'self_preview',
+                                            userId: _studioData?['userId']?.toString() ??
+                                                appState.backendUserId,
+                                            name: name,
+                                            age: appState.userProfile.age,
+                                            photoUrl: photoUrl,
+                                            galleryPhotos: gallery,
+                                            isOnline: _isOnline,
+                                            isVerified: true,
+                                            isActive: true,
+                                            bio: appState.userBio,
+                                            profession: profession,
+                                            location: appState.userCity.isNotEmpty
+                                                ? appState.userCity
+                                                : 'India',
+                                            rating: (stats?['rating'] as num?)?.toDouble() ?? 0.0,
+                                            reviewCount: reviewCount,
+                                            likesCount: profileLikes,
+                                            followers: '${stats?['followers'] ?? 0}',
+                                            tier: _studioData?['tier']?.toString() ?? 'VIP',
+                                            videoCallPrice: (rates?['videoCallPrice'] as num?)?.toInt() ?? _currentVideoRate,
+                                            voiceCallPrice: (rates?['voiceCallPrice'] as num?)?.toInt() ?? 30,
+                                            photoPrice: (rates?['photoPrice'] as num?)?.toInt() ?? 100,
+                                            effectiveRatePerMin:
+                                                (rates?['videoCallPrice'] as num?)?.toInt() ?? _currentVideoRate,
+                                            originalRatePerMin:
+                                                (rates?['videoCallPrice'] as num?)?.toInt() ?? _currentVideoRate,
+                                            isBoosted: _isBoostActive,
+                                            isHappyHour: _happyHourRemainingSeconds > 0,
+                                          );
+                                          Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (_) => CreatorDetailScreen(
+                                                creator: previewModel,
+                                                isPreview: true,
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                        borderRadius: BorderRadius.circular(8),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFF0FAF8),
+                                            borderRadius: BorderRadius.circular(8),
+                                            border: Border.all(color: const Color(0xFF99E2D8)),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(
+                                                Icons.visibility_rounded,
+                                                size: 12,
+                                                color: LinkUpTheme.primaryTeal,
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Text(
+                                                'Preview as Fan',
+                                                style: GoogleFonts.plusJakartaSans(
+                                                  fontSize: 9.5,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: LinkUpTheme.primaryTeal,
+                                                ),
+                                              ),
+                                            ],
                                           ),
                                         ),
                                       ),

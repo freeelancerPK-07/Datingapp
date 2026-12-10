@@ -4,9 +4,9 @@ import 'package:version1/constants/svg_assets.dart';
 import 'package:version1/models/creator_model.dart';
 import 'package:version1/screens/creator_detail_screen.dart';
 import 'package:version1/screens/recharge_packages_sheet.dart';
-import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
 import 'package:version1/widgets/app_image.dart';
+import 'package:version1/widgets/call_request_interactive_sheet.dart';
 
 class CreatorProfileSheet extends StatefulWidget {
   final CreatorModel creator;
@@ -30,10 +30,7 @@ class CreatorProfileSheet extends StatefulWidget {
 }
 
 class _CreatorProfileSheetState extends State<CreatorProfileSheet> {
-  bool _isRequestingCall = false;
-
   void _handleVideoCall() async {
-    if (_isRequestingCall) return;
     final appState = AppState.instance;
     final check = appState.canStartVideoCall(widget.creator);
 
@@ -108,52 +105,13 @@ class _CreatorProfileSheetState extends State<CreatorProfileSheet> {
       return;
     }
 
-    setState(() => _isRequestingCall = true);
-    final res = await ApiService.instance.requestCreatorCall(
-      widget.creator.id,
+    final navContext = Navigator.of(context).context;
+    Navigator.of(context).pop();
+    await CallRequestInteractiveSheet.show(
+      navContext,
+      creator: widget.creator,
       durationMinutes: 3,
     );
-    if (!mounted) return;
-    setState(() => _isRequestingCall = false);
-
-    if (res['sent'] == true || res['success'] == true) {
-      final messenger = ScaffoldMessenger.of(context);
-      Navigator.of(context).pop();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('Call request sent! ${widget.creator.name} will ring you once accepted.'),
-          backgroundColor: LinkUpTheme.primaryTeal,
-        ),
-      );
-    } else if (res['statusCode'] == 402 || res['code'] == 'INSUFFICIENT_COINS') {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(res['error']?.toString() ?? 'Insufficient coins to request a call.'),
-          backgroundColor: const Color(0xFFD97706),
-        ),
-      );
-      RechargePackagesSheet.show(context);
-    } else if (res['statusCode'] == 429) {
-      final secs = (res['retryAfterSeconds'] as num?)?.toInt() ?? 0;
-      final mins = (secs / 60).ceil();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            mins > 0
-                ? 'Please wait ~$mins min before requesting again.'
-                : (res['error']?.toString() ?? 'Request limit reached.'),
-          ),
-          backgroundColor: const Color(0xFFD97706),
-        ),
-      );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(res['error']?.toString() ?? 'Could not send request.'),
-          backgroundColor: const Color(0xFFDC2626),
-        ),
-      );
-    }
   }
 
   @override
@@ -399,7 +357,7 @@ class _CreatorProfileSheetState extends State<CreatorProfileSheet> {
             height: 52,
             child: ElevatedButton.icon(
               key: const ValueKey('video_call_btn'),
-              onPressed: _isRequestingCall ? null : _handleVideoCall,
+              onPressed: _handleVideoCall,
               style: ElevatedButton.styleFrom(
                 backgroundColor: LinkUpTheme.activePink,
                 elevation: 3,
@@ -407,21 +365,13 @@ class _CreatorProfileSheetState extends State<CreatorProfileSheet> {
                   borderRadius: BorderRadius.circular(26),
                 ),
               ),
-              icon: _isRequestingCall
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                    )
-                  : const Icon(
-                      Icons.videocam_rounded,
-                      color: Colors.white,
-                      size: 22,
-                    ),
+              icon: const Icon(
+                Icons.videocam_rounded,
+                color: Colors.white,
+                size: 22,
+              ),
               label: Text(
-                _isRequestingCall
-                    ? 'Sending Request...'
-                    : 'Request Video Call • ${creator.diamondsPerMin} Coins/min',
+                'Request Video Call • ${creator.diamondsPerMin} Coins/min',
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 15,
                   fontWeight: FontWeight.w700,

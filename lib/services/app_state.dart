@@ -553,6 +553,7 @@ class AppState extends ChangeNotifier {
   void setBackendUserId(String id) {
     _backendUserId = id;
     ApiService.instance.setCurrentUserId(id);
+    _hydratePersistedUserState(id);
     _connectSocket(id);
     syncWalletFromBackend();
     fetchCallHistory();
@@ -560,6 +561,60 @@ class AppState extends ChangeNotifier {
     CallNotificationService.instance.registerTokenForUser(id);
     loadNotificationPrefs();
     refreshUnreadNotifications();
+  }
+
+  Future<void> _hydratePersistedUserState(String userId) async {
+    if (userId.isEmpty) return;
+    try {
+      final results = await Future.wait([
+        _storage.read(key: 'liked_creator_ids_$userId'),
+        _storage.read(key: 'followed_creator_ids_$userId'),
+        _storage.read(key: 'saved_creator_ids_$userId'),
+        _storage.read(key: 'is_creator_$userId'),
+      ]);
+      bool changed = false;
+      final likedRaw = results[0];
+      if (likedRaw != null && likedRaw.isNotEmpty) {
+        final decoded = jsonDecode(likedRaw);
+        if (decoded is List) {
+          _likedCreatorIds.addAll(decoded.map((e) => e.toString()).where((e) => e.isNotEmpty));
+          changed = true;
+        }
+      }
+      final followedRaw = results[1];
+      if (followedRaw != null && followedRaw.isNotEmpty) {
+        final decoded = jsonDecode(followedRaw);
+        if (decoded is List) {
+          _followedCreatorIds.addAll(decoded.map((e) => e.toString()).where((e) => e.isNotEmpty));
+          changed = true;
+        }
+      }
+      final savedRaw = results[2];
+      if (savedRaw != null && savedRaw.isNotEmpty) {
+        final decoded = jsonDecode(savedRaw);
+        if (decoded is List) {
+          _savedCreatorIds.addAll(decoded.map((e) => e.toString()).where((e) => e.isNotEmpty));
+          changed = true;
+        }
+      }
+      if (results[3] == 'true' && !_isCreator) {
+        _isCreator = true;
+        changed = true;
+      }
+      if (changed) notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> _persistInteractions() async {
+    final uid = _backendUserId;
+    if (uid == null || uid.isEmpty) return;
+    try {
+      await Future.wait([
+        _storage.write(key: 'liked_creator_ids_$uid', value: jsonEncode(_likedCreatorIds.toList())),
+        _storage.write(key: 'followed_creator_ids_$uid', value: jsonEncode(_followedCreatorIds.toList())),
+        _storage.write(key: 'saved_creator_ids_$uid', value: jsonEncode(_savedCreatorIds.toList())),
+      ]);
+    } catch (_) {}
   }
 
   // Notification Prefs & Unread Count
@@ -639,6 +694,7 @@ class AppState extends ChangeNotifier {
     setProfileCompleted(isProfileCompleted); 
     ApiService.instance.setAuthToken(token);
     ApiService.instance.setCurrentUserId(userId);
+    _hydratePersistedUserState(userId);
     _connectSocket(userId);
     _ensureSmartIncomingCallPolling();
     CallNotificationService.instance.registerTokenForUser(userId);
@@ -833,7 +889,7 @@ class AppState extends ChangeNotifier {
           restoreUserProfileFromDb(profile);
         }
         if (userMap['isCreator'] == true) {
-          _isCreator = true;
+          setCreatorStatus(true);
         }
       }
     } catch (_) {}
@@ -853,6 +909,17 @@ class AppState extends ChangeNotifier {
       if (!_creatorsSyncFailed) {
         _allCreators.clear();
         _allCreators.addAll(live);
+        for (final c in live) {
+          if (!_inFlightLikeIds.contains(c.id)) {
+            _creatorLikeCounts[c.id] = c.likesCount;
+          }
+          if (!_inFlightFollowIds.contains(c.id)) {
+            final parsedFollowers = int.tryParse(c.followers);
+            if (parsedFollowers != null) {
+              _creatorFollowerCounts[c.id] = parsedFollowers;
+            }
+          }
+        }
         _storage
             .write(
               key: 'creators_cache_v1',
@@ -864,15 +931,44 @@ class AppState extends ChangeNotifier {
       if (_backendUserId != null) {
         final appStatus = await ApiService.instance.getCreatorApplicationStatus(_backendUserId!);
         if (appStatus['status'] == 'APPROVED') {
-          _isCreator = true;
+          setCreatorStatus(true);
         }
         final interactions = await ApiService.instance.fetchMyInteractions();
-        _likedCreatorIds
-          ..clear()
-          ..addAll(interactions['likedCreatorIds'] ?? const []);
-        _followedCreatorIds
-          ..clear()
-          ..addAll(interactions['followedCreatorIds'] ?? const []);
+        if (interactions['success'] == true) {
+          final serverLiked = (interactions['likedCreatorIds'] as List?)
+                  ?.map((e) => e.toString())
+                  .where((e) => e.isNotEmpty)
+                  .toSet() ??
+              <String>{};
+          final serverFollowed = (interactions['followedCreatorIds'] as List?)
+                  ?.map((e) => e.toString())
+                  .where((e) => e.isNotEmpty)
+                  .toSet() ??
+              <String>{};
+
+          for (final inflight in _inFlightLikeIds) {
+            if (_likedCreatorIds.contains(inflight)) {
+              serverLiked.add(inflight);
+            } else {
+              serverLiked.remove(inflight);
+            }
+          }
+          for (final inflight in _inFlightFollowIds) {
+            if (_followedCreatorIds.contains(inflight)) {
+              serverFollowed.add(inflight);
+            } else {
+              serverFollowed.remove(inflight);
+            }
+          }
+
+          _likedCreatorIds
+            ..clear()
+            ..addAll(serverLiked);
+          _followedCreatorIds
+            ..clear()
+            ..addAll(serverFollowed);
+          _persistInteractions();
+        }
       }
     } catch (_) {
       if (!silent) {
@@ -888,6 +984,10 @@ class AppState extends ChangeNotifier {
 
   void setCreatorStatus(bool val) {
     _isCreator = val;
+    final uid = _backendUserId;
+    if (uid != null && uid.isNotEmpty) {
+      _storage.write(key: 'is_creator_$uid', value: val ? 'true' : 'false').catchError((_) {});
+    }
     notifyListeners();
   }
 
@@ -1348,14 +1448,19 @@ class AppState extends ChangeNotifier {
 
   // Creators Listing
   final List<CreatorModel> _allCreators = [];
+  List<CreatorModel> get discoveryCreators => _allCreators
+      .where((c) => _backendUserId == null || _backendUserId!.isEmpty || c.userId != _backendUserId)
+      .toList();
   List<CreatorModel> get activeCreators =>
-      _allCreators.where((c) => c.isActive).toList();
+      discoveryCreators.where((c) => c.isActive).toList();
   List<CreatorModel> get allCreators => _allCreators;
 
   // Global Liked, Followed & Saved Creators State (Instagram-Style Favorites & Bookmarks)
   final Set<String> _likedCreatorIds = {};
   final Set<String> _savedCreatorIds = {};
   final Set<String> _followedCreatorIds = {};
+  final Set<String> _inFlightLikeIds = {};
+  final Set<String> _inFlightFollowIds = {};
   final Map<String, int> _creatorLikeCounts = {};
   final Map<String, int> _creatorFollowerCounts = {};
 
@@ -1428,9 +1533,11 @@ class AppState extends ChangeNotifier {
 
   Future<void> toggleLikeCreator(String id) async {
     final bool wasLiked = _likedCreatorIds.contains(id);
-    final int previousCount = _creatorLikeCounts[id] ?? (wasLiked ? 1 : 0);
+    final int fallbackCount = getCreatorById(id)?.likesCount ?? (wasLiked ? 1 : 0);
+    final int previousCount = _creatorLikeCounts[id] ?? fallbackCount;
     final bool nowLiked = !wasLiked;
 
+    _inFlightLikeIds.add(id);
     if (nowLiked) {
       _likedCreatorIds.add(id);
       _creatorLikeCounts[id] = previousCount + 1;
@@ -1443,29 +1550,39 @@ class AppState extends ChangeNotifier {
           item['action'] == 'like' &&
           item['creatorId'] == id);
     }
+    _persistInteractions();
     notifyListeners();
 
     final uid = _backendUserId;
     if (uid != null && uid.isNotEmpty) {
-      final res = await ApiService.instance.interactWithCreator(
-        creatorId: id,
-        userId: uid,
-        action: 'like',
-        active: nowLiked,
-      );
-      if (res['success'] != true) {
-        // Roll back optimistic update on failure
-        if (wasLiked) {
-          _likedCreatorIds.add(id);
+      try {
+        final res = await ApiService.instance.interactWithCreator(
+          creatorId: id,
+          userId: uid,
+          action: 'like',
+          active: nowLiked,
+        );
+        if (res['success'] != true) {
+          // Roll back optimistic update on failure
+          if (wasLiked) {
+            _likedCreatorIds.add(id);
+          } else {
+            _likedCreatorIds.remove(id);
+          }
+          _creatorLikeCounts[id] = previousCount;
+          _persistInteractions();
+          notifyListeners();
         } else {
-          _likedCreatorIds.remove(id);
+          if (res['likesCount'] is int) {
+            _creatorLikeCounts[id] = res['likesCount'] as int;
+            notifyListeners();
+          }
         }
-        _creatorLikeCounts[id] = previousCount;
-        notifyListeners();
-      } else if (res['likesCount'] is int) {
-        _creatorLikeCounts[id] = res['likesCount'] as int;
-        notifyListeners();
+      } finally {
+        _inFlightLikeIds.remove(id);
       }
+    } else {
+      _inFlightLikeIds.remove(id);
     }
   }
 
@@ -1480,9 +1597,11 @@ class AppState extends ChangeNotifier {
 
   Future<void> toggleFollowCreator(String id) async {
     final bool wasFollowed = _followedCreatorIds.contains(id);
-    final int previousCount = _creatorFollowerCounts[id] ?? (wasFollowed ? 1 : 0);
+    final int fallbackFollowers = int.tryParse(getCreatorById(id)?.followers ?? '0') ?? (wasFollowed ? 1 : 0);
+    final int previousCount = _creatorFollowerCounts[id] ?? fallbackFollowers;
     final bool nowFollowed = !wasFollowed;
 
+    _inFlightFollowIds.add(id);
     if (nowFollowed) {
       _followedCreatorIds.add(id);
       _creatorFollowerCounts[id] = previousCount + 1;
@@ -1495,32 +1614,40 @@ class AppState extends ChangeNotifier {
           item['action'] == 'follow' &&
           item['creatorId'] == id);
     }
+    _persistInteractions();
     notifyListeners();
 
     final uid = _backendUserId;
     if (uid != null && uid.isNotEmpty) {
-      final res = await ApiService.instance.interactWithCreator(
-        creatorId: id,
-        userId: uid,
-        action: 'follow',
-        active: nowFollowed,
-      );
-      if (res['success'] != true) {
-        // Roll back optimistic update on failure
-        if (wasFollowed) {
-          _followedCreatorIds.add(id);
-        } else {
-          _followedCreatorIds.remove(id);
-        }
-        _creatorFollowerCounts[id] = previousCount;
-        notifyListeners();
-      } else if (res['followers'] != null) {
-        final serverFollowers = int.tryParse(res['followers'].toString());
-        if (serverFollowers != null) {
-          _creatorFollowerCounts[id] = serverFollowers;
+      try {
+        final res = await ApiService.instance.interactWithCreator(
+          creatorId: id,
+          userId: uid,
+          action: 'follow',
+          active: nowFollowed,
+        );
+        if (res['success'] != true) {
+          // Roll back optimistic update on failure
+          if (wasFollowed) {
+            _followedCreatorIds.add(id);
+          } else {
+            _followedCreatorIds.remove(id);
+          }
+          _creatorFollowerCounts[id] = previousCount;
+          _persistInteractions();
           notifyListeners();
+        } else if (res['followers'] != null) {
+          final serverFollowers = int.tryParse(res['followers'].toString());
+          if (serverFollowers != null) {
+            _creatorFollowerCounts[id] = serverFollowers;
+            notifyListeners();
+          }
         }
+      } finally {
+        _inFlightFollowIds.remove(id);
       }
+    } else {
+      _inFlightFollowIds.remove(id);
     }
   }
 
@@ -1530,6 +1657,7 @@ class AppState extends ChangeNotifier {
     } else {
       _savedCreatorIds.add(id);
     }
+    _persistInteractions();
     notifyListeners();
   }
 

@@ -14,6 +14,7 @@ import 'package:version1/screens/phone_auth_screen.dart';
 import 'package:version1/screens/profile_self_screen.dart';
 import 'package:version1/screens/video_calls_screen.dart';
 import 'package:version1/services/app_state.dart';
+import 'package:version1/widgets/call_request_interactive_sheet.dart';
 
 class _TestHttpOverrides extends HttpOverrides {
   final FutureOr<String> Function(Uri uri, String method) responder;
@@ -333,13 +334,98 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    // Verify Post-Call sheet opens with MAX_DURATION auto-cut banner
+    // Verify Post-Call sheet opens with MAX_DURATION auto-cut banner & interactive optional chips
     expect(find.textContaining('Session limit reached • Auto-Cut'), findsOneWidget);
     expect(find.textContaining('3-Minute Session Completed • Auto-Cut'), findsOneWidget);
+    expect(find.text('Super Friendly'), findsOneWidget);
 
     // Clean unmount
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
+  });
+
+  testWidgets('Post-Call review submits with stars only (optional comment/chips) and pops straight to root Home',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final prevOverrides = HttpOverrides.current;
+    String? postedPath;
+    HttpOverrides.global = _TestHttpOverrides((uri, method) {
+      if (uri.path.contains('/rate-creator')) {
+        postedPath = uri.path;
+        return jsonEncode({'success': true, 'rating': 5.0, 'reviewCount': 1});
+      }
+      return jsonEncode({'success': true, 'data': []});
+    });
+    addTearDown(() {
+      HttpOverrides.global = prevOverrides;
+    });
+
+    const creator = CreatorModel(
+      id: 'ac_creator_review_1',
+      name: 'Meera Rao',
+      age: 24,
+      photoUrl: '',
+      diamondsPerMin: 50,
+      effectiveRatePerMin: 50,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (ctx) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () {
+                  Navigator.push(
+                    ctx,
+                    MaterialPageRoute(
+                      builder: (_) => const ActiveCallScreen(
+                        creator: creator,
+                        isVideoCall: true,
+                        callId: 'call_review_fast_1',
+                        isCaller: true,
+                        initialDurationSeconds: 180,
+                        startedAt: null,
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('HomeRoot'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('HomeRoot'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    AppState.instance.handleSocketEventForTest('call:ended', {
+      'callId': 'call_review_fast_1',
+      'reason': 'COMPLETED',
+      'durationSecs': 60,
+      'billedCoins': 50,
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    // Scroll to & tap optional compliment chip + Submit & Close without entering any text note
+    await tester.tap(find.text('Super Friendly'));
+    await tester.pump();
+    await tester.ensureVisible(find.text('Submit & Close'));
+    await tester.tap(find.text('Submit & Close'));
+    await tester.pumpAndSettle();
+
+    expect(postedPath, contains('/calls/call_review_fast_1/rate-creator'));
+    expect(find.byType(ActiveCallScreen), findsNothing);
+    expect(find.text('HomeRoot'), findsOneWidget);
   });
 
   testWidgets('CreatorStudioScreen preserves 2-tab layout without Rates tab',
@@ -418,6 +504,7 @@ void main() {
     expect(find.text('Calls'), findsOneWidget);
     expect(find.text('Fans & Likes'), findsOneWidget);
     expect(find.text('Rates'), findsNothing);
+    expect(find.text('Preview as Fan'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.runAsync(() async {
@@ -515,5 +602,102 @@ void main() {
     expect(find.text('Background & Lock-Screen Delivery'), findsOneWidget);
     expect(find.text('Auto-Start Settings'), findsOneWidget);
     expect(find.text('Send Test Notification'), findsOneWidget);
+  });
+
+  testWidgets('CallRequestInteractiveSheet shows sending stage, transitions to waiting with Keep Browsing & Cancel Request, and cancels cleanly',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final sendCompleter = Completer<String>();
+    final requestedUrls = <String>[];
+    String? sentRequestId;
+    bool cancelledCallbackCalled = false;
+
+    const creator = CreatorModel(
+      id: 'creator_interactive_1',
+      name: 'Nila Verma',
+      age: 24,
+      photoUrl: '',
+      isOnline: true,
+      isBusy: false,
+      diamondsPerMin: 50,
+      effectiveRatePerMin: 50,
+    );
+
+    await HttpOverrides.runZoned(
+      () async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: Center(
+                  child: ElevatedButton(
+                    onPressed: () {
+                      CallRequestInteractiveSheet.show(
+                        context,
+                        creator: creator,
+                        durationMinutes: 3,
+                        onRequestSent: (id) => sentRequestId = id,
+                        onCancelled: () => cancelledCallbackCalled = true,
+                      );
+                    },
+                    child: const Text('Open Request Sheet'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Open Request Sheet'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        // 1. Sending phase visible immediately
+        expect(find.text('Sending 3-Min Request...'), findsOneWidget);
+        expect(find.text('Hide & Continue Browsing'), findsOneWidget);
+
+        // 2. Complete the /request-call HTTP call -> transitions to interactive waiting phase
+        sendCompleter.complete(
+          jsonEncode({
+            'sent': true,
+            'success': true,
+            'requestId': 'req_interactive_123',
+            'expiresAt': DateTime.now().add(const Duration(hours: 1)).toIso8601String(),
+          }),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(sentRequestId, 'req_interactive_123');
+        expect(find.text('Waiting for Nila Verma'), findsOneWidget);
+        expect(find.text('Keep Browsing'), findsOneWidget);
+        expect(find.text('Cancel Request'), findsOneWidget);
+
+        // 3. Tap Cancel Request -> calls /cancel and closes sheet
+        await tester.tap(find.text('Cancel Request'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+
+        expect(cancelledCallbackCalled, isTrue);
+        expect(requestedUrls.any((u) => u.contains('/creators/creator_interactive_1/request-call')), isTrue);
+        expect(requestedUrls.any((u) => u.contains('/creators/call-requests/req_interactive_123/cancel')), isTrue);
+      },
+      createHttpClient: (_) => _FakeHttpClient((uri, method) {
+        requestedUrls.add('$method ${uri.path}');
+        if (uri.path.endsWith('/request-call')) {
+          return sendCompleter.future;
+        }
+        if (uri.path.endsWith('/cancel')) {
+          return jsonEncode({'cancelled': true, 'success': true});
+        }
+        return jsonEncode({'success': true});
+      }),
+    );
   });
 }

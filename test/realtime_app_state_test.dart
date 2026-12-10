@@ -290,4 +290,68 @@ void main() {
       expect(disabledRes.errorMessage, contains('disabled'));
     });
   });
+
+  group('AppState discoveryCreators & durable likes', () {
+    test('discoveryCreators excludes own creator userId while keeping other creators visible', () async {
+      final appState = AppState.instance;
+      appState.setBackendUserId('user_self_1');
+      appState.allCreators
+        ..clear()
+        ..addAll([
+          const CreatorModel(
+            id: 'c_self',
+            userId: 'user_self_1',
+            name: 'Self Creator',
+            age: 24,
+            photoUrl: '',
+            likesCount: 7,
+          ),
+          const CreatorModel(
+            id: 'c_other',
+            userId: 'user_other_2',
+            name: 'Other Creator',
+            age: 25,
+            photoUrl: '',
+            likesCount: 19,
+          ),
+        ]);
+
+      final discovery = appState.discoveryCreators;
+      expect(discovery.map((c) => c.id).toList(), ['c_other']);
+      expect(appState.activeCreators.map((c) => c.id).toList(), ['c_other']);
+      expect(appState.isCreator, isTrue);
+
+      final parsed = CreatorModel.fromJson({
+        'id': 'c_parsed_likes',
+        'name': 'Parsed',
+        'likesCount': 42,
+      });
+      expect(parsed.likesCount, 42);
+
+      await appState.logout();
+    });
+
+    test('toggleLikeCreator updates count optimistically from creator.likesCount and persists state', () async {
+      final appState = AppState.instance;
+      appState.allCreators
+        ..clear()
+        ..add(
+          const CreatorModel(
+            id: 'c_like_persist',
+            userId: 'u_like_persist',
+            name: 'Like Target',
+            age: 23,
+            photoUrl: '',
+            likesCount: 12,
+          ),
+        );
+
+      await appState.toggleLikeCreator('c_like_persist');
+      expect(appState.isCreatorLiked('c_like_persist'), isTrue);
+      expect(appState.getCreatorLikeCount('c_like_persist', initialCount: 12), 13);
+
+      await appState.logout();
+      expect(appState.isCreatorLiked('c_like_persist'), isFalse);
+    });
+  });
 }

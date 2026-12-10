@@ -463,7 +463,7 @@ class ApiService {
     }
   }
 
-  Future<Map<String, List<String>>> fetchMyInteractions() async {
+  Future<Map<String, dynamic>> fetchMyInteractions() async {
     try {
       final res = await http.get(
         Uri.parse('$baseUrl/creators/my-interactions'),
@@ -475,6 +475,7 @@ class ApiService {
           final liked = (data['likedCreatorIds'] as List?)?.map((e) => e.toString()).toList() ?? <String>[];
           final followed = (data['followedCreatorIds'] as List?)?.map((e) => e.toString()).toList() ?? <String>[];
           return {
+            'success': true,
             'likedCreatorIds': liked,
             'followedCreatorIds': followed,
           };
@@ -484,6 +485,7 @@ class ApiService {
       _log('[ApiService] Fetch my interactions error: $e');
     }
     return {
+      'success': false,
       'likedCreatorIds': <String>[],
       'followedCreatorIds': <String>[],
     };
@@ -1214,17 +1216,46 @@ class ApiService {
 
   Future<Map<String, dynamic>> requestCreatorCall(String creatorId, {int durationMinutes = 3}) async {
     try {
-      final res = await http.post(
-        Uri.parse('$baseUrl/creators/$creatorId/request-call'),
-        headers: {..._headers, 'Content-Type': 'application/json'},
-        body: jsonEncode({'durationMinutes': durationMinutes}),
-      );
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/creators/$creatorId/request-call'),
+            headers: {..._headers, 'Content-Type': 'application/json'},
+            body: jsonEncode({'durationMinutes': durationMinutes}),
+          )
+          .timeout(const Duration(seconds: 10));
       final decoded = _safeJsonMap(res);
       decoded['statusCode'] = res.statusCode;
       if (!decoded.containsKey('success')) {
         decoded['success'] = res.statusCode >= 200 && res.statusCode < 300;
       }
       return decoded;
+    } on TimeoutException {
+      return {
+        'success': false,
+        'timedOut': true,
+        'error': 'Request timed out. Please try again.',
+      };
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>> cancelCreatorCallRequest(String requestId) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/creators/call-requests/$requestId/cancel'),
+            headers: _headers,
+          )
+          .timeout(const Duration(seconds: 10));
+      final decoded = _safeJsonMap(res);
+      decoded['statusCode'] = res.statusCode;
+      if (!decoded.containsKey('success')) {
+        decoded['success'] = res.statusCode >= 200 && res.statusCode < 300;
+      }
+      return decoded;
+    } on TimeoutException {
+      return {'success': false, 'error': 'Cancel timed out. Please try again.'};
     } catch (e) {
       return {'success': false, 'error': e.toString()};
     }
@@ -1251,17 +1282,21 @@ class ApiService {
 
   Future<Map<String, dynamic>> acceptCreatorCallRequest(String requestId, {int? durationMinutes}) async {
     try {
-      final res = await http.post(
-        Uri.parse('$baseUrl/creators/call-requests/$requestId/accept'),
-        headers: {..._headers, 'Content-Type': 'application/json'},
-        body: durationMinutes != null ? jsonEncode({'durationMinutes': durationMinutes}) : null,
-      );
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/creators/call-requests/$requestId/accept'),
+            headers: {..._headers, 'Content-Type': 'application/json'},
+            body: durationMinutes != null ? jsonEncode({'durationMinutes': durationMinutes}) : null,
+          )
+          .timeout(const Duration(seconds: 10));
       final decoded = _safeJsonMap(res);
       decoded['statusCode'] = res.statusCode;
       if (!decoded.containsKey('success')) {
         decoded['success'] = res.statusCode >= 200 && res.statusCode < 300;
       }
       return decoded;
+    } on TimeoutException {
+      return {'success': false, 'error': 'Accept timed out. Please try again.'};
     } catch (e) {
       return {'success': false, 'error': e.toString()};
     }

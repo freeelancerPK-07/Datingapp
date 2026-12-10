@@ -71,8 +71,8 @@ creatorRouter.get('/', async (req, res) => {
     const blockedIds = viewerId ? await getBlockedUserIds(viewerId) : new Set<string>();
     const nowMs = Date.now();
     if (_creatorsCache && nowMs - _creatorsCacheAt < CREATORS_CACHE_TTL_MS) {
-      const visible = blockedIds.size > 0
-        ? _creatorsCache.filter((c) => !blockedIds.has(c.userId))
+      const visible = (viewerId || blockedIds.size > 0)
+        ? _creatorsCache.filter((c) => (!viewerId || c.userId !== viewerId) && !blockedIds.has(c.userId))
         : _creatorsCache;
       return res.json({ success: true, data: visible });
     }
@@ -155,8 +155,8 @@ creatorRouter.get('/', async (req, res) => {
 
     _creatorsCache = formatted;
     _creatorsCacheAt = Date.now();
-    const visible = blockedIds.size > 0
-      ? formatted.filter((c) => !blockedIds.has(c.userId))
+    const visible = (viewerId || blockedIds.size > 0)
+      ? formatted.filter((c) => (!viewerId || c.userId !== viewerId) && !blockedIds.has(c.userId))
       : formatted;
 
     return res.json({ success: true, count: visible.length, data: visible });
@@ -715,45 +715,29 @@ creatorRouter.post('/call-requests/:requestId/accept', requireAuth, async (req, 
     const authUserId = (req as any).authUserId as string;
     const requestId = String(req.params.requestId);
 
-    const creator = await prisma.creator.findUnique({
-      where: { userId: authUserId },
-      include: { user: { include: { profile: true } } },
-    });
+    const [creator, callRequest, settings] = await Promise.all([
+      prisma.creator.findUnique({
+        where: { userId: authUserId },
+        include: { user: { include: { profile: true } } },
+      }),
+      prisma.callRequest.findUnique({
+        where: { id: requestId },
+      }),
+      getAppSettings(),
+    ]);
+
     if (!creator || !creator.user.isActive) {
       return res.status(404).json({ success: false, error: 'Creator profile not found' });
     }
-
-    const activeCall = await prisma.callSession.findFirst({
-      where: { creatorId: creator.id, status: { in: ['ACTIVE', 'CONNECTED'] } },
-      select: { id: true },
-    });
-    if (activeCall || !creator.isAvailable) {
-      return res.status(409).json({ success: false, error: 'You are already in an active call' });
-    }
-
-    const callRequest = await prisma.callRequest.findUnique({
-      where: { id: requestId },
-    });
     if (!callRequest || callRequest.creatorId !== creator.id) {
       return res.status(404).json({ success: false, error: 'Call request not found' });
     }
     if (callRequest.status !== 'PENDING') {
       return res.status(409).json({ success: false, error: 'Call request is no longer pending' });
     }
-
-    const fanUser = await prisma.user.findUnique({
-      where: { id: callRequest.fromUserId },
-      include: { profile: true },
-    });
-    if (!fanUser || !fanUser.isActive) {
-      return res.status(404).json({ success: false, error: 'User not found' });
+    if (!creator.isAvailable) {
+      return res.status(409).json({ success: false, error: 'You are already in an active call' });
     }
-
-    if (await isBlockedBetween(creator.userId, fanUser.id)) {
-      return res.status(403).json({ success: false, error: 'Cannot call this user' });
-    }
-
-    const settings = await getAppSettings();
     if (!settings.isVideoConnectionEnabled) {
       return res.status(403).json({
         success: false,
@@ -761,9 +745,44 @@ creatorRouter.post('/call-requests/:requestId/accept', requireAuth, async (req, 
       });
     }
 
-    const ratePerMin = await callBillingManager.computeEffectiveRate(creator.id, 'VIDEO');
+    const bodyDuration = Number(req.body?.durationMinutes);
+    const hasBodyDuration = bodyDuration === 3 || bodyDuration === 5 || bodyDuration === 10;
+
+    const [activeCall, fanUser, blocked, fanWallet, latestNotif] = await Promise.all([
+      prisma.callSession.findFirst({
+        where: { creatorId: creator.id, status: { in: ['ACTIVE', 'CONNECTED'] } },
+        select: { id: true },
+      }),
+      prisma.user.findUnique({
+        where: { id: callRequest.fromUserId },
+        include: { profile: true },
+      }),
+      isBlockedBetween(creator.userId, callRequest.fromUserId),
+      prisma.wallet.findUnique({ where: { userId: callRequest.fromUserId } }),
+      hasBodyDuration
+        ? Promise.resolve(null)
+        : prisma.notification.findFirst({
+            where: { userId: creator.userId, actorUserId: callRequest.fromUserId, type: 'CALL_REQUEST' },
+            orderBy: { createdAt: 'desc' },
+          }),
+    ]);
+
+    if (activeCall) {
+      return res.status(409).json({ success: false, error: 'You are already in an active call' });
+    }
+    if (!fanUser || !fanUser.isActive) {
+      return res.status(404).json({ success: false, error: 'User not found' });
+    }
+    if (blocked) {
+      return res.status(403).json({ success: false, error: 'Cannot call this user' });
+    }
+
+    const ratePerMin = computeEffectiveRate(
+      creator.videoCallPrice,
+      creator.happyHourUntil,
+      settings.happyHourDiscountPercent,
+    ).effectiveRatePerMin;
     const minRequiredCoins = ratePerMin * settings.minBalanceMinutes;
-    const fanWallet = await prisma.wallet.findUnique({ where: { userId: fanUser.id } });
     if (!fanWallet) {
       return res.status(404).json({ success: false, error: 'User wallet not found' });
     }
@@ -801,13 +820,8 @@ creatorRouter.post('/call-requests/:requestId/accept', requireAuth, async (req, 
     const agoraChannel = `req_${safeCreator}_${safeTarget}_${Date.now()}`;
     const tokens = generateAgoraTokens(agoraChannel, 0, 0, 7200);
 
-    const bodyDuration = Number(req.body?.durationMinutes);
-    let requestedDuration = (bodyDuration === 3 || bodyDuration === 5 || bodyDuration === 10) ? bodyDuration : 0;
+    let requestedDuration = hasBodyDuration ? bodyDuration : 0;
     if (!requestedDuration) {
-      const latestNotif = await prisma.notification.findFirst({
-        where: { userId: creator.userId, actorUserId: fanUser.id, type: 'CALL_REQUEST' },
-        orderBy: { createdAt: 'desc' },
-      });
       const notifDuration = Number((latestNotif?.data as any)?.durationMinutes);
       requestedDuration = (notifDuration === 3 || notifDuration === 5 || notifDuration === 10) ? notifDuration : 3;
     }
@@ -833,7 +847,7 @@ creatorRouter.post('/call-requests/:requestId/accept', requireAuth, async (req, 
           initiatedBy: 'CREATOR',
         },
       });
-    });
+    }, { maxWait: 10000, timeout: 15000 });
 
     if (!callSession) {
       return res.status(409).json({ success: false, error: 'Call request is no longer pending' });
@@ -867,7 +881,7 @@ creatorRouter.post('/call-requests/:requestId/accept', requireAuth, async (req, 
       });
     }
 
-    await notify({
+    notify({
       userId: fanUser.id,
       type: 'INCOMING_CALL',
       title: 'Incoming video call',
@@ -884,7 +898,7 @@ creatorRouter.post('/call-requests/:requestId/accept', requireAuth, async (req, 
         rateLabel: `${ratePerMin} Coins/min`,
         readyToCall: 'true',
       },
-    });
+    }).catch(() => {});
 
     logStructured('CALL', 'CALL_REQUEST_ACCEPTED', {
       requestId: callRequest.id,
@@ -946,6 +960,61 @@ creatorRouter.post('/call-requests/:requestId/decline', requireAuth, async (req,
     }
 
     return res.json({ success: true });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/v1/creators/call-requests/:requestId/cancel
+ * Fan cancels their own pending call request.
+ */
+creatorRouter.post('/call-requests/:requestId/cancel', requireAuth, async (req, res) => {
+  try {
+    const authUserId = (req as any).authUserId as string;
+    const requestId = String(req.params.requestId);
+
+    const callRequest = await prisma.callRequest.findUnique({
+      where: { id: requestId },
+    });
+    if (!callRequest || callRequest.fromUserId !== authUserId) {
+      return res.status(404).json({ success: false, error: 'Call request not found' });
+    }
+    if (callRequest.status !== 'PENDING') {
+      return res.json({
+        cancelled: callRequest.status === 'CANCELLED',
+        success: true,
+        status: callRequest.status,
+      });
+    }
+
+    const [, creator] = await Promise.all([
+      prisma.callRequest.updateMany({
+        where: { id: requestId, status: 'PENDING' },
+        data: { status: 'CANCELLED' },
+      }),
+      prisma.creator.findUnique({
+        where: { id: callRequest.creatorId },
+        select: { id: true, userId: true },
+      }),
+    ]);
+
+    const io = req.app.get('io');
+    if (io) {
+      const cancelPayload = {
+        requestId,
+        creatorId: callRequest.creatorId,
+        fromUserId: authUserId,
+        status: 'CANCELLED',
+        reason: 'USER_CANCELLED',
+      };
+      io.to(`user_${authUserId}`).emit('call_request:updated', cancelPayload);
+      if (creator?.userId) {
+        io.to(`user_${creator.userId}`).emit('call_request:updated', cancelPayload);
+      }
+    }
+
+    return res.json({ cancelled: true, success: true, status: 'CANCELLED' });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: error.message });
   }
@@ -1587,8 +1656,10 @@ creatorRouter.post('/:id/interact', async (req, res) => {
   try {
     const creatorId = String(req.params.id);
     const { userId, action, active } = req.body;
+    const authUserId = extractBearerUserId(req);
+    const effectiveUserId = authUserId || (userId ? String(userId).trim() : '');
 
-    if (!userId || !['like', 'follow'].includes(String(action))) {
+    if (!effectiveUserId || !['like', 'follow'].includes(String(action))) {
       return res.status(400).json({ success: false, error: 'userId and valid action (like|follow) are required' });
     }
 
@@ -1608,13 +1679,13 @@ creatorRouter.post('/:id/interact', async (req, res) => {
     await prisma.creatorInteraction.upsert({
       where: {
         userId_creatorId: {
-          userId: String(userId),
+          userId: effectiveUserId,
           creatorId: creator.id,
         },
       },
       update: updateField,
       create: {
-        userId: String(userId),
+        userId: effectiveUserId,
         creatorId: creator.id,
         liked: action === 'like' ? isActive : false,
         followed: action === 'follow' ? isActive : false,
@@ -1646,7 +1717,7 @@ creatorRouter.post('/:id/interact', async (req, res) => {
     // Notification triggers:
     // - Follow: notify creator (collapsed if > 5 follow pushes in 10 mins)
     // - Like: store CreatorLikeEvent for 15-min digest job
-    if (isActive && String(userId) !== creator.userId) {
+    if (isActive && effectiveUserId !== creator.userId) {
       if (action === 'follow') {
         const tenMinsAgo = new Date(Date.now() - 10 * 60 * 1000);
         const recentFollows = await prisma.notification.count({
@@ -1657,7 +1728,7 @@ creatorRouter.post('/:id/interact', async (req, res) => {
           },
         });
         const actorProfile = await prisma.userProfile.findUnique({
-          where: { userId: String(userId) },
+          where: { userId: effectiveUserId },
           select: { name: true },
         });
         const actorName = actorProfile?.name || 'Someone';
@@ -1667,9 +1738,9 @@ creatorRouter.post('/:id/interact', async (req, res) => {
             type: 'FOLLOW',
             title: 'New follower',
             body: `${actorName} started following you`,
-            actorUserId: String(userId),
+            actorUserId: effectiveUserId,
             channel: 'SOCIAL',
-            data: { deepLink: 'fan_profile', fanUserId: String(userId) },
+            data: { deepLink: 'fan_profile', fanUserId: effectiveUserId },
           }).catch(() => {});
         } else if (recentFollows === 6) {
           notify({
@@ -1677,7 +1748,7 @@ creatorRouter.post('/:id/interact', async (req, res) => {
             type: 'FOLLOW',
             title: 'New followers',
             body: `${actorName} and others started following you`,
-            actorUserId: String(userId),
+            actorUserId: effectiveUserId,
             channel: 'SOCIAL',
             data: { deepLink: 'creator_fans' },
           }).catch(() => {});
@@ -1686,7 +1757,7 @@ creatorRouter.post('/:id/interact', async (req, res) => {
         await prisma.creatorLikeEvent.create({
           data: {
             creatorId: creator.id,
-            likerUserId: String(userId),
+            likerUserId: effectiveUserId,
           },
         }).catch(() => {});
       }
@@ -1710,11 +1781,28 @@ creatorRouter.post('/:id/request-call', requireAuth, async (req, res) => {
   try {
     const fanUserId = (req as any).authUserId as string;
     const creatorParam = String(req.params.id);
+    const rawDuration = Number(req.body?.durationMinutes);
+    const durationMinutes = (rawDuration === 3 || rawDuration === 5 || rawDuration === 10) ? rawDuration : 3;
+    const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
-    const creator = await prisma.creator.findFirst({
-      where: { OR: [{ id: creatorParam }, { userId: creatorParam }] },
-      include: { user: { select: { isActive: true } } },
-    });
+    const [creator, settings, fanWallet, fanProfile, dailyCount] = await Promise.all([
+      prisma.creator.findFirst({
+        where: { OR: [{ id: creatorParam }, { userId: creatorParam }] },
+        include: { user: { select: { isActive: true } } },
+      }),
+      getAppSettings(),
+      prisma.wallet.findUnique({ where: { userId: fanUserId } }),
+      prisma.userProfile.findUnique({
+        where: { userId: fanUserId },
+        select: { name: true, avatarUrl: true, galleryPhotos: true },
+      }),
+      prisma.callRequest.count({
+        where: {
+          fromUserId: fanUserId,
+          createdAt: { gte: oneDayAgo },
+        },
+      }),
+    ]);
 
     if (!creator || !creator.isActive || !creator.user.isActive) {
       return res.status(404).json({ success: false, error: 'Creator not found' });
@@ -1722,16 +1810,13 @@ creatorRouter.post('/:id/request-call', requireAuth, async (req, res) => {
     if (creator.userId === fanUserId) {
       return res.status(400).json({ success: false, error: 'Cannot request a call with yourself' });
     }
-    if (await isBlockedBetween(fanUserId, creator.userId)) {
-      return res.status(403).json({ success: false, error: 'Cannot request a call with this creator' });
-    }
 
-    const settings = await getAppSettings();
-    const rawDuration = Number(req.body?.durationMinutes);
-    const durationMinutes = (rawDuration === 3 || rawDuration === 5 || rawDuration === 10) ? rawDuration : 3;
-    const ratePerMin = await callBillingManager.computeEffectiveRate(creator.id, 'VIDEO');
+    const ratePerMin = computeEffectiveRate(
+      creator.videoCallPrice,
+      creator.happyHourUntil,
+      settings.happyHourDiscountPercent,
+    ).effectiveRatePerMin;
     const minRequiredCoins = ratePerMin * durationMinutes;
-    const fanWallet = await prisma.wallet.findUnique({ where: { userId: fanUserId } });
     if (!fanWallet) {
       return res.status(404).json({ success: false, error: 'Wallet not found' });
     }
@@ -1747,20 +1832,34 @@ creatorRouter.post('/:id/request-call', requireAuth, async (req, res) => {
         currentBalance: fanWallet.balance,
       });
     }
+    if (dailyCount >= 10) {
+      return res.status(429).json({
+        success: false,
+        error: 'Daily limit of 10 call requests reached.',
+        retryAfterSeconds: 3600,
+      });
+    }
 
     const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
     const fiveMinsAgo = new Date(Date.now() - 5 * 60 * 1000);
-    const recentSame = await prisma.callRequest.findFirst({
-      where: {
-        fromUserId: fanUserId,
-        creatorId: creator.id,
-        OR: [
-          { status: 'PENDING', createdAt: { gte: oneHourAgo } },
-          { status: 'NOTIFIED', notifiedAt: { gte: fiveMinsAgo } },
-        ],
-      },
-      orderBy: { createdAt: 'desc' },
-    });
+    const [blocked, recentSame] = await Promise.all([
+      isBlockedBetween(fanUserId, creator.userId),
+      prisma.callRequest.findFirst({
+        where: {
+          fromUserId: fanUserId,
+          creatorId: creator.id,
+          OR: [
+            { status: 'PENDING', createdAt: { gte: oneHourAgo } },
+            { status: 'NOTIFIED', notifiedAt: { gte: fiveMinsAgo } },
+          ],
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+
+    if (blocked) {
+      return res.status(403).json({ success: false, error: 'Cannot request a call with this creator' });
+    }
     if (recentSame) {
       const retryAfterSeconds = Math.max(
         1,
@@ -1773,21 +1872,6 @@ creatorRouter.post('/:id/request-call', requireAuth, async (req, res) => {
       });
     }
 
-    const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const dailyCount = await prisma.callRequest.count({
-      where: {
-        fromUserId: fanUserId,
-        createdAt: { gte: oneDayAgo },
-      },
-    });
-    if (dailyCount >= 10) {
-      return res.status(429).json({
-        success: false,
-        error: 'Daily limit of 10 call requests reached.',
-        retryAfterSeconds: 3600,
-      });
-    }
-
     const createdRequest = await prisma.callRequest.create({
       data: {
         fromUserId: fanUserId,
@@ -1796,10 +1880,6 @@ creatorRouter.post('/:id/request-call', requireAuth, async (req, res) => {
       },
     });
 
-    const fanProfile = await prisma.userProfile.findUnique({
-      where: { userId: fanUserId },
-      select: { name: true, avatarUrl: true, galleryPhotos: true },
-    });
     const fanName = fanProfile?.name || 'A LinkUp member';
     const fanAvatar = fanProfile?.avatarUrl || fanProfile?.galleryPhotos?.[0] || '';
     const expiresAt = new Date(createdRequest.createdAt.getTime() + 60 * 60 * 1000).toISOString();
@@ -1837,7 +1917,13 @@ creatorRouter.post('/:id/request-call', requireAuth, async (req, res) => {
     }).catch(() => {});
 
     const nextAllowedAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
-    return res.json({ sent: true, success: true, nextAllowedAt });
+    return res.json({
+      sent: true,
+      success: true,
+      requestId: createdRequest.id,
+      expiresAt,
+      nextAllowedAt,
+    });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: error.message });
   }
