@@ -1783,9 +1783,7 @@ creatorRouter.post('/:id/request-call', requireAuth, async (req, res) => {
     const creatorParam = String(req.params.id);
     const rawDuration = Number(req.body?.durationMinutes);
     const durationMinutes = (rawDuration === 3 || rawDuration === 5 || rawDuration === 10) ? rawDuration : 3;
-    const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
-
-    const [creator, settings, fanWallet, fanProfile, dailyCount] = await Promise.all([
+    const [creator, settings, fanWallet, fanProfile] = await Promise.all([
       prisma.creator.findFirst({
         where: { OR: [{ id: creatorParam }, { userId: creatorParam }] },
         include: { user: { select: { isActive: true } } },
@@ -1795,12 +1793,6 @@ creatorRouter.post('/:id/request-call', requireAuth, async (req, res) => {
       prisma.userProfile.findUnique({
         where: { userId: fanUserId },
         select: { name: true, avatarUrl: true, galleryPhotos: true },
-      }),
-      prisma.callRequest.count({
-        where: {
-          fromUserId: fanUserId,
-          createdAt: { gte: oneDayAgo },
-        },
       }),
     ]);
 
@@ -1832,45 +1824,20 @@ creatorRouter.post('/:id/request-call', requireAuth, async (req, res) => {
         currentBalance: fanWallet.balance,
       });
     }
-    if (dailyCount >= 10) {
-      return res.status(429).json({
-        success: false,
-        error: 'Daily limit of 10 call requests reached.',
-        retryAfterSeconds: 3600,
-      });
-    }
-
-    const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
-    const fiveMinsAgo = new Date(Date.now() - 5 * 60 * 1000);
-    const [blocked, recentSame] = await Promise.all([
-      isBlockedBetween(fanUserId, creator.userId),
-      prisma.callRequest.findFirst({
-        where: {
-          fromUserId: fanUserId,
-          creatorId: creator.id,
-          OR: [
-            { status: 'PENDING', createdAt: { gte: oneHourAgo } },
-            { status: 'NOTIFIED', notifiedAt: { gte: fiveMinsAgo } },
-          ],
-        },
-        orderBy: { createdAt: 'desc' },
-      }),
-    ]);
-
+    const blocked = await isBlockedBetween(fanUserId, creator.userId);
     if (blocked) {
       return res.status(403).json({ success: false, error: 'Cannot request a call with this creator' });
     }
-    if (recentSame) {
-      const retryAfterSeconds = Math.max(
-        1,
-        Math.ceil((recentSame.createdAt.getTime() + 60 * 60 * 1000 - Date.now()) / 1000)
-      );
-      return res.status(429).json({
-        success: false,
-        error: 'You can request this creator once per hour.',
-        retryAfterSeconds,
-      });
-    }
+
+    // Clear any leftover PENDING request from the same user so re-calling is always instant
+    await prisma.callRequest.updateMany({
+      where: {
+        fromUserId: fanUserId,
+        creatorId: creator.id,
+        status: 'PENDING',
+      },
+      data: { status: 'CANCELLED' },
+    });
 
     const createdRequest = await prisma.callRequest.create({
       data: {
