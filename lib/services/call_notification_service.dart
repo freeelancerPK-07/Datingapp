@@ -45,11 +45,13 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     await CallNotificationService.showNativeIncomingCall(data);
   } else if (type.toLowerCase() == 'call_cancel') {
     final callId = data['callId']?.toString() ?? '';
-    if (callId.isNotEmpty) {
-      try {
+    try {
+      if (callId.isNotEmpty) {
         await FlutterCallkitIncoming.endCall(callId);
-      } catch (_) {}
-    }
+      } else {
+        await FlutterCallkitIncoming.endAllCalls();
+      }
+    } catch (_) {}
   }
 }
 
@@ -92,6 +94,9 @@ class CallNotificationService {
           if (callId.isNotEmpty) {
             AppState.instance.dismissIncomingCall(callId: callId);
             FlutterCallkitIncoming.endCall(callId).catchError((_) {});
+          } else {
+            AppState.instance.dismissIncomingCall();
+            FlutterCallkitIncoming.endAllCalls().catchError((_) {});
           }
         } else {
           AppState.instance.refreshUnreadNotifications();
@@ -319,27 +324,119 @@ class CallNotificationService {
     });
   }
 
+  Future<void> _restoreAuthFromStorage() async {
+    if (AppState.instance.backendUserId != null) return;
+    try {
+      const storage = FlutterSecureStorage(aOptions: AndroidOptions(resetOnError: true));
+      final token = await storage.read(key: 'user_token');
+      final uid = await storage.read(key: 'user_id');
+      if (token != null && token.isNotEmpty) {
+        ApiService.instance.setAuthToken(token);
+      }
+      if (uid != null && uid.isNotEmpty) {
+        AppState.instance.setBackendUserId(uid);
+      }
+    } catch (_) {}
+  }
+
+  Future<Map<String, dynamic>?> _acceptOrGetActiveCall(String callId) async {
+    var res = await ApiService.instance.acceptCall(callId);
+    if (res['success'] == true) return res;
+
+    final statusRes = await ApiService.instance.getCallStatus(callId);
+    final data = statusRes['data'];
+    final st = (statusRes['status'] ?? (data is Map ? data['status'] : null))?.toString();
+    if (st == 'CONNECTED' || st == 'ACTIVE') {
+      return {
+        'success': true,
+        'startedAt': statusRes['startedAt'],
+        'endsAt': statusRes['endsAt'],
+        'serverNow': statusRes['serverNow'],
+        'remainingSeconds': statusRes['remainingSeconds'],
+        if (statusRes['agoraAppId'] != null) 'agoraAppId': statusRes['agoraAppId'],
+        if (statusRes['agoraChannel'] != null) 'agoraChannel': statusRes['agoraChannel'],
+        if (statusRes['agoraToken'] != null) 'agoraToken': statusRes['agoraToken'],
+      };
+    }
+    return null;
+  }
+
+  Map<String, dynamic> _buildAcceptedCallPayload({
+    required String callId,
+    required CallKitParams callKitParams,
+    required Map<String, dynamic> res,
+  }) {
+    final extra = callKitParams.extra ?? {};
+    final callerName = extra['callerName']?.toString() ?? callKitParams.nameCaller ?? 'LinkUp Member';
+    final callerAvatar = CreatorModel.sanitizeImageUrl(
+      extra['callerPhoto']?.toString() ?? extra['callerAvatar']?.toString() ?? callKitParams.avatar ?? '',
+    );
+    final ratePerMin = int.tryParse('${extra['ratePerMin'] ?? 50}') ?? 50;
+    final isVideo = (extra['callType']?.toString() ?? 'VIDEO') == 'VIDEO';
+
+    final remoteCreator = CreatorModel(
+      id: extra['callerId']?.toString() ?? 'caller',
+      name: callerName,
+      age: int.tryParse('${extra['callerAge'] ?? 22}') ?? 22,
+      photoUrl: callerAvatar,
+      diamondsPerMin: ratePerMin,
+    );
+
+    return {
+      'creator': remoteCreator,
+      'isVideo': isVideo,
+      'callId': callId,
+      'remainingSeconds': (res['remainingSeconds'] as num?)?.toInt(),
+      'startedAt': res['startedAt'] != null ? DateTime.tryParse(res['startedAt'].toString()) : null,
+      'endsAt': res['endsAt'] != null ? DateTime.tryParse(res['endsAt'].toString()) : null,
+      'serverNow': res['serverNow'] != null ? DateTime.tryParse(res['serverNow'].toString()) : null,
+      'agoraAppId': res['agoraAppId']?.toString(),
+      'agoraChannel': res['agoraChannel']?.toString(),
+      'agoraToken': res['agoraToken']?.toString(),
+    };
+  }
+
+  Future<void> checkActiveCallkitOnColdStart() async {
+    if (kIsWeb) return;
+    try {
+      final calls = await FlutterCallkitIncoming.activeCalls();
+      if (calls.isEmpty) return;
+
+      for (final call in calls) {
+        if (!call.isAccepted) continue;
+        final callId = call.id;
+        if (callId.isEmpty) continue;
+        if (_pendingAcceptedCall?['callId']?.toString() == callId) return;
+
+        await FlutterCallkitIncoming.endCall(callId).catchError((_) {});
+        AppState.instance.dismissIncomingCall(callId: callId);
+
+        await _restoreAuthFromStorage();
+        final res = await _acceptOrGetActiveCall(callId);
+        if (res == null) continue;
+
+        _pendingAcceptedCall = _buildAcceptedCallPayload(
+          callId: callId,
+          callKitParams: call,
+          res: res,
+        );
+        return;
+      }
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('[CallNotificationService] Cold start CallKit check error: $e');
+      }
+    }
+  }
+
   Future<void> _handleCallkitEvent(CallEvent event) async {
     switch (event) {
       case CallEventActionCallAccept(:final callKitParams):
         final callId = callKitParams.id;
-        final extra = callKitParams.extra ?? {};
         await FlutterCallkitIncoming.endCall(callId);
         AppState.instance.dismissIncomingCall(callId: callId);
 
-        if (AppState.instance.backendUserId == null) {
-          try {
-            const storage = FlutterSecureStorage(aOptions: AndroidOptions(resetOnError: true));
-            final token = await storage.read(key: 'user_token');
-            final uid = await storage.read(key: 'user_id');
-            if (token != null && token.isNotEmpty) {
-              ApiService.instance.setAuthToken(token);
-            }
-            if (uid != null && uid.isNotEmpty) {
-              AppState.instance.setBackendUserId(uid);
-            }
-          } catch (_) {}
-        }
+        await _restoreAuthFromStorage();
 
         if (!isSplashCompleted) {
           try {
@@ -347,45 +444,13 @@ class CallNotificationService {
           } catch (_) {}
         }
 
-        var res = await ApiService.instance.acceptCall(callId);
-        if (res['success'] != true) {
-          final statusRes = await ApiService.instance.getCallStatus(callId);
-          final data = statusRes['data'];
-          final st = (statusRes['status'] ?? (data is Map ? data['status'] : null))?.toString();
-          if (st == 'CONNECTED' || st == 'ACTIVE') {
-            res = {
-              'success': true,
-              'startedAt': statusRes['startedAt'],
-              'endsAt': statusRes['endsAt'],
-              'serverNow': statusRes['serverNow'],
-              'remainingSeconds': statusRes['remainingSeconds'],
-            };
-          } else {
-            return;
-          }
-        }
+        final res = await _acceptOrGetActiveCall(callId);
+        if (res == null) return;
 
-        final startedAt = res['startedAt'] != null ? DateTime.tryParse(res['startedAt'].toString()) : null;
-        final endsAt = res['endsAt'] != null ? DateTime.tryParse(res['endsAt'].toString()) : null;
-        final serverNow = res['serverNow'] != null ? DateTime.tryParse(res['serverNow'].toString()) : null;
-        final remainingSeconds = (res['remainingSeconds'] as num?)?.toInt();
-        final agoraAppId = res['agoraAppId']?.toString();
-        final agoraChannel = res['agoraChannel']?.toString();
-        final agoraToken = res['agoraToken']?.toString();
-
-        final callerName = extra['callerName']?.toString() ?? callKitParams.nameCaller ?? 'LinkUp Member';
-        final callerAvatar = CreatorModel.sanitizeImageUrl(
-          extra['callerPhoto']?.toString() ?? extra['callerAvatar']?.toString() ?? callKitParams.avatar ?? '',
-        );
-        final ratePerMin = int.tryParse('${extra['ratePerMin'] ?? 50}') ?? 50;
-        final isVideo = (extra['callType']?.toString() ?? 'VIDEO') == 'VIDEO';
-
-        final remoteCreator = CreatorModel(
-          id: extra['callerId']?.toString() ?? 'caller',
-          name: callerName,
-          age: int.tryParse('${extra['callerAge'] ?? 22}') ?? 22,
-          photoUrl: callerAvatar,
-          diamondsPerMin: ratePerMin,
+        final payload = _buildAcceptedCallPayload(
+          callId: callId,
+          callKitParams: callKitParams,
+          res: res,
         );
 
         final navState = rootNavigatorKey.currentState;
@@ -393,33 +458,22 @@ class CallNotificationService {
           navState.push(
             MaterialPageRoute(
               builder: (_) => ActiveCallScreen(
-                creator: remoteCreator,
-                isVideoCall: isVideo,
+                creator: payload['creator'] as CreatorModel,
+                isVideoCall: payload['isVideo'] == true,
                 callId: callId,
                 isCaller: false,
-                initialDurationSeconds: remainingSeconds,
-                startedAt: startedAt,
-                endsAt: endsAt,
-                serverNow: serverNow,
-                agoraAppId: agoraAppId,
-                agoraChannel: agoraChannel,
-                agoraToken: agoraToken,
+                initialDurationSeconds: payload['remainingSeconds'] as int?,
+                startedAt: payload['startedAt'] as DateTime?,
+                endsAt: payload['endsAt'] as DateTime?,
+                serverNow: payload['serverNow'] as DateTime?,
+                agoraAppId: payload['agoraAppId']?.toString(),
+                agoraChannel: payload['agoraChannel']?.toString(),
+                agoraToken: payload['agoraToken']?.toString(),
               ),
             ),
           );
         } else {
-          _pendingAcceptedCall = {
-            'creator': remoteCreator,
-            'isVideo': isVideo,
-            'callId': callId,
-            'remainingSeconds': remainingSeconds,
-            'startedAt': startedAt,
-            'endsAt': endsAt,
-            'serverNow': serverNow,
-            'agoraAppId': agoraAppId,
-            'agoraChannel': agoraChannel,
-            'agoraToken': agoraToken,
-          };
+          _pendingAcceptedCall = payload;
         }
         break;
 

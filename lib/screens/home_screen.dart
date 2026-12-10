@@ -1,6 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:version1/constants/app_icon_base64.dart';
 import 'package:version1/constants/svg_assets.dart';
 import 'package:version1/models/creator_model.dart';
@@ -35,6 +38,10 @@ class _HomeScreenState extends State<HomeScreen> {
   RangeValues _ageRange = const RangeValues(18, 50);
   bool _verifiedOnly = false;
   bool _onlineOnly = false;
+  bool _showCallPermissionBanner = false;
+  bool _needsNotificationPermission = false;
+  bool _needsFullScreenIntentPermission = false;
+  bool _permissionBannerDismissed = false;
 
 
 
@@ -129,6 +136,142 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     AppState.instance.syncCreatorsFromBackend();
+    _checkCallPermissionsOnce();
+  }
+
+  Future<void> _checkCallPermissionsOnce() async {
+    if (kIsWeb) return;
+    try {
+      final notifStatus = await Permission.notification.status;
+      final needsNotif = !notifStatus.isGranted && !notifStatus.isProvisional;
+
+      bool needsFullScreen = false;
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        try {
+          final canFullScreen = await FlutterCallkitIncoming.canUseFullScreenIntent();
+          if (canFullScreen == false) {
+            needsFullScreen = true;
+          }
+        } catch (_) {
+          // Skip safely on unsupported platforms or tests.
+        }
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _needsNotificationPermission = needsNotif;
+        _needsFullScreenIntentPermission = needsFullScreen;
+        _showCallPermissionBanner =
+            (needsNotif || needsFullScreen) && !_permissionBannerDismissed;
+      });
+    } catch (_) {
+      // Skip safely on web or widget tests where platform channels are unavailable.
+    }
+  }
+
+  Future<void> _enableCallPermissions() async {
+    if (kIsWeb) return;
+    try {
+      if (_needsNotificationPermission) {
+        final status = await Permission.notification.request();
+        if (status.isPermanentlyDenied) {
+          await openAppSettings();
+        }
+      }
+      if (_needsFullScreenIntentPermission &&
+          defaultTargetPlatform == TargetPlatform.android) {
+        try {
+          await FlutterCallkitIncoming.requestFullIntentPermission();
+        } catch (_) {}
+      }
+    } catch (_) {}
+    await _checkCallPermissionsOnce();
+  }
+
+  Widget _buildCallPermissionBanner() {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF0FDFA),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: LinkUpTheme.primaryTeal.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: LinkUpTheme.primaryTeal.withValues(alpha: 0.12),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.notifications_active_outlined,
+              color: LinkUpTheme.primaryTeal,
+              size: 20,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Allow call alerts',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: LinkUpTheme.darkSlate,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Enable notifications & full-screen ring so you never miss a call.',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11.5,
+                    color: const Color(0xFF4B5563),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            onPressed: _enableCallPermissions,
+            style: TextButton.styleFrom(
+              backgroundColor: LinkUpTheme.primaryTeal,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            child: Text(
+              'Enable',
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          IconButton(
+            icon: const Icon(Icons.close, size: 18, color: Color(0xFF6B7280)),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            tooltip: 'Dismiss',
+            onPressed: () {
+              setState(() {
+                _permissionBannerDismissed = true;
+                _showCallPermissionBanner = false;
+              });
+            },
+          ),
+        ],
+      ),
+    );
   }
 
 
@@ -770,6 +913,11 @@ class _HomeScreenState extends State<HomeScreen> {
           SliverToBoxAdapter(
             child: _buildHeroGradientHeader(context, appState),
           ),
+
+          if (_showCallPermissionBanner && !_permissionBannerDismissed)
+            SliverToBoxAdapter(
+              child: _buildCallPermissionBanner(),
+            ),
 
           const SliverToBoxAdapter(child: SizedBox(height: 12)),
 

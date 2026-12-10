@@ -20,6 +20,12 @@ export type NotificationTypeName =
   | 'LOW_BALANCE'
   | 'SYSTEM';
 
+export interface NotifyResult {
+  successCount: number;
+  tokensTried: number;
+  errorCode: string | null;
+}
+
 export interface NotifyParams {
   userId: string;
   type: NotificationTypeName | 'INCOMING_CALL' | 'CALL_CANCEL';
@@ -64,7 +70,7 @@ async function sendToUserTokens(params: {
   quietHoursEnabled?: boolean;
   quietStartMinute?: number;
   quietEndMinute?: number;
-}) {
+}): Promise<NotifyResult> {
   const messaging = getFirebaseMessaging();
   const deviceTokens = await prisma.deviceToken.findMany({
     where: { userId: params.userId },
@@ -100,7 +106,7 @@ async function sendToUserTokens(params: {
         tokensRemoved: 0,
       },
     }).catch(() => {});
-    return;
+    return { successCount: 0, tokensTried: 0, errorCode: reason };
   }
 
   // Quiet hours check for social pushes using primary device tzOffset
@@ -124,7 +130,7 @@ async function sendToUserTokens(params: {
       },
     }).catch(() => {});
     logStructured('PUSH', 'PUSH_SKIPPED_QUIET_HOURS', { userId: params.userId, type: params.type });
-    return;
+    return { successCount: 0, tokensTried: 0, errorCode: 'QUIET_HOURS' };
   }
 
   let successCount = 0;
@@ -176,18 +182,26 @@ async function sendToUserTokens(params: {
     removedCount,
     errorCode: lastErrorCode,
   });
+
+  return {
+    successCount,
+    tokensTried: tokenEntries.length,
+    errorCode: successCount > 0 ? null : lastErrorCode,
+  };
 }
 
-export async function notify(params: NotifyParams): Promise<void> {
+export async function notify(params: NotifyParams): Promise<NotifyResult> {
   try {
     const user = await prisma.user.findUnique({
       where: { id: params.userId },
       select: { isActive: true },
     });
-    if (!user || !user.isActive) return;
+    if (!user || !user.isActive) {
+      return { successCount: 0, tokensTried: 0, errorCode: 'USER_INACTIVE' };
+    }
 
     if (params.actorUserId && (await isBlockedBetween(params.userId, params.actorUserId))) {
-      return;
+      return { successCount: 0, tokensTried: 0, errorCode: 'BLOCKED' };
     }
 
     const prefs = await getOrCreatePrefs(params.userId);
@@ -224,19 +238,19 @@ export async function notify(params: NotifyParams): Promise<void> {
     // Check per-type toggle
     if (params.channel === 'CALL') {
       if (!prefs.callsEnabled && params.type !== 'CALL_CANCEL') {
-        return;
+        return { successCount: 0, tokensTried: 0, errorCode: 'CALLS_DISABLED' };
       }
     } else {
-      if (params.type === 'FOLLOW' && !prefs.followsEnabled) return;
-      if (params.type === 'LIKE_DIGEST' && !prefs.likesEnabled) return;
-      if ((params.type === 'CALL_REQUEST' || params.type === 'CREATOR_ONLINE') && !prefs.callRequestsEnabled) return;
-      if ((params.type === 'PAYOUT_PAID' || params.type === 'PAYOUT_REJECTED') && !prefs.payoutsEnabled) return;
-      if (params.type === 'LOW_BALANCE' && !prefs.walletEnabled) return;
+      if (params.type === 'FOLLOW' && !prefs.followsEnabled) return { successCount: 0, tokensTried: 0, errorCode: 'PREF_DISABLED' };
+      if (params.type === 'LIKE_DIGEST' && !prefs.likesEnabled) return { successCount: 0, tokensTried: 0, errorCode: 'PREF_DISABLED' };
+      if ((params.type === 'CALL_REQUEST' || params.type === 'CREATOR_ONLINE') && !prefs.callRequestsEnabled) return { successCount: 0, tokensTried: 0, errorCode: 'PREF_DISABLED' };
+      if ((params.type === 'PAYOUT_PAID' || params.type === 'PAYOUT_REJECTED') && !prefs.payoutsEnabled) return { successCount: 0, tokensTried: 0, errorCode: 'PREF_DISABLED' };
+      if (params.type === 'LOW_BALANCE' && !prefs.walletEnabled) return { successCount: 0, tokensTried: 0, errorCode: 'PREF_DISABLED' };
     }
 
     if (params.type === 'INCOMING_CALL') {
       const callId = dataMap.callId || '';
-      await sendToUserTokens({
+      return await sendToUserTokens({
         userId: params.userId,
         type: 'incoming_call',
         vibrate: prefs.vibrate,
@@ -254,11 +268,10 @@ export async function notify(params: NotifyParams): Promise<void> {
           },
         }),
       });
-      return;
     }
 
     if (params.type === 'CALL_CANCEL') {
-      await sendToUserTokens({
+      return await sendToUserTokens({
         userId: params.userId,
         type: 'call_cancel',
         vibrate: false,
@@ -275,12 +288,11 @@ export async function notify(params: NotifyParams): Promise<void> {
           },
         }),
       });
-      return;
     }
 
     // SOCIAL push
     const isHigh = params.type === 'CALL_MISSED' || params.type === 'CALL_REQUEST';
-    await sendToUserTokens({
+    return await sendToUserTokens({
       userId: params.userId,
       type: params.type,
       vibrate: prefs.vibrate,
@@ -307,6 +319,11 @@ export async function notify(params: NotifyParams): Promise<void> {
     });
   } catch (err: any) {
     console.error('[NotificationService] notify error:', err?.message || err);
+    return {
+      successCount: 0,
+      tokensTried: 0,
+      errorCode: String(err?.message || err || 'UNKNOWN_ERROR'),
+    };
   }
 }
 

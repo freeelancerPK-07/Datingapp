@@ -881,7 +881,7 @@ creatorRouter.post('/call-requests/:requestId/accept', requireAuth, async (req, 
       });
     }
 
-    notify({
+    const pushResult = await notify({
       userId: fanUser.id,
       type: 'INCOMING_CALL',
       title: 'Incoming video call',
@@ -898,7 +898,7 @@ creatorRouter.post('/call-requests/:requestId/accept', requireAuth, async (req, 
         rateLabel: `${ratePerMin} Coins/min`,
         readyToCall: 'true',
       },
-    }).catch(() => {});
+    });
 
     logStructured('CALL', 'CALL_REQUEST_ACCEPTED', {
       requestId: callRequest.id,
@@ -914,6 +914,8 @@ creatorRouter.post('/call-requests/:requestId/accept', requireAuth, async (req, 
       agoraChannel: tokens.channelName,
       agoraToken: tokens.creatorToken,
       ratePerMin,
+      pushDelivered: pushResult.successCount > 0,
+      tokensTried: pushResult.tokensTried,
       targetUserId: fanUser.id,
       targetUserName: fanUser.profile?.name || 'LinkUp Member',
       targetUserPhoto: fanUser.profile?.avatarUrl || fanUser.profile?.galleryPhotos?.[0] || '',

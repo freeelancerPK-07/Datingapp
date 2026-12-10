@@ -179,6 +179,7 @@ class _SplashScreenState extends State<SplashScreen>
     );
 
     CallNotificationService.instance.isSplashCompleted = true;
+    await CallNotificationService.instance.checkActiveCallkitOnColdStart();
     final pendingCall = CallNotificationService.instance.consumePendingAcceptedCall();
     if (pendingCall != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {

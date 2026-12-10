@@ -49,6 +49,7 @@ class _LinkUpAppState extends State<LinkUpApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    AppState.instance.setAppForeground(state == AppLifecycleState.resumed);
     if (state == AppLifecycleState.resumed) {
       AppState.instance.refreshUnreadNotifications();
     }

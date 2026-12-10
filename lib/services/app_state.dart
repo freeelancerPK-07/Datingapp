@@ -462,56 +462,84 @@ class AppState extends ChangeNotifier {
   Map<String, dynamic>? get incomingCall => _incomingCall;
   final Set<String> _handledCallIds = {};
   Timer? _incomingCallPollTimer;
+  bool _isAppForeground = true;
 
   void _stopIncomingCallPollTimer() {
     _incomingCallPollTimer?.cancel();
     _incomingCallPollTimer = null;
   }
 
+  void setAppForeground(bool isForeground) {
+    if (_isAppForeground == isForeground) return;
+    _isAppForeground = isForeground;
+    if (!isForeground) {
+      _stopIncomingCallPollTimer();
+    } else {
+      _ensureSmartIncomingCallPolling();
+      if (_socket?.connected != true) {
+        syncIncomingCallOnce();
+      }
+    }
+  }
+
+  Future<void> syncIncomingCallOnce() async {
+    final activeUid = _backendUserId;
+    final activeToken = ApiService.instance.authToken;
+    if (activeUid == null ||
+        activeUid.isEmpty ||
+        activeToken == null ||
+        activeToken.isEmpty) {
+      return;
+    }
+    try {
+      final res = await ApiService.instance.checkIncomingCall(userId: activeUid);
+      if (res['success'] == true) {
+        final inc = res['incomingCall'];
+        if (inc != null) {
+          final incId = inc['callId']?.toString() ?? '';
+          if (incId.isNotEmpty && _handledCallIds.contains(incId)) {
+            return;
+          }
+          if (_incomingCall == null || _incomingCall!['callId'] != incId) {
+            _incomingCall = Map<String, dynamic>.from(inc);
+            notifyListeners();
+          }
+        } else if (_incomingCall != null) {
+          _incomingCall = null;
+          notifyListeners();
+        }
+      }
+    } catch (_) {}
+  }
+
   void _ensureSmartIncomingCallPolling() {
     final uid = _backendUserId;
     final token = ApiService.instance.authToken;
-    if (uid == null ||
+    if (!_isAppForeground ||
+        uid == null ||
         uid.isEmpty ||
         token == null ||
         token.isEmpty ||
-        (_socket != null && _socket!.connected)) {
+        (_socket?.connected == true)) {
       _stopIncomingCallPollTimer();
       return;
     }
     if (_incomingCallPollTimer != null && _incomingCallPollTimer!.isActive) {
       return;
     }
-    _incomingCallPollTimer = Timer.periodic(const Duration(seconds: 10), (_) async {
+    _incomingCallPollTimer = Timer.periodic(const Duration(seconds: 15), (_) async {
       final activeUid = _backendUserId;
       final activeToken = ApiService.instance.authToken;
-      if (activeUid == null ||
+      if (!_isAppForeground ||
+          activeUid == null ||
           activeUid.isEmpty ||
           activeToken == null ||
           activeToken.isEmpty ||
-          (_socket != null && _socket!.connected)) {
+          (_socket?.connected == true)) {
         _stopIncomingCallPollTimer();
         return;
       }
-      try {
-        final res = await ApiService.instance.checkIncomingCall(userId: activeUid);
-        if (res['success'] == true) {
-          final inc = res['incomingCall'];
-          if (inc != null) {
-            final incId = inc['callId']?.toString() ?? '';
-            if (incId.isNotEmpty && _handledCallIds.contains(incId)) {
-              return;
-            }
-            if (_incomingCall == null || _incomingCall!['callId'] != incId) {
-              _incomingCall = Map<String, dynamic>.from(inc);
-              notifyListeners();
-            }
-          } else if (_incomingCall != null) {
-            _incomingCall = null;
-            notifyListeners();
-          }
-        }
-      } catch (_) {}
+      await syncIncomingCallOnce();
     });
   }
 

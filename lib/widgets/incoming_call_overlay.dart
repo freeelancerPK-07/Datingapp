@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import 'package:flutter_ringtone_player/flutter_ringtone_player.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/models/creator_model.dart';
@@ -45,9 +46,7 @@ class _IncomingCallOverlayState extends State<IncomingCallOverlay>
     final call = AppState.instance.incomingCall;
     final allowVibrate = (call?['vibrate'] != false) && prefs.vibrate && !isQuiet;
 
-    if (!isQuiet) {
-      _startRingtone();
-    }
+    _startRingtone();
 
     if (allowVibrate) {
       try {
@@ -70,6 +69,9 @@ class _IncomingCallOverlayState extends State<IncomingCallOverlay>
       _hapticTimer?.cancel();
       AppState.instance.dismissIncomingCall(callId: cid);
       if (cid.isNotEmpty) {
+        if (!kIsWeb) {
+          FlutterCallkitIncoming.endCall(cid).catchError((_) {});
+        }
         ApiService.instance.rejectCall(cid, reason: 'NO_ANSWER');
       }
     });
@@ -82,6 +84,9 @@ class _IncomingCallOverlayState extends State<IncomingCallOverlay>
         _stopRingtone();
         _hapticTimer?.cancel();
         _autoDismissTimer?.cancel();
+        if (!kIsWeb) {
+          FlutterCallkitIncoming.endCall(cid).catchError((_) {});
+        }
         AppState.instance.dismissIncomingCall(callId: cid);
       }
     });
@@ -141,6 +146,9 @@ class _IncomingCallOverlayState extends State<IncomingCallOverlay>
     });
     _stopRingtone();
     _hapticTimer?.cancel();
+    if (!kIsWeb) {
+      FlutterCallkitIncoming.endCall(callId).catchError((_) {});
+    }
 
     final caller = call['caller'] as Map<String, dynamic>? ?? {};
     final isVideo = (call['callType'] as String? ?? 'VIDEO') == 'VIDEO';
@@ -256,6 +264,7 @@ class _IncomingCallOverlayState extends State<IncomingCallOverlay>
       );
 
       final navState = rootNavigatorKey.currentState;
+      _stopRingtone();
       AppState.instance.dismissIncomingCall(callId: callId);
 
       if (navState != null) {
@@ -299,6 +308,9 @@ class _IncomingCallOverlayState extends State<IncomingCallOverlay>
 
     AppState.instance.dismissIncomingCall(callId: callId);
     if (callId.isNotEmpty) {
+      if (!kIsWeb) {
+        FlutterCallkitIncoming.endCall(callId).catchError((_) {});
+      }
       await ApiService.instance.rejectCall(callId, reason: 'CREATOR_DECLINED');
     }
   }

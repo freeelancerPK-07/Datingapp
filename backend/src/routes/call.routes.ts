@@ -268,7 +268,7 @@ callRouter.post('/invite-user', async (req, res) => {
       });
     }
 
-    await notify({
+    const pushResult = await notify({
       userId: targetUser.id,
       type: 'INCOMING_CALL',
       title: 'Incoming video call',
@@ -286,7 +286,8 @@ callRouter.post('/invite-user', async (req, res) => {
         readyToCall: 'true',
       },
     });
-    const pushSent = true;
+    const pushDelivered = pushResult.successCount > 0;
+    const pushSent = pushDelivered;
 
     return res.json({
       success: true,
@@ -296,6 +297,8 @@ callRouter.post('/invite-user', async (req, res) => {
       agoraToken: tokens.creatorToken,
       ratePerMin,
       pushSent,
+      pushDelivered,
+      tokensTried: pushResult.tokensTried,
       targetUserName: targetUser.profile?.name || 'LinkUp Member',
     });
   } catch (error: any) {
