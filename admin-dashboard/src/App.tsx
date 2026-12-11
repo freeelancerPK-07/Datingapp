@@ -433,7 +433,7 @@ export default function App() {
       ...(options.headers as Record<string, string> | undefined),
       ...(key ? { 'x-admin-key': key } : {}),
     };
-    const res = await adminFetch(url, { ...options, headers });
+    const res = await fetch(url, { ...options, headers });
     if (res.status === 401) {
       setAuthRequired(true);
     }
