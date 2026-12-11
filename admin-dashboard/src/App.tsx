@@ -498,8 +498,39 @@ export default function App() {
   const loadDashboardData = async () => {
     setLoading(true);
     try {
+      const revParams = new URLSearchParams();
+      if (revDateFrom) revParams.set('from', revDateFrom);
+      if (revDateTo) revParams.set('to', revDateTo);
+
+      const [
+        ovRes,
+        setRes,
+        pendRes,
+        crRes,
+        uRes,
+        txRes,
+        clRes,
+        pkRes,
+        poRes,
+        revRes,
+        repRes,
+        pushRes,
+      ] = await Promise.all([
+        adminFetch(`${API_BASE}/admin/overview`),
+        adminFetch(`${API_BASE}/admin/settings`),
+        adminFetch(`${API_BASE}/admin/creators/pending`),
+        adminFetch(`${API_BASE}/admin/creators`),
+        adminFetch(`${API_BASE}/admin/users`),
+        adminFetch(`${API_BASE}/admin/transactions`),
+        adminFetch(`${API_BASE}/admin/calls`),
+        adminFetch(`${API_BASE}/admin/coin-packs`),
+        adminFetch(`${API_BASE}/admin/payouts`),
+        adminFetch(`${API_BASE}/admin/revenue-summary?${revParams.toString()}`),
+        adminFetch(`${API_BASE}/admin/reports`),
+        adminFetch(`${API_BASE}/admin/push-logs`),
+      ]);
+
       // 1. Overview Stats & Recent Activity
-      const ovRes = await adminFetch(`${API_BASE}/admin/overview`);
       if (ovRes.ok) {
         const d = await ovRes.json();
         if (d.data) {
@@ -513,7 +544,6 @@ export default function App() {
       }
 
       // 2. Settings
-      const setRes = await fetch(`${API_BASE}/admin/settings`);
       if (setRes.ok) {
         const s = await setRes.json();
         if (s.settings) {
@@ -524,73 +554,60 @@ export default function App() {
       }
 
       // 3. Pending Creator Applications
-      const pendRes = await fetch(`${API_BASE}/admin/creators/pending`);
       if (pendRes.ok) {
         const p = await pendRes.json();
         setPendingApps(p.data || []);
       }
 
       // 4. All Creators
-      const crRes = await fetch(`${API_BASE}/admin/creators`);
       if (crRes.ok) {
         const c = await crRes.json();
         setCreatorsList(c.data || []);
       }
 
       // 5. Users List
-      const uRes = await fetch(`${API_BASE}/admin/users`);
       if (uRes.ok) {
         const u = await uRes.json();
         setUsersList(u.data || []);
       }
 
       // 6. Transactions
-      const txRes = await fetch(`${API_BASE}/admin/transactions`);
       if (txRes.ok) {
         const t = await txRes.json();
         setAllTxns(t.data || []);
       }
 
       // 7. Calls
-      const clRes = await fetch(`${API_BASE}/admin/calls`);
       if (clRes.ok) {
         const cl = await clRes.json();
         setAllCalls(cl.data || []);
       }
 
       // 8. Coin Packs
-      const pkRes = await fetch(`${API_BASE}/admin/coin-packs`);
       if (pkRes.ok) {
         const pk = await pkRes.json();
         setCoinPacks(pk.packs || []);
       }
 
       // 9. Payouts
-      const poRes = await fetch(`${API_BASE}/admin/payouts`);
       if (poRes.ok) {
         const po = await poRes.json();
         setPayouts(po.data || []);
       }
 
       // 10. Revenue Summary
-      const revParams = new URLSearchParams();
-      if (revDateFrom) revParams.set('from', revDateFrom);
-      if (revDateTo) revParams.set('to', revDateTo);
-      const revRes = await fetch(`${API_BASE}/admin/revenue-summary?${revParams.toString()}`);
       if (revRes.ok) {
         const rv = await revRes.json();
         if (rv.summary) setRevenueSummary(rv.summary);
       }
 
       // 11. Safety Reports
-      const repRes = await fetch(`${API_BASE}/admin/reports`);
       if (repRes.ok) {
         const rp = await repRes.json();
         setReports(rp.data || []);
       }
 
       // 12. Push Logs
-      const pushRes = await fetch(`${API_BASE}/admin/push-logs`);
       if (pushRes.ok) {
         const pl = await pushRes.json();
         setPushLogs(pl.data || []);
