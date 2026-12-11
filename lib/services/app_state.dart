@@ -747,6 +747,7 @@ class AppState extends ChangeNotifier {
     CallNotificationService.instance.registerTokenForUser(userId);
     loadNotificationPrefs();
     refreshUnreadNotifications();
+    if (email != null && email.isNotEmpty) _userEmail = email;
     if (name != null && name.isNotEmpty) _userName = name;
     if (phone != null && phone.isNotEmpty) _userPhone = phone;
     if (profile != null) restoreUserProfileFromDb(profile);
@@ -871,6 +872,7 @@ class AppState extends ChangeNotifier {
     _backendUserId = null;
     _isCreator = false;
     _userName = '';
+    _userEmail = '';
     _userPhone = '';
     _userCity = '';
     _userBio = '';
@@ -1137,6 +1139,8 @@ class AppState extends ChangeNotifier {
   String get userName => _userProfile.name.isNotEmpty ? _userProfile.name : (_userName.isNotEmpty ? _userName : 'User');
   String _userPhone = '';
   String get userPhone => _userPhone;
+  String _userEmail = '';
+  String get userEmail => _userEmail;
   String _userCity = '';
   String get userCity => _userProfile.city.isNotEmpty
       ? '${_userProfile.city}${_userProfile.state.isNotEmpty ? ', ${_userProfile.state}' : ''}'

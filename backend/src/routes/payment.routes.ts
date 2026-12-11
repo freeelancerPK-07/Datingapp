@@ -286,6 +286,45 @@ paymentRouter.post('/orders', async (req: Request, res: Response) => {
 });
 
 /**
+ * GET /api/v1/payments/orders/:orderId
+ * Return current status of a Razorpay order owned by the authenticated user.
+ */
+paymentRouter.get('/orders/:orderId', async (req: Request, res: Response) => {
+  try {
+    const userId = extractBearerUserId(req);
+    if (!userId) {
+      return res.status(401).json({ success: false, error: 'Authentication required' });
+    }
+
+    const orderId = String(req.params.orderId || '').trim();
+    if (!orderId) {
+      return res.status(404).json({ success: false, error: 'Order not found' });
+    }
+
+    const payment = await prisma.payment.findUnique({
+      where: { razorpayOrderId: orderId },
+    });
+
+    if (!payment || payment.userId !== userId) {
+      return res.status(404).json({ success: false, error: 'Order not found' });
+    }
+
+    const wallet = await prisma.wallet.findUnique({
+      where: { userId },
+    });
+
+    return res.json({
+      success: true,
+      status: payment.status,
+      razorpayPaymentId: payment.razorpayPaymentId,
+      balance: wallet?.balance ?? 0,
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
  * POST /api/v1/payments/verify
  * Verify Razorpay Checkout HMAC SHA256 signature and settle idempotently.
  */

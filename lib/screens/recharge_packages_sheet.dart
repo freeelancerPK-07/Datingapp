@@ -26,9 +26,61 @@ class RechargePackagesSheet extends StatefulWidget {
   State<RechargePackagesSheet> createState() => _RechargePackagesSheetState();
 }
 
+class _DisplayCoinPack {
+  final String id;
+  final int coins;
+  final int priceInr;
+  final String? tag;
+
+  const _DisplayCoinPack({
+    required this.id,
+    required this.coins,
+    required this.priceInr,
+    this.tag,
+  });
+}
+
 class _RechargePackagesSheetState extends State<RechargePackagesSheet> {
-  CoinPackage _selectedPackage = kCoinPackages[2]; // Default 400 (Popular)
+  int _selectedIndex = 2; // Default 3rd pack (Popular) when available
   bool _isProcessing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ensureCoinPacksLoaded();
+  }
+
+  Future<void> _ensureCoinPacksLoaded() async {
+    final appState = AppState.instance;
+    if (appState.coinPacks.isNotEmpty) return;
+    await appState.loadAppConfig();
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  List<_DisplayCoinPack> _resolveDisplayPacks() {
+    final livePacks = AppState.instance.coinPacks;
+    if (livePacks.isNotEmpty) {
+      return livePacks.map((p) {
+        final bonus = (p['bonusLabel']?.toString() ?? '').trim();
+        return _DisplayCoinPack(
+          id: p['id']?.toString() ?? '',
+          coins: (p['coins'] as num?)?.toInt() ?? 0,
+          priceInr: (p['priceInr'] as num?)?.toInt() ?? 0,
+          tag: bonus.isNotEmpty ? bonus : null,
+        );
+      }).toList();
+    }
+    // Offline display fallback only
+    return kCoinPackages
+        .map((p) => _DisplayCoinPack(
+              id: '',
+              coins: p.coins,
+              priceInr: p.priceInr,
+              tag: p.tag,
+            ))
+        .toList();
+  }
 
   Future<void> _startRazorpayCheckout() async {
     if (_isProcessing) return;
@@ -54,16 +106,10 @@ class _RechargePackagesSheetState extends State<RechargePackagesSheet> {
       await appState.loadAppConfig();
     }
 
-    Map<String, dynamic>? matchedPack;
-    for (final p in appState.coinPacks) {
-      final coins = (p['coins'] as num?)?.toInt() ?? 0;
-      if (coins == _selectedPackage.coins) {
-        matchedPack = p;
-        break;
-      }
-    }
-
-    final packId = matchedPack?['id']?.toString() ?? '';
+    final packs = _resolveDisplayPacks();
+    final safeIndex = _selectedIndex.clamp(0, packs.length - 1);
+    final selectedPack = packs[safeIndex];
+    final packId = selectedPack.id;
     if (packId.isEmpty) {
       if (!mounted) return;
       setState(() => _isProcessing = false);
@@ -81,7 +127,7 @@ class _RechargePackagesSheetState extends State<RechargePackagesSheet> {
 
     final result = await RazorpayService.startPayment(
       packId: packId,
-      description: '${_selectedPackage.coins} LinkUp Coins (₹${_selectedPackage.priceInr})',
+      description: '${selectedPack.coins} LinkUp Coins (₹${selectedPack.priceInr})',
     );
 
     if (!mounted) return;
@@ -96,8 +142,14 @@ class _RechargePackagesSheetState extends State<RechargePackagesSheet> {
           status: result.success
               ? PaymentResultStatus.success
               : PaymentResultStatus.failed,
-          package: _selectedPackage,
-          transactionId: 'RPAY-${DateTime.now().millisecondsSinceEpoch}',
+          package: CoinPackage(
+            coins: selectedPack.coins,
+            priceInr: selectedPack.priceInr,
+            tag: selectedPack.tag,
+          ),
+          transactionId: result.razorpayPaymentId ??
+              result.razorpayOrderId ??
+              'RPAY-${DateTime.now().millisecondsSinceEpoch}',
           paymentMethod: 'Razorpay Checkout',
           statusMessage: result.message,
           onReturn: result.success ? widget.onPaymentSuccess : null,
@@ -110,6 +162,11 @@ class _RechargePackagesSheetState extends State<RechargePackagesSheet> {
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     final bottomPadding = MediaQuery.of(context).padding.bottom;
+    final displayPacks = _resolveDisplayPacks();
+    final safeSelectedIndex = displayPacks.isEmpty
+        ? 0
+        : _selectedIndex.clamp(0, displayPacks.length - 1);
+    final selectedPack = displayPacks[safeSelectedIndex];
 
     return Container(
       decoration: const BoxDecoration(
@@ -191,11 +248,11 @@ class _RechargePackagesSheetState extends State<RechargePackagesSheet> {
 
           const SizedBox(height: 16),
 
-          // 6 Fixed Packages Grid (200 to 700 Coins)
+          // Coin Packages Grid
           GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            itemCount: kCoinPackages.length,
+            itemCount: displayPacks.length,
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 2,
               childAspectRatio: 2.1,
@@ -203,14 +260,14 @@ class _RechargePackagesSheetState extends State<RechargePackagesSheet> {
               mainAxisSpacing: 10,
             ),
             itemBuilder: (context, index) {
-              final pkg = kCoinPackages[index];
-              final isSelected = _selectedPackage.coins == pkg.coins;
+              final pkg = displayPacks[index];
+              final isSelected = safeSelectedIndex == index;
 
               return InkWell(
                 borderRadius: BorderRadius.circular(16),
                 onTap: () {
                   HapticFeedback.selectionClick();
-                  setState(() => _selectedPackage = pkg);
+                  setState(() => _selectedIndex = index);
                 },
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -369,7 +426,7 @@ class _RechargePackagesSheetState extends State<RechargePackagesSheet> {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Text(
-                            'Continue to Pay ₹${_selectedPackage.priceInr}',
+                            'Continue to Pay ₹${selectedPack.priceInr}',
                             style: GoogleFonts.plusJakartaSans(
                               fontSize: 15,
                               fontWeight: FontWeight.w800,

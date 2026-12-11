@@ -8,11 +8,15 @@ class RazorpayPaymentResult {
   final bool success;
   final String? message;
   final int? balance;
+  final String? razorpayPaymentId;
+  final String? razorpayOrderId;
 
   const RazorpayPaymentResult({
     required this.success,
     this.message,
     this.balance,
+    this.razorpayPaymentId,
+    this.razorpayOrderId,
   });
 }
 
@@ -54,33 +58,53 @@ class RazorpayService {
     }
 
     razorpay.on(Razorpay.EVENT_PAYMENT_SUCCESS, (PaymentSuccessResponse response) async {
+      final effectiveOrderId = response.orderId ?? orderId;
+      final paymentId = response.paymentId;
       try {
         final verifyRes = await ApiService.instance.verifyPayment(
-          razorpayOrderId: response.orderId ?? orderId,
-          razorpayPaymentId: response.paymentId ?? '',
+          razorpayOrderId: effectiveOrderId,
+          razorpayPaymentId: paymentId ?? '',
           razorpaySignature: response.signature ?? '',
         );
-        cleanup();
         if (verifyRes['success'] == true) {
+          cleanup();
           await AppState.instance.syncWalletFromBackend();
           completer.complete(
             RazorpayPaymentResult(
               success: true,
               message: 'Payment verified!',
               balance: (verifyRes['balance'] as num?)?.toInt(),
+              razorpayPaymentId: paymentId,
+              razorpayOrderId: effectiveOrderId,
             ),
           );
+        } else if (verifyRes['networkError'] == true) {
+          final polled = await _pollOrderStatusUntilSettled(
+            effectiveOrderId,
+            paymentId,
+            fallbackError: verifyRes['error']?.toString(),
+          );
+          cleanup();
+          completer.complete(polled);
         } else {
+          cleanup();
           completer.complete(
             RazorpayPaymentResult(
               success: false,
               message: verifyRes['error']?.toString() ?? 'Payment verification failed',
+              razorpayPaymentId: paymentId,
+              razorpayOrderId: effectiveOrderId,
             ),
           );
         }
       } catch (e) {
+        final polled = await _pollOrderStatusUntilSettled(
+          effectiveOrderId,
+          paymentId,
+          fallbackError: e.toString(),
+        );
         cleanup();
-        completer.complete(RazorpayPaymentResult(success: false, message: e.toString()));
+        completer.complete(polled);
       }
     });
 
@@ -90,6 +114,7 @@ class RazorpayService {
         RazorpayPaymentResult(
           success: false,
           message: response.message ?? 'Payment cancelled or failed',
+          razorpayOrderId: orderId,
         ),
       );
     });
@@ -108,7 +133,7 @@ class RazorpayService {
       'description': description,
       'prefill': {
         'contact': AppState.instance.userPhone,
-        'email': '',
+        'email': AppState.instance.userEmail,
       },
       'theme': {'color': '#007A78'},
     };
@@ -121,5 +146,37 @@ class RazorpayService {
     }
 
     return completer.future;
+  }
+
+  static Future<RazorpayPaymentResult> _pollOrderStatusUntilSettled(
+    String orderId,
+    String? paymentId, {
+    String? fallbackError,
+  }) async {
+    for (int attempt = 0; attempt < 3; attempt++) {
+      await Future.delayed(const Duration(seconds: 2));
+      try {
+        final statusRes = await ApiService.instance.getPaymentOrderStatus(orderId);
+        if (statusRes['success'] == true &&
+            statusRes['status']?.toString().toUpperCase() == 'PAID') {
+          await AppState.instance.syncWalletFromBackend();
+          return RazorpayPaymentResult(
+            success: true,
+            message: 'Payment verified!',
+            balance: (statusRes['balance'] as num?)?.toInt(),
+            razorpayPaymentId: statusRes['razorpayPaymentId']?.toString() ?? paymentId,
+            razorpayOrderId: orderId,
+          );
+        }
+      } catch (_) {
+        // Ignore transient polling errors and retry up to 3 attempts.
+      }
+    }
+    return RazorpayPaymentResult(
+      success: false,
+      message: fallbackError ?? 'Payment verification failed',
+      razorpayPaymentId: paymentId,
+      razorpayOrderId: orderId,
+    );
   }
 }

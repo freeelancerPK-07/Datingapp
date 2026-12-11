@@ -749,7 +749,9 @@ class _WalletScreenState extends State<WalletScreen> {
               ? PaymentResultStatus.success
               : PaymentResultStatus.failed,
           package: CoinPackage(coins: coins, priceInr: priceInr),
-          transactionId: 'RPAY-${DateTime.now().millisecondsSinceEpoch}',
+          transactionId: result.razorpayPaymentId ??
+              result.razorpayOrderId ??
+              'RPAY-${DateTime.now().millisecondsSinceEpoch}',
           paymentMethod: 'Razorpay Checkout',
           statusMessage: result.message,
         ),

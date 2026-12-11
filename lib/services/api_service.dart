@@ -865,6 +865,19 @@ class ApiService {
       return _safeJsonMap(res);
     } catch (e) {
       _log('[ApiService] verifyPayment error: $e');
+      return {'success': false, 'error': e.toString(), 'networkError': true};
+    }
+  }
+
+  Future<Map<String, dynamic>> getPaymentOrderStatus(String orderId) async {
+    try {
+      final res = await http.get(
+        Uri.parse('$baseUrl/payments/orders/${Uri.encodeComponent(orderId)}'),
+        headers: _headers,
+      ).timeout(const Duration(seconds: 10));
+      return _safeJsonMap(res);
+    } catch (e) {
+      _log('[ApiService] getPaymentOrderStatus error: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
