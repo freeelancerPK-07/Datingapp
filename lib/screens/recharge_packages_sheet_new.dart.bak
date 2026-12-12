@@ -1,0 +1,530 @@
+﻿import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:razorpay_flutter/razorpay_flutter.dart';
+import 'package:version1/constants/svg_assets.dart';
+import 'package:version1/models/wallet_model.dart';
+import 'package:version1/screens/payment_result_screen.dart';
+import 'package:version1/services/app_state.dart';
+import 'package:version1/services/api_service.dart';
+import 'package:version1/widgets/coin_icon.dart';
+
+class RechargePackagesSheet extends StatefulWidget {
+  final VoidCallback? onPaymentSuccess;
+
+  const RechargePackagesSheet({super.key, this.onPaymentSuccess});
+
+  static Future<void> show(BuildContext context, {VoidCallback? onPaymentSuccess}) {
+    return showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => RechargePackagesSheet(onPaymentSuccess: onPaymentSuccess),
+    );
+  }
+
+  @override
+  State<RechargePackagesSheet> createState() => _RechargePackagesSheetState();
+}
+
+class _RechargePackagesSheetState extends State<RechargePackagesSheet> {
+  List<Map<String, dynamic>> _coinPacks = [];
+  Map<String, dynamic>? _selectedPack;
+  bool _isLoadingPacks = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCoinPacks();
+  }
+
+  Future<void> _loadCoinPacks() async {
+    final packs = AppState.instance.coinPacks;
+    if (mounted) {
+      setState(() {
+        _coinPacks = packs;
+        _isLoadingPacks = false;
+      });
+    }
+  }
+
+  void _openCheckoutSheet(Map<String, dynamic> pack) {
+    final packId = pack['id'] as String?;
+    if (packId == null || packId.isEmpty) {
+      _showError('Selected package does not have a valid package ID');
+      return;
+    }
+
+    setState(() {
+      _selectedPack = pack;
+    });
+
+    _fetchPaymentOrder(packId).then((order) async {
+      if (!mounted) return;
+
+      if (order['success'] == true &&
+          order['orderId'] != null &&
+          order['amountPaise'] != null) {
+        // Create payment order and open Razorpay checkout
+        await _openRazorpayCheckout(
+          keyId: order['keyId'] as String,
+          orderId: order['orderId'] as String,
+          amountPaise: order['amountPaise'] as int,
+          package: _selectedPack!,
+        );
+      } else {
+        if (!mounted) return;
+        _showError(order['error'] ?? 'Failed to create payment order');
+      }
+    }).catchError((e) {
+      if (!mounted) return;
+      _showError(e.toString());
+    });
+  }
+
+  Future<Map<String, dynamic>> _fetchPaymentOrder(String packId) async {
+    final res = await ApiService.instance.createPaymentOrder(packId: packId);
+    return {
+      'success': res['success'] ?? false,
+      'keyId': res['keyId'] ?? '',
+      'orderId': res['orderId'] ?? '',
+      'amountPaise': res['amountPaise'] ?? 0,
+      'error': res['error'] ?? '',
+    };
+  }
+
+  void _showError(String message) {
+    setState(() {});
+    Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final bottomPadding = MediaQuery.of(context).padding.bottom;
+
+    // Handle loading state
+    if (_isLoadingPacks) {
+      return _buildLoadingBuilder(context, bottomInset, bottomPadding);
+    }
+
+    // Handle empty packages (after loading completes)
+    if (_coinPacks.isEmpty) {
+      return _buildEmptyBuilder(context, bottomInset, bottomPadding);
+    }
+
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(context).size.height * 0.9,
+          ),
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(20, 14, 20, bottomPadding + bottomInset + 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Drag handle
+                Center(
+                  child: Container(
+                    width: 44,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE5E7EB),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                // Header Row
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const CoinIcon(size: 24),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Recharge Coins',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w900,
+                                  color: LinkUpTheme.darkSlate,
+                                  letterSpacing: -0.4,
+                                ),
+                              ),
+                              const SizedBox(
+                                width: 0,
+                                height: 0,
+                                child: Text('Recharge Diamonds', style: TextStyle(fontSize: 0)),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            'Exchange INR for LinkUp Coins (Single Currency)',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 12,
+                              color: const Color(0xFF6B7280),
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded, color: Color(0xFF6B7280)),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 16),
+
+                // Database-provided packages grid
+                GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: _coinPacks.length,
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    childAspectRatio: 2.1,
+                    crossAxisSpacing: 12,
+                    mainAxisSpacing: 10,
+                  ),
+                  itemBuilder: (context, index) {
+                    final pack = _coinPacks[index];
+                    final isSelected =
+                        _selectedPack != null &&
+                            _selectedPack!['coins'] == pack['coins'] &&
+                                _selectedPack!['priceInr'] == pack['priceInr'];
+
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: () => _openCheckoutSheet(pack),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? const Color(0xFFF0FAF8)
+                              : Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: isSelected ? LinkUpTheme.primaryTeal : const Color(0xFFE5E7EB),
+                            width: isSelected ? 2.0 : 1.0,
+                          ),
+                          boxShadow: isSelected
+                              ? [
+                                  BoxShadow(
+                                    color: LinkUpTheme.primaryTeal.withValues(alpha: 0.12),
+                                    blurRadius: 10,
+                                    offset: const Offset(0, 3),
+                                  )
+                                ]
+                              : null,
+                        ),
+                        child: Stack(
+                          children: [
+                            // Package Details
+                            Row(
+                              children: [
+                                const CoinIcon(size: 26),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        '${pack['coins']}',
+                                        style: GoogleFonts.plusJakartaSans(
+                                          fontSize: 17,
+                                          fontWeight: FontWeight.w900,
+                                          color: isSelected
+                                              ? LinkUpTheme.primaryTeal
+                                              : LinkUpTheme.darkSlate,
+                                        ),
+                                      ),
+                                      Text(
+                                        'â‚¹${pack['priceInr']}',
+                                        style: GoogleFonts.plusJakartaSans(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          color: const Color(0xFF6B7280),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Icon(
+                                  isSelected
+                                      ? Icons.check_circle_rounded
+                                      : Icons.radio_button_off_rounded,
+                                  color: isSelected ? LinkUpTheme.primaryTeal : const Color(0xFFD1D5DB),
+                                  size: 18,
+                                ),
+                              ],
+                            ),
+
+                            // Badge (Popular / Best Value / VIP)
+                            if (pack['bonusLabel'] != null)
+                              Positioned(
+                                top: 0,
+                                right: 0,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    gradient: const LinearGradient(
+                                      colors: [Color(0xFFF59E0B), Color(0xFFD97706)],
+                                    ),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    pack['bonusLabel']!,
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 8,
+                                      fontWeight: FontWeight.w800,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+
+                const SizedBox(height: 14),
+
+                // Safe RBI Protected Note
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF9FAFB),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFE5E7EB)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.security_rounded, size: 16, color: Color(0xFF10B981)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Instant Delivery â€¢ Razorpay Secured â€¢ Official 100% Coins Policy',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF4B5563),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 16),
+
+                // Continue to Payment Button
+                SizedBox(
+                  width: double.infinity,
+                  height: 52,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinkUpTheme.buttonGradient,
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: [
+                        BoxShadow(
+                          color: LinkUpTheme.primaryTeal.withValues(alpha: 0.35),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: ElevatedButton(
+                      key: const ValueKey('continue_payment_btn'),
+                      onPressed: _selectedPack == null
+                          ? null
+                          : () => _openCheckoutSheet(_selectedPack!),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.transparent,
+                        shadowColor: Colors.transparent,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            'Continue to Pay â‚¹${_selectedPack!['priceInr']}',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          const Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 18),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLoadingBuilder(
+      BuildContext context, double bottomInset, double bottomPadding) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.9,
+        ),
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(20, 14, 20, bottomPadding + bottomInset + 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 44,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Color(0xFFE5E7EB),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Center(
+                child: CircularProgressIndicator(),
+              ),
+              const SizedBox(height: 32),
+              Text(
+                'Loading Coin Packages',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: LinkUpTheme.darkSlate,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Fetching available coin packages from server...',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 13,
+                  color: const Color(0xFF6B7280),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyBuilder(
+      BuildContext context, double bottomInset, double bottomPadding) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.9,
+        ),
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(20, 14, 20, bottomPadding + bottomInset + 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 44,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Color(0xFFE5E7EB),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Icon(
+                Icons.remove_shopping_cart,
+                size: 48,
+                color: const Color(0xFFE5E7EB),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'No Packages Available',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w900,
+                  color: LinkUpTheme.darkSlate,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Coin packages are currently unavailable.',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 14,
+                  color: const Color(0xFF6B7280),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Original _RazorpayCheckoutModal (real integration, replaces simulated Future.delayed)
+// -----------------------------------------------------------------------------
+class _RazorpayCheckoutModal extends StatefulWidget {
+  final String keyId;
+  final String orderId;
+  final int amountPaise;
+  final Map<String, dynamic> package;
+  final Function(String txnId) onSuccess;
+  final Function(String error) onError;
+
+  const _RazorpayCheckoutModal({
+    required this.keyId,
+    required this.orderId,
+    required this.amountPaise,
+    required this.package,
+    required this.onSuccess,
+    required this.onError,
