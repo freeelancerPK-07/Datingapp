@@ -1066,23 +1066,33 @@ class AppState extends ChangeNotifier {
     await syncTransactionsFromBackend();
   }
 
-  Future<void> syncTransactionsFromBackend() async {
+  Future<void> syncTransactionsFromBackend({String period = 'all'}) async {
     if (_backendUserId == null || _backendUserId!.isEmpty) return;
     try {
-      final rows = await ApiService.instance.fetchWalletTransactions(userId: _backendUserId);
-      if (rows.isEmpty && _transactions.isNotEmpty) {
-        return;
-      }
+      final rows = await ApiService.instance.fetchWalletTransactions(
+        userId: _backendUserId,
+        period: period,
+      );
       final parsed = rows.map((m) {
         final rawType = (m['type']?.toString() ?? '').toUpperCase();
         final rawCoins = (m['coins'] as num?)?.toInt() ?? 0;
         final isCredit = rawType == 'PURCHASE' ||
             rawType == 'CREATOR_EARNING' ||
+            rawType == 'CREATOR_CREDIT' ||
             rawType == 'REFUND' ||
-            (rawCoins > 0 && rawType != 'CALL_DEDUCTION' && rawType != 'WITHDRAWAL');
+            (rawCoins > 0 &&
+                rawType != 'CALL_DEDUCTION' &&
+                rawType != 'CALL_DEBIT' &&
+                rawType != 'WITHDRAWAL' &&
+                rawType != 'WITHDRAW_HOLD' &&
+                rawType != 'COMMISSION' &&
+                rawType != 'CREATOR_FEE');
         TransactionType txType;
         switch (rawType) {
           case 'CALL_DEDUCTION':
+          case 'CALL_DEBIT':
+          case 'COMMISSION':
+          case 'CREATOR_FEE':
             txType = TransactionType.callUsage;
             break;
           case 'PHOTO_PURCHASE':
@@ -1092,11 +1102,16 @@ class AppState extends ChangeNotifier {
             txType = TransactionType.refund;
             break;
           case 'SESSION_HOLD':
+          case 'WITHDRAW_HOLD':
             txType = TransactionType.sessionHold;
             break;
+          case 'CREATOR_CREDIT':
+          case 'CREATOR_EARNING':
+          case 'PURCHASE':
           default:
             txType = TransactionType.purchase;
         }
+        final rawTs = DateTime.tryParse(m['createdAt']?.toString() ?? '');
         return WalletTransaction(
           id: m['id']?.toString() ?? '',
           description: m['description']?.toString() ?? rawType,
@@ -1105,7 +1120,7 @@ class AppState extends ChangeNotifier {
           isCredit: isCredit,
           type: txType,
           status: m['status']?.toString() ?? 'Completed',
-          timestamp: DateTime.tryParse(m['createdAt']?.toString() ?? '') ?? DateTime.now(),
+          timestamp: (rawTs ?? DateTime.now()).toLocal(),
         );
       }).toList();
       _transactions

@@ -212,7 +212,7 @@ class CallNotificationService {
     final deepLink = data['deepLink']?.toString() ?? '';
 
     if (type == 'CALL_MISSED' || deepLink == 'missed_call') {
-      nav.push(MaterialPageRoute(builder: (_) => const LikedSavedScreen(initialTabIndex: 2)));
+      nav.push(MaterialPageRoute(builder: (_) => const LikedSavedScreen(initialTabIndex: 1)));
     } else if (deepLink == 'creator_calls' || type == 'CALL_REQUEST') {
       nav.push(MaterialPageRoute(builder: (_) => const CreatorStudioScreen(initialTabIndex: 0)));
     } else if (type == 'PAYOUT_PAID' || type == 'PAYOUT_REJECTED' || deepLink == 'creator_payouts') {
@@ -226,7 +226,7 @@ class CallNotificationService {
           MaterialPageRoute(builder: (_) => UserDatingProfileScreen(fan: {'userId': fanId})),
         );
       } else {
-        nav.push(MaterialPageRoute(builder: (_) => const LikedSavedScreen(initialTabIndex: 2)));
+        nav.push(MaterialPageRoute(builder: (_) => const LikedSavedScreen(initialTabIndex: 1)));
       }
     } else if (type == 'CREATOR_ONLINE' || deepLink == 'creator_detail') {
       final creatorId = data['creatorId']?.toString() ?? '';
@@ -234,10 +234,10 @@ class CallNotificationService {
       if (matches.isNotEmpty) {
         nav.push(MaterialPageRoute(builder: (_) => CreatorDetailScreen(creator: matches.first)));
       } else {
-        nav.push(MaterialPageRoute(builder: (_) => const LikedSavedScreen(initialTabIndex: 2)));
+        nav.push(MaterialPageRoute(builder: (_) => const LikedSavedScreen(initialTabIndex: 1)));
       }
     } else {
-      nav.push(MaterialPageRoute(builder: (_) => const LikedSavedScreen(initialTabIndex: 2)));
+      nav.push(MaterialPageRoute(builder: (_) => const LikedSavedScreen(initialTabIndex: 1)));
     }
   }
 

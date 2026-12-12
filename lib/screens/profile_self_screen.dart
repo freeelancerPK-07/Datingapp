@@ -1984,7 +1984,7 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
                     ),
                   ),
                   subtitle: Text(
-                    'Calls, followers, likes & quiet hours',
+                    'Calls, likes & quiet hours',
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 11.5,
                       color: const Color(0xFF6B7280),

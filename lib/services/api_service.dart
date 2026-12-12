@@ -315,13 +315,20 @@ class ApiService {
     return null;
   }
 
-  Future<List<Map<String, dynamic>>> fetchWalletTransactions({String? userId}) async {
+  Future<List<Map<String, dynamic>>> fetchWalletTransactions({
+    String? userId,
+    String period = 'all',
+    int limit = 200,
+  }) async {
     try {
       final effectiveUid = (userId != null && userId.isNotEmpty) ? userId : _currentUserId;
-      final uri = (effectiveUid != null && effectiveUid.isNotEmpty)
-          ? Uri.parse('$baseUrl/wallet/transactions?userId=$effectiveUid')
-          : Uri.parse('$baseUrl/wallet/transactions');
-      final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 8));
+      final params = <String, String>{
+        'period': period,
+        'limit': '$limit',
+        if (effectiveUid != null && effectiveUid.isNotEmpty) 'userId': effectiveUid,
+      };
+      final uri = Uri.parse('$baseUrl/wallet/transactions').replace(queryParameters: params);
+      final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 15));
       if (res.statusCode == 200) {
         final decoded = _safeJsonMap(res);
         final rawList = decoded['data'] ?? decoded['transactions'];
@@ -331,6 +338,8 @@ class ApiService {
               .map((e) => Map<String, dynamic>.from(e))
               .toList();
         }
+      } else {
+        _log('[ApiService] fetchWalletTransactions HTTP ${res.statusCode}');
       }
     } catch (e) {
       _log('[ApiService] fetchWalletTransactions error: $e');

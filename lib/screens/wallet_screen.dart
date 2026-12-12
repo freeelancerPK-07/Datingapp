@@ -81,60 +81,6 @@ class _WalletScreenState extends State<WalletScreen> {
     );
   }
 
-  void _showLockedInfoSheet() {
-    HapticFeedback.lightImpact();
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE5E7EB),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                const Icon(Icons.lock_rounded, color: Color(0xFFF59E0B), size: 24),
-                const SizedBox(width: 8),
-                Text(
-                  'Locked Session Escrow',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: LinkUpTheme.darkSlate,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'When you book a creator session (Video Call, Voice Call, or Paid Media), the required Coins are safely locked in escrow until the session begins.\n\nIf the creator declines or the 30-second timeout occurs, 100% of your Coins are instantly refunded to your Available Balance.',
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 13,
-                height: 1.5,
-                color: const Color(0xFF4B5563),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final appState = AppState.instance;
@@ -157,7 +103,10 @@ class _WalletScreenState extends State<WalletScreen> {
           if (_typeFilter == 'Purchases' && txn.type != TransactionType.purchase) {
             return false;
           }
-          if (_typeFilter == 'Session Holds' && txn.type != TransactionType.sessionHold) {
+          if (_typeFilter == 'Calls' && txn.type != TransactionType.callUsage) {
+            return false;
+          }
+          if (_typeFilter == 'Holds' && txn.type != TransactionType.sessionHold) {
             return false;
           }
           if (_typeFilter == 'Refunds' && txn.type != TransactionType.refund) {
@@ -617,64 +566,32 @@ class _WalletScreenState extends State<WalletScreen> {
     );
   }
 
-  // 2. Action Buttons (+ Add Coins / Hold & Refund)
+  // 2. Action Button (+ Add Coins)
   Widget _buildActionButtons(BuildContext context) {
-    return Row(
-      children: [
-        // Add Coins Button
-        Expanded(
-          child: SizedBox(
-            height: 48,
-            child: ElevatedButton.icon(
-              key: const ValueKey('wallet_recharge_button'),
-              onPressed: () {
-                HapticFeedback.lightImpact();
-                RechargePackagesSheet.show(context);
-              },
-              icon: const Icon(Icons.add_circle_outline_rounded, color: Colors.white, size: 18),
-              label: Text(
-                'Add Coins',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                ),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: LinkUpTheme.primaryTeal,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                elevation: 0,
-              ),
-            ),
+    return SizedBox(
+      width: double.infinity,
+      height: 48,
+      child: ElevatedButton.icon(
+        key: const ValueKey('wallet_recharge_button'),
+        onPressed: () {
+          HapticFeedback.lightImpact();
+          RechargePackagesSheet.show(context);
+        },
+        icon: const Icon(Icons.add_circle_outline_rounded, color: Colors.white, size: 18),
+        label: Text(
+          'Add Coins',
+          style: GoogleFonts.plusJakartaSans(
+            fontSize: 14,
+            fontWeight: FontWeight.w800,
+            color: Colors.white,
           ),
         ),
-
-        const SizedBox(width: 10),
-
-        // Hold / Refund History Button
-        Expanded(
-          child: SizedBox(
-            height: 48,
-            child: OutlinedButton.icon(
-              onPressed: _showLockedInfoSheet,
-              icon: const Icon(Icons.sync_alt_rounded, color: LinkUpTheme.darkSlate, size: 18),
-              label: Text(
-                'Hold / Refund',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                  color: LinkUpTheme.darkSlate,
-                ),
-              ),
-              style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: Color(0xFFE5E7EB), width: 1.2),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                backgroundColor: Colors.white,
-              ),
-            ),
-          ),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: LinkUpTheme.primaryTeal,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          elevation: 0,
         ),
-      ],
+      ),
     );
   }
 
@@ -1020,6 +937,10 @@ class _WalletScreenState extends State<WalletScreen> {
               onTap: () {
                 HapticFeedback.lightImpact();
                 setState(() => _timeFilter = t);
+                final period = t == 'This Week'
+                    ? 'week'
+                    : (t == 'This Month' ? 'month' : 'all');
+                AppState.instance.syncTransactionsFromBackend(period: period);
               },
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 150),
@@ -1051,7 +972,7 @@ class _WalletScreenState extends State<WalletScreen> {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
-        children: ['All Types', 'Purchases', 'Session Holds', 'Refunds'].map((cat) {
+        children: ['All Types', 'Purchases', 'Calls', 'Refunds', 'Holds'].map((cat) {
           final isSel = _typeFilter == cat;
           return Container(
             margin: const EdgeInsets.only(right: 8),
@@ -1191,7 +1112,7 @@ class _WalletScreenState extends State<WalletScreen> {
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 14,
                   fontWeight: FontWeight.w900,
-                  color: isPurchase || isRefund
+                  color: txn.isCredit
                       ? const Color(0xFF16A34A)
                       : isHold
                           ? const Color(0xFFD97706)

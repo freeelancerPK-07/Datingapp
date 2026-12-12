@@ -812,27 +812,6 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  void _toggleFollow(Map<String, dynamic> creator) {
-    final id = creator['id']?.toString() ?? '';
-    HapticFeedback.lightImpact();
-    AppState.instance.toggleFollowCreator(id);
-    final isFollowing = AppState.instance.isCreatorFollowed(id);
-    setState(() {
-      creator['isFollowing'] = isFollowing;
-      creator['followers'] = AppState.instance.getCreatorFollowerCount(id, initialCount: 0).toString();
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          isFollowing ? 'Connected with ${creator['name']}' : 'Disconnected from ${creator['name']}',
-          style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
-        ),
-        backgroundColor: LinkUpTheme.darkSlate,
-        duration: const Duration(seconds: 1),
-      ),
-    );
-  }
-
   void _toggleSave(Map<String, dynamic> creator) {
     final id = creator['id']?.toString() ?? '';
     HapticFeedback.lightImpact();
@@ -1760,7 +1739,6 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildInstagramStylePost(Map<String, dynamic> creator) {
     final id = creator['id']?.toString() ?? '';
     final bool isLiked = AppState.instance.isCreatorLiked(id) || ((creator['isLiked'] as bool?) ?? false);
-    final bool isFollowing = AppState.instance.isCreatorFollowed(id) || ((creator['isFollowing'] as bool?) ?? false);
     final bool isSaved = AppState.instance.isCreatorSaved(id) || ((creator['isSaved'] as bool?) ?? false);
     final bool isOnline = (creator['isOnline'] as bool?) ?? false;
     final bool isBusy = (creator['isBusy'] as bool?) ?? false;
@@ -1927,30 +1905,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
 
-                // Connect / Following Pill
-                OutlinedButton(
-                  onPressed: () => _toggleFollow(creator),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                    minimumSize: Size.zero,
-                    side: BorderSide(
-                      color: isFollowing ? const Color(0xFFE5E7EB) : LinkUpTheme.primaryTeal,
-                      width: 1.2,
-                    ),
-                    backgroundColor: isFollowing ? const Color(0xFFF9FAFB) : Colors.transparent,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                  ),
-                  child: Text(
-                    isFollowing ? 'Following' : 'Connect',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: isFollowing ? const Color(0xFF6B7280) : LinkUpTheme.primaryTeal,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 4),
-
                 IconButton(
                   icon: const Icon(Icons.more_vert_rounded, color: LinkUpTheme.darkSlate, size: 20),
                   padding: EdgeInsets.zero,
@@ -1985,36 +1939,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(),
                 ),
-                const SizedBox(width: 14),
-
-                // "Book Video Call" CTA Button with Vibrant Teal & Mint Gradient
-                GestureDetector(
-                  key: const ValueKey('video_call_btn'),
-                  onTap: () {
-                    HapticFeedback.lightImpact();
-                    CreatorProfileSheet.show(context, creatorModel);
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    decoration: BoxDecoration(
-                      gradient: LinkUpTheme.buttonGradient,
-                      borderRadius: BorderRadius.circular(16),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFF007A78).withValues(alpha: 0.3),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: const Icon(
-                      Icons.videocam_rounded,
-                      color: Colors.white,
-                      size: 20,
-                    ),
-                  ),
-                ),
-
                 const Spacer(),
 
                 // Save Bookmark Button

@@ -918,40 +918,6 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
           ),
         ),
 
-        // Connect / Following Button
-        OutlinedButton(
-          onPressed: () {
-            HapticFeedback.lightImpact();
-            AppState.instance.toggleFollowCreator(widget.creator.id);
-            setState(() {});
-          },
-          style: OutlinedButton.styleFrom(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-            minimumSize: Size.zero,
-            side: BorderSide(
-              color: AppState.instance.isCreatorFollowed(widget.creator.id)
-                  ? const Color(0xFFE5E7EB)
-                  : LinkUpTheme.primaryTeal,
-              width: 1.2,
-            ),
-            backgroundColor: AppState.instance.isCreatorFollowed(widget.creator.id)
-                ? const Color(0xFFF9FAFB)
-                : Colors.transparent,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          ),
-          child: Text(
-            AppState.instance.isCreatorFollowed(widget.creator.id) ? 'Following' : 'Connect',
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: AppState.instance.isCreatorFollowed(widget.creator.id)
-                  ? const Color(0xFF6B7280)
-                  : LinkUpTheme.primaryTeal,
-            ),
-          ),
-        ),
-        const SizedBox(width: 8),
-
         // Rating Chip
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -1073,11 +1039,11 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
       ),
       child: Row(
         children: [
-          // Followers (Real dynamic count based on user connections)
+          // Likes (Real dynamic count)
           Expanded(
             child: _buildStatItem(
-              value: '${AppState.instance.getCreatorFollowerCount(widget.creator.id, initialCount: int.tryParse(widget.creator.followers) ?? 0)}',
-              label: 'Followers',
+              value: '${AppState.instance.getCreatorLikeCount(widget.creator.id, initialCount: widget.creator.likesCount)}',
+              label: 'Likes',
             ),
           ),
           Container(

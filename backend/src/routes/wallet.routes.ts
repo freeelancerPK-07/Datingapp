@@ -131,27 +131,41 @@ walletRouter.post('/recharge', requireAuth, async (req, res) => {
 });
 
 /**
- * GET /api/v1/wallet/transactions?userId=...
+ * GET /api/v1/wallet/transactions?userId=...&period=all|month|week&limit=200
  */
 walletRouter.get('/transactions', requireAuth, async (req, res) => {
   try {
     const userId = (req as any).authUserId as string;
+    const period = String(req.query.period || 'all').toLowerCase();
+    const rawLimit = Number(req.query.limit || 200);
+    const take = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.floor(rawLimit), 1), 500) : 200;
 
     const wallet = await prisma.wallet.findUnique({
       where: { userId },
     });
 
     if (!wallet) {
-      return res.status(404).json({ error: 'Wallet not found' });
+      return res.json({ success: true, data: [], totalCount: 0 });
     }
 
-    const transactions = await prisma.walletTransaction.findMany({
-      where: { walletId: wallet.id },
-      orderBy: { createdAt: 'desc' },
-      take: 50,
-    });
+    const where: Record<string, any> = { walletId: wallet.id };
+    const now = new Date();
+    if (period === 'week') {
+      where.createdAt = { gte: new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000) };
+    } else if (period === 'month') {
+      where.createdAt = { gte: new Date(now.getFullYear(), now.getMonth(), 1) };
+    }
 
-    return res.json({ success: true, data: transactions });
+    const [transactions, totalCount] = await Promise.all([
+      prisma.walletTransaction.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        take,
+      }),
+      prisma.walletTransaction.count({ where }),
+    ]);
+
+    return res.json({ success: true, data: transactions, totalCount });
   } catch (error: any) {
     return res.status(500).json({ error: error.message });
   }

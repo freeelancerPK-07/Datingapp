@@ -25,9 +25,9 @@ class _LikedSavedScreenState extends State<LikedSavedScreen>
   void initState() {
     super.initState();
     _tabController = TabController(
-      length: 3,
+      length: 2,
       vsync: this,
-      initialIndex: widget.initialTabIndex.clamp(0, 2),
+      initialIndex: widget.initialTabIndex.clamp(0, 1),
     );
   }
 
@@ -53,7 +53,6 @@ class _LikedSavedScreenState extends State<LikedSavedScreen>
       animation: appState,
       builder: (context, _) {
         final likedList = appState.likedCreators;
-        final followedList = appState.followedCreators;
 
         return Scaffold(
           backgroundColor: const Color(0xFFF8FEFB),
@@ -68,7 +67,7 @@ class _LikedSavedScreenState extends State<LikedSavedScreen>
               onPressed: () => Navigator.pop(context),
             ),
             title: Text(
-              'Favorites & Following',
+              'Likes & Alerts',
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 18,
                 fontWeight: FontWeight.w900,
@@ -127,16 +126,6 @@ class _LikedSavedScreenState extends State<LikedSavedScreen>
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.people_alt_rounded, size: 16),
-                          const SizedBox(width: 6),
-                          Text('Following (${followedList.length})'),
-                        ],
-                      ),
-                    ),
-                    Tab(
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
                           const Icon(Icons.notifications_rounded, size: 16),
                           const SizedBox(width: 5),
                           Text(
@@ -161,13 +150,6 @@ class _LikedSavedScreenState extends State<LikedSavedScreen>
                 emptyTitle: 'No Liked Profiles Yet',
                 emptySubtitle:
                     'Tap the heart icon on any creator card to save your favorite matches here for quick access.',
-              ),
-              _buildListOrEmpty(
-                creators: followedList,
-                isLikedTab: false,
-                emptyTitle: 'No Following Yet',
-                emptySubtitle:
-                    'Connect with creators to follow their stories and reach them easily anytime.',
               ),
               const NotificationCenterScreen(embedded: true),
             ],
@@ -681,7 +663,7 @@ class _LikedSavedScreenState extends State<LikedSavedScreen>
                               elevation: 0,
                             ),
                             child: Text(
-                              isLikedTab ? 'Connect' : 'Following',
+                              'Call',
                               style: GoogleFonts.plusJakartaSans(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w800,
