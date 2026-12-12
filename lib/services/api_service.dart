@@ -31,7 +31,7 @@ class ApiService {
   };
 
   static const String productionUrl = 'https://linkup-jwzs.onrender.com/api/v1';
-  static const String localUrl = 'http://localhost:5000/api/v1';
+  static const String localUrl = 'http://10.157.167.167:5000/api/v1';
 
   /// Returns appropriate base URL based on platform & connectivity
   String get baseUrl {
@@ -46,19 +46,13 @@ class ApiService {
   /// Instantly binds to the appropriate backend URL based on build environment
   /// and pre-warms the container in the background
   Future<void> probeBackendUrl() async {
-    // Flutter Web debug mode: use local backend; all other builds: production
     if (kIsWeb && !kReleaseMode) {
+      _resolvedBaseUrl = localUrl;
+    } else if (!kReleaseMode) {
       _resolvedBaseUrl = localUrl;
     } else {
       _resolvedBaseUrl = productionUrl;
     }
-    // Fire-and-forget background ping to warm the selected backend immediately
-    unawaited(
-      http
-          .get(Uri.parse('${_resolvedBaseUrl}/creators'))
-          .timeout(const Duration(seconds: 4))
-          .catchError((_) => http.Response('', 500)),
-    );
   }
 
   // ---------------------------------------------------------------------------

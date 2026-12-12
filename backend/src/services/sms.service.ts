@@ -11,7 +11,7 @@ interface Msg91Result {
   error?: string;
 }
 
-const MSG91_BASE_URL = 'https://api.msg91.com/api/v5/widget';
+const MSG91_BASE_URL = 'https://control.msg91.com/api/v5/widget';
 
 async function msg91Request(
   endpoint: string,
@@ -40,8 +40,14 @@ async function msg91Request(
   const data = await response.json() as Msg91Response;
 
   if (!response.ok || data.type?.toLowerCase() !== 'success') {
-    throw new Error('MSG91 request failed');
-  }
+  console.error('[MSG91 ERROR]', {
+    httpStatus: response.status,
+    responseType: data.type,
+    responseMessage: data.message,
+  });
+
+  throw new Error('MSG91 request failed');
+}
 
   return data;
 }
@@ -59,7 +65,7 @@ export async function sendMsg91Otp(
       return { success: false, error: 'Invalid phone number' };
     }
 
-    const data = await msg91Request('sendOtp', { identifier });
+    const data = await msg91Request('sendOtpMobile', { identifier });
 
     if (!data.message) {
       throw new Error('MSG91 did not return a request ID');
@@ -69,12 +75,14 @@ export async function sendMsg91Otp(
       success: true,
       requestId: data.message,
     };
-  } catch {
-    return {
-      success: false,
-      error: 'Unable to send OTP. Please try again.',
-    };
-  }
+  } catch (error) {
+  console.error('[MSG91 OTP ERROR]', error);
+
+  return {
+    success: false,
+    error: 'Unable to send OTP. Please try again.',
+  };
+}
 }
 
 /**
