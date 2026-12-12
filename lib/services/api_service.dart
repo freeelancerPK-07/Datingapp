@@ -139,12 +139,27 @@ class ApiService {
     }
   }
 
-  Future<Map<String, dynamic>> verifyPhoneOtp(String phone, String otp) async {
+  /// Resend phone OTP via MSG91 Widget
+  Future<Map<String, dynamic>> resendPhoneOtp(String requestId) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/auth/phone/resend-otp'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'requestId': requestId}),
+      );
+      return _safeJsonMap(res);
+    } catch (e) {
+      _log('[ApiService] Resend OTP error: $e');
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>> verifyPhoneOtp(String phone, String requestId, String otp) async {
     try {
       final res = await http.post(
         Uri.parse('$baseUrl/auth/phone/verify-otp'),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'phone': phone, 'otp': otp}),
+        body: jsonEncode({'phone': phone, 'requestId': requestId, 'otp': otp}),
       );
       final data = _safeJsonMap(res);
       if (data['success'] == true && data['token'] != null) {
