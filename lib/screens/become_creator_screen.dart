@@ -360,8 +360,8 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
       AppState.instance.syncProfileToBackend();
     }
 
-    // Temporarily paused until Razorpay keys are configured on Render
-    const enableCreatorRazorpayCheckout = bool.fromEnvironment('ENABLE_CREATOR_RAZORPAY', defaultValue: false);
+    // Razorpay checkout enabled by default (override via --dart-define=ENABLE_CREATOR_RAZORPAY=false)
+    const enableCreatorRazorpayCheckout = bool.fromEnvironment('ENABLE_CREATOR_RAZORPAY', defaultValue: true);
     if (enableCreatorRazorpayCheckout) {
       final planKey = _selectedPlan == 'MONTHLY_299' ? 'MONTHLY' : 'YEARLY';
       final planInr = planKey == 'MONTHLY'
@@ -386,6 +386,23 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
           );
         }
         return;
+      }
+      if (mounted) {
+        final paymentId = payRes.razorpayPaymentId?.trim() ?? '';
+        final confirmText = paymentId.isNotEmpty
+            ? 'Payment received ($paymentId). Submitting application...'
+            : 'Payment received. Submitting application...';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              confirmText,
+              style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+            ),
+            backgroundColor: const Color(0xFF16A34A),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 2),
+          ),
+        );
       }
     }
 

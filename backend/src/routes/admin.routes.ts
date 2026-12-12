@@ -208,10 +208,45 @@ adminRouter.get('/creators/pending', async (_req, res) => {
       orderBy: { createdAt: 'desc' },
     });
 
+    const userIds = pending.map((p) => p.userId);
+    const payments = userIds.length
+      ? await prisma.payment.findMany({
+          where: {
+            userId: { in: userIds },
+            type: 'CREATOR_SUBSCRIPTION',
+          },
+          orderBy: { createdAt: 'desc' },
+        })
+      : [];
+
+    const latestPaymentByUser = new Map<string, (typeof payments)[number]>();
+    for (const pay of payments) {
+      if (!latestPaymentByUser.has(pay.userId)) {
+        latestPaymentByUser.set(pay.userId, pay);
+      }
+    }
+
+    const data = pending.map((p) => {
+      const latestPay = latestPaymentByUser.get(p.userId);
+      return {
+        ...p,
+        payment: latestPay
+          ? {
+              status: latestPay.status,
+              plan: latestPay.plan,
+              amountInr: latestPay.amountPaise / 100,
+              razorpayPaymentId: latestPay.razorpayPaymentId,
+              razorpayOrderId: latestPay.razorpayOrderId,
+              paidAt: latestPay.updatedAt,
+            }
+          : null,
+      };
+    });
+
     return res.json({
       success: true,
-      count: pending.length,
-      data: pending,
+      count: data.length,
+      data,
     });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: error.message });

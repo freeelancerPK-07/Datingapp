@@ -7,6 +7,8 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
 import { Server as SocketIOServer } from 'socket.io';
+import { createAdapter } from '@socket.io/redis-adapter';
+import { createClient } from 'redis';
 import { prisma } from './lib/prisma.js';
 import { authRouter } from './routes/auth.routes.js';
 import { profileRouter } from './routes/profile.routes.js';
@@ -243,9 +245,29 @@ io.on('connection', (socket) => {
 
 const PORT = process.env.PORT || 5000;
 
+async function initRedisAdapter() {
+  const redisUrl = (process.env.REDIS_URL || '').trim();
+  if (!redisUrl) {
+    console.log('[SCALE] Single-instance mode (set REDIS_URL to enable multi-instance load balancing).');
+    return;
+  }
+  try {
+    const pubClient = createClient({ url: redisUrl });
+    const subClient = pubClient.duplicate();
+    pubClient.on('error', (err) => console.error('[REDIS PUB ERROR]', err?.message || err));
+    subClient.on('error', (err) => console.error('[REDIS SUB ERROR]', err?.message || err));
+    await Promise.all([pubClient.connect(), subClient.connect()]);
+    io.adapter(createAdapter(pubClient, subClient));
+    console.log('[SCALE] Socket.IO Redis adapter enabled for multi-instance load balancing.');
+  } catch (err: any) {
+    console.error('[SCALE] Redis adapter unavailable, falling back to single-instance adapter:', err?.message || err);
+  }
+}
+
 server.listen(Number(PORT), '0.0.0.0', async () => {
   console.log(`LinkUp Backend Server running on port ${PORT}`);
   assertFirebaseAdminConfigured();
+  await initRedisAdapter();
   try {
     await ensureDefaultCoinPacks();
     await clampExistingCreatorRates();

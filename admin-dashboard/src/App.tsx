@@ -154,6 +154,14 @@ interface CreatorApplication {
   tags: string[];
   subscriptionPlan: string;
   subscriptionPaid: boolean;
+  payment?: {
+    status: string;
+    plan: string | null;
+    amountInr: number;
+    razorpayPaymentId: string | null;
+    razorpayOrderId: string | null;
+    paidAt: string | null;
+  } | null;
   createdAt: string;
   user: {
     email: string | null;
@@ -1694,6 +1702,26 @@ export default function App() {
                                 <p className="text-[11px] text-slate-400 mt-0.5">
                                   Plan: <span className="font-bold text-slate-700">{app.subscriptionPlan}</span> • Age: {app.age}
                                 </p>
+                                <div className="mt-1.5 flex flex-col items-start gap-1">
+                                  {app.payment?.status === 'PAID' ? (
+                                    <>
+                                      <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-black px-2 py-0.5 rounded-full">
+                                        <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                        PAID • ₹{app.payment.amountInr} ({app.payment.plan || 'SUB'})
+                                      </span>
+                                      {app.payment.razorpayPaymentId && (
+                                        <span className="font-mono text-[10px] text-slate-400 truncate max-w-full">
+                                          {app.payment.razorpayPaymentId}
+                                        </span>
+                                      )}
+                                    </>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-black px-2 py-0.5 rounded-full">
+                                      <Clock className="w-3 h-3 shrink-0" />
+                                      PAYMENT PENDING
+                                    </span>
+                                  )}
+                                </div>
                               </div>
                             </div>
 
@@ -1930,7 +1958,23 @@ export default function App() {
                                 <span className="bg-emerald-50 text-emerald-700 text-[10px] font-bold px-2 py-0.5 rounded-md">
                                   UPI: {app.payoutUpiId || 'Not set'}
                                 </span>
+                                {app.payment?.status === 'PAID' ? (
+                                  <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-black px-2 py-0.5 rounded-full">
+                                    <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                    PAID • ₹{app.payment.amountInr} ({app.payment.plan || 'SUB'})
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-black px-2 py-0.5 rounded-full">
+                                    <Clock className="w-3 h-3 shrink-0" />
+                                    PAYMENT PENDING
+                                  </span>
+                                )}
                               </div>
+                              {app.payment?.status === 'PAID' && app.payment.razorpayPaymentId && (
+                                <p className="font-mono text-[10px] text-slate-400 mt-1.5">
+                                  {app.payment.razorpayPaymentId}
+                                </p>
+                              )}
                             </div>
                           </div>
 
