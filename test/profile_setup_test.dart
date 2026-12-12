@@ -43,7 +43,7 @@ void main() {
     // Verify Step 1 Header & Elements
     expect(find.text("What's your name?"), findsOneWidget);
     expect(find.text("Let's start with your name."), findsOneWidget);
-    expect(find.text('Step 1 of 10'), findsOneWidget);
+    expect(find.text('Step 1 of 5'), findsOneWidget);
     expect(find.text('Enter your first name'), findsOneWidget);
 
     // Continue is initially disabled when name is empty
@@ -66,7 +66,7 @@ void main() {
 
     // Verify Step 2 is active
     expect(find.text("When's your birthday?"), findsOneWidget);
-    expect(find.text('Step 2 of 10'), findsOneWidget);
+    expect(find.text('Step 2 of 5'), findsOneWidget);
   });
 
   testWidgets('UserProfile model correctly validates 18+ age requirement',
@@ -105,7 +105,7 @@ void main() {
     expect(nineInterests.isStepValid(6), isFalse);
   });
 
-  testWidgets('ProfileSetupScreen Step 10 renders You are all set! summary card',
+  testWidgets('ProfileSetupScreen Step 4 enforces single profile photo',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.0;
@@ -114,19 +114,13 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
 
-    // Preset draft to step 10
     AppState.instance.saveOnboardingDraft(
       UserProfile(
         name: 'Pradeep',
         dob: DateTime(2003, 8, 15),
         gender: 'Male',
-        photoUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=600&q=80',
-        bio: 'Tech enthusiast',
-        interests: const ['Music', 'Travel', 'Fitness'],
-        languages: const ['Tamil', 'English'],
-        city: 'Chennai',
-        state: 'Tamil Nadu',
-        currentStep: 10,
+        photoUrl: '',
+        currentStep: 4,
       ),
     );
 
@@ -137,12 +131,48 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Verify Step 10 UI
-    expect(find.text("You're all set!"), findsOneWidget);
-    expect(find.text("Here's a quick look at your profile."), findsOneWidget);
-    expect(find.text('Step 10 of 10'), findsOneWidget);
-    expect(find.text('Pradeep'), findsOneWidget);
-    expect(find.textContaining('Chennai, Tamil Nadu'), findsOneWidget);
-    expect(find.text('Continue to Home'), findsOneWidget);
+    expect(find.text('Add a profile photo'), findsNWidgets(2));
+    expect(find.text('Step 4 of 5'), findsOneWidget);
+    expect(find.text('Camera'), findsOneWidget);
+    expect(find.text('Gallery'), findsOneWidget);
+
+    final disabledBtn = tester.widget<ElevatedButton>(find.byType(ElevatedButton));
+    expect(disabledBtn.onPressed, isNull);
+  });
+
+  testWidgets('ProfileSetupScreen Step 5 renders Languages and Finish & Explore CTA',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    // Preset draft to step 5
+    AppState.instance.saveOnboardingDraft(
+      UserProfile(
+        name: 'Pradeep',
+        dob: DateTime(2003, 8, 15),
+        gender: 'Male',
+        photoUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=600&q=80',
+        languages: const ['Tamil', 'English'],
+        currentStep: 5,
+      ),
+    );
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: ProfileSetupScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Verify Step 5 UI
+    expect(find.text("Which languages\ndo you know?"), findsOneWidget);
+    expect(find.text('Step 5 of 5'), findsOneWidget);
+    expect(find.text('Finish & Explore'), findsOneWidget);
+    final finishBtn = tester.widget<ElevatedButton>(find.byType(ElevatedButton));
+    expect(finishBtn.onPressed, isNotNull);
   });
 }

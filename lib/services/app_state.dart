@@ -630,6 +630,7 @@ class AppState extends ChangeNotifier {
         _storage.read(key: 'followed_creator_ids_$userId'),
         _storage.read(key: 'saved_creator_ids_$userId'),
         _storage.read(key: 'is_creator_$userId'),
+        _storage.read(key: 'user_profile_json_$userId'),
       ]);
       bool changed = false;
       final likedRaw = results[0];
@@ -660,7 +661,34 @@ class AppState extends ChangeNotifier {
         _isCreator = true;
         changed = true;
       }
+      final profileRaw = results[4];
+      if (profileRaw != null && profileRaw.isNotEmpty) {
+        try {
+          final restored = UserProfile.fromJson(profileRaw);
+          if (restored.name.isNotEmpty ||
+              restored.photoUrl.isNotEmpty ||
+              restored.galleryPhotos.isNotEmpty ||
+              restored.bio.isNotEmpty) {
+            _userProfile = restored;
+            if (restored.name.isNotEmpty) _userName = restored.name;
+            if (restored.city.isNotEmpty) _userCity = restored.city;
+            if (restored.bio.isNotEmpty) _userBio = restored.bio;
+            changed = true;
+          }
+        } catch (_) {}
+      }
       if (changed) notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> _persistUserProfile() async {
+    final uid = _backendUserId;
+    if (uid == null || uid.isEmpty) return;
+    try {
+      await _storage.write(
+        key: 'user_profile_json_$uid',
+        value: _userProfile.toJson(),
+      );
     } catch (_) {}
   }
 
@@ -1412,6 +1440,7 @@ class AppState extends ChangeNotifier {
       hideCity: hideCity,
       hideOnlineStatus: hideOnlineStatus,
     );
+    unawaited(_persistUserProfile());
     notifyListeners();
   }
 
@@ -1445,6 +1474,7 @@ class AppState extends ChangeNotifier {
       if (publish) 'publish': true,
     };
 
+    unawaited(_persistUserProfile());
     final res = await ApiService.instance.updateProfile(payload);
     if (res['success'] == true) {
       final p = res['profile'];
@@ -1456,6 +1486,7 @@ class AppState extends ChangeNotifier {
           'photoCount': res['photoCount'] ?? p['photoCount'],
           'isPublished': res['isPublished'] ?? p['isPublished'],
         });
+        unawaited(_persistUserProfile());
       }
       notifyListeners();
     }

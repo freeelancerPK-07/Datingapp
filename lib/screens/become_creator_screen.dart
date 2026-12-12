@@ -98,14 +98,15 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
     final appState = AppState.instance;
     final profile = appState.userProfile;
 
-    // Pre-fill 6 photos & profile photo from existing UserProfile
-    if (profile.galleryPhotos.isNotEmpty) {
-      _showcasePhotos.addAll(profile.galleryPhotos.take(6));
-      _profilePhoto = profile.photoUrl.isNotEmpty ? profile.photoUrl : profile.galleryPhotos.first;
-    } else if (profile.photoUrl.isNotEmpty) {
-      _profilePhoto = profile.photoUrl;
-      _showcasePhotos.add(profile.photoUrl);
-    }
+    // Pre-fill up to 5 photos (1 profile photo + up to 4 additional) from existing UserProfile
+    final initialPhotos = <String>{
+      if (profile.photoUrl.isNotEmpty) profile.photoUrl,
+      ...profile.galleryPhotos.where((p) => p.isNotEmpty),
+    }.take(5).toList();
+    _showcasePhotos.addAll(initialPhotos);
+    _profilePhoto = profile.photoUrl.isNotEmpty
+        ? profile.photoUrl
+        : (initialPhotos.isNotEmpty ? initialPhotos.first : '');
 
     _selectedCategory = _categories.first;
     _photoUrlController = TextEditingController(text: _profilePhoto.isNotEmpty ? _profilePhoto : appState.userPhoto);
@@ -235,7 +236,7 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
         _profilePhoto = uploadedUrl ?? localPath;
         _photoUrlController.text = _profilePhoto;
         _isUploadingPhoto = false;
-        if (!_showcasePhotos.contains(_profilePhoto) && _showcasePhotos.length < 6) {
+        if (!_showcasePhotos.contains(_profilePhoto) && _showcasePhotos.length < 5) {
           _showcasePhotos.insert(0, _profilePhoto);
         }
       });
@@ -287,7 +288,7 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
       setState(() {
         if (slotIndex < _showcasePhotos.length) {
           _showcasePhotos[slotIndex] = finalUrl;
-        } else if (_showcasePhotos.length < 6) {
+        } else if (_showcasePhotos.length < 5) {
           _showcasePhotos.add(finalUrl);
         }
         if (_profilePhoto.isEmpty) {
@@ -354,7 +355,7 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
       final mergedPhotos = <String>[
         if (finalPhoto.isNotEmpty) finalPhoto,
         ...finalGallery.where((p) => p != finalPhoto),
-      ].take(6).toList();
+      ].take(5).toList();
       AppState.instance.updateFullProfile(galleryPhotos: mergedPhotos);
       AppState.instance.syncProfileToBackend();
     }
@@ -925,11 +926,11 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
 
           const SizedBox(height: 24),
 
-          // Section: KYC & Background Verification
-          _buildSectionTitle('Creator Profile Picture & 6 Showcase Photos'),
+          // Section: Creator Photos
+          _buildSectionTitle('Creator Photos (1 Profile + 4 More = 5 Total)'),
           const SizedBox(height: 6),
           Text(
-            'Your profile photo and up to 6 showcase photos will appear on the Home Screen for users to swipe through.',
+            'Your profile photo plus up to 4 additional photos (5 total) will appear on the Home Screen for users to swipe through.',
             style: GoogleFonts.plusJakartaSans(fontSize: 12, color: const Color(0xFF6B7280)),
           ),
           const SizedBox(height: 14),
@@ -1035,13 +1036,13 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
           ),
           const SizedBox(height: 16),
 
-          // 2. 6-Photos Showcase Grid
-          _buildSectionTitle('Showcase Gallery (6 Photos for Home Feed)'),
+          // 2. 5-Photos Showcase Grid
+          _buildSectionTitle('Showcase Gallery (5 Photos for Home Feed)'),
           const SizedBox(height: 10),
           GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            itemCount: 6,
+            itemCount: 5,
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 3,
               crossAxisSpacing: 10,

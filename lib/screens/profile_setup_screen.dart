@@ -1,16 +1,14 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/models/user_profile_model.dart';
 import 'package:version1/screens/home_screen.dart';
 import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
 import 'package:version1/widgets/app_image.dart';
 
-/// 10-Step Dating App Profile Setup Onboarding Screen
-/// Matches the exact pixel-perfect design specifications & UI mockup.
+/// 5-Step Streamlined Profile Setup Onboarding Screen
 class ProfileSetupScreen extends StatefulWidget {
   final bool isEditing;
   const ProfileSetupScreen({super.key, this.isEditing = false});
@@ -20,91 +18,20 @@ class ProfileSetupScreen extends StatefulWidget {
 }
 
 class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
+  static const int _kTotalSteps = 5;
+
   late PageController _pageController;
-  int _currentStep = 1; // 1 to 10
+  int _currentStep = 1; // 1 to 5 (PageView index 0 to 4)
 
   // Profile Form State
   late TextEditingController _nameController;
   DateTime? _selectedDob;
   String _selectedGender = '';
   String _selectedPhotoUrl = '';
-  final List<String> _galleryPhotos = List<String>.filled(6, '');
-  int _activePhotoSlot = 0;
-  late TextEditingController _bioController;
-  late TextEditingController _ageController;
-  late TextEditingController _workController;
-  String _selectedLookingFor = 'Friendship';
-  final List<Map<String, String>> _selectedPrompts = [];
-  final List<String> _selectedInterests = [];
-
-  static const List<String> _kLookingForOptions = [
-    'Friendship',
-    'Dating',
-    'Long-term',
-    'Casual chat',
-  ];
-
-  static const List<String> _kPromptQuestions = [
-    'My perfect weekend is...',
-    'The quickest way to my heart is...',
-    'A non-negotiable for me is...',
-    'Together, we could...',
-    'I nerd out on...',
-    'Two truths and a lie...',
-    'Best travel story...',
-    'My simple pleasures in life...',
-  ];
   final List<String> _selectedLanguages = [];
-  String _selectedCity = '';
-  String _selectedState = '';
-  String _selectedCountry = 'India';
-
-  bool _notificationsEnabled = true;
-  bool _cameraEnabled = true;
-  bool _microphoneEnabled = true;
 
   bool _isUploadingPhoto = false;
   bool _isSavingFinalProfile = false;
-
-  // Search controller for Location screen
-  final TextEditingController _locationSearchController = TextEditingController();
-
-  // Curated list of Indian Cities with States
-  final List<Map<String, String>> _kPopularCities = const [
-    {'city': 'Chennai', 'state': 'Tamil Nadu'},
-    {'city': 'Bengaluru', 'state': 'Karnataka'},
-    {'city': 'Mumbai', 'state': 'Maharashtra'},
-    {'city': 'Delhi', 'state': 'Delhi'},
-    {'city': 'Hyderabad', 'state': 'Telangana'},
-    {'city': 'Kolkata', 'state': 'West Bengal'},
-    {'city': 'Kochi', 'state': 'Kerala'},
-    {'city': 'Pune', 'state': 'Maharashtra'},
-    {'city': 'Coimbatore', 'state': 'Tamil Nadu'},
-    {'city': 'Madurai', 'state': 'Tamil Nadu'},
-    {'city': 'Ahmedabad', 'state': 'Gujarat'},
-    {'city': 'Jaipur', 'state': 'Rajasthan'},
-  ];
-
-
-  // Available Interests
-  final List<Map<String, String>> _kAllInterests = const [
-    {'title': 'Music', 'icon': ''},
-    {'title': 'Dance', 'icon': ''},
-    {'title': 'Travel', 'icon': ''},
-    {'title': 'Movies', 'icon': ''},
-    {'title': 'Gaming', 'icon': ''},
-    {'title': 'Fitness', 'icon': ''},
-    {'title': 'Food', 'icon': ''},
-    {'title': 'Photography', 'icon': ''},
-    {'title': 'Reading', 'icon': ''},
-    {'title': 'Animals', 'icon': ''},
-    {'title': 'Nature', 'icon': ''},
-    {'title': 'Art', 'icon': ''},
-    {'title': 'Tech', 'icon': ''},
-    {'title': 'Coffee', 'icon': ''},
-    {'title': 'Sports', 'icon': ''},
-    {'title': 'Yoga', 'icon': ''},
-  ];
 
   // Available Languages
   final List<String> _kAllLanguages = const [
@@ -140,34 +67,18 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
       });
     }
     final initialProfile = AppState.instance.userProfile;
-    _currentStep = initialProfile.currentStep.clamp(1, 10);
+    _currentStep = initialProfile.currentStep.clamp(1, _kTotalSteps);
     _pageController = PageController(initialPage: _currentStep - 1);
 
     _nameController = TextEditingController(text: initialProfile.name);
     _selectedDob = initialProfile.dob ?? DateTime(2003, 8, 15);
     _selectedGender = initialProfile.gender.isNotEmpty ? initialProfile.gender : 'Male';
-    _selectedPhotoUrl = initialProfile.photoUrl;
-    _bioController = TextEditingController(text: initialProfile.bio);
-    _ageController = TextEditingController(
-      text: initialProfile.age > 0 ? initialProfile.age.toString() : '',
-    );
-    _workController = TextEditingController(
-      text: initialProfile.work.isNotEmpty ? initialProfile.work : initialProfile.job,
-    );
-    _selectedLookingFor = initialProfile.lookingFor.isNotEmpty
-        ? initialProfile.lookingFor
-        : 'Friendship';
-    if (initialProfile.prompts.isNotEmpty) {
-      _selectedPrompts.addAll(
-        initialProfile.prompts.map((p) => Map<String, String>.from(p)),
-      );
-    }
-
-    if (initialProfile.interests.isNotEmpty) {
-      _selectedInterests.addAll(initialProfile.interests);
-    } else {
-      _selectedInterests.addAll(['Music', 'Travel', 'Fitness']);
-    }
+    _selectedPhotoUrl = initialProfile.photoUrl.isNotEmpty
+        ? initialProfile.photoUrl
+        : initialProfile.galleryPhotos.firstWhere(
+            (p) => p.trim().isNotEmpty,
+            orElse: () => '',
+          );
 
     if (initialProfile.languages.isNotEmpty) {
       _selectedLanguages.addAll(initialProfile.languages);
@@ -175,28 +86,13 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
       _selectedLanguages.addAll(['Tamil', 'English', 'Hindi']);
     }
 
-    _selectedCity = initialProfile.city.isNotEmpty ? initialProfile.city : 'Chennai';
-    _selectedState = initialProfile.state.isNotEmpty ? initialProfile.state : 'Tamil Nadu';
-    _selectedCountry = initialProfile.country;
-
-    _notificationsEnabled = initialProfile.notificationsEnabled;
-    _cameraEnabled = initialProfile.cameraEnabled;
-    _microphoneEnabled = initialProfile.microphoneEnabled;
-
     _nameController.addListener(() => setState(() {}));
-    _bioController.addListener(() => setState(() {}));
-    _ageController.addListener(() => setState(() {}));
-    _workController.addListener(() => setState(() {}));
   }
 
   @override
   void dispose() {
     _pageController.dispose();
     _nameController.dispose();
-    _bioController.dispose();
-    _ageController.dispose();
-    _workController.dispose();
-    _locationSearchController.dispose();
     super.dispose();
   }
 
@@ -228,90 +124,62 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
       case 3:
         return _selectedGender.isNotEmpty;
       case 4:
-        return _galleryPhotos.where((p) => p.isNotEmpty).length == 6 && !_isUploadingPhoto;
+        return _selectedPhotoUrl.trim().isNotEmpty && !_isUploadingPhoto;
       case 5:
-        final ageText = _ageController.text.trim();
-        final ageValid = ageText.isEmpty ||
-            (int.tryParse(ageText) != null &&
-                int.parse(ageText) >= 18 &&
-                int.parse(ageText) <= 99);
-        final workValid = _workController.text.trim().length <= 60;
-        final promptsValid = _selectedPrompts.every((p) =>
-            (p['question'] ?? '').trim().isNotEmpty &&
-            (p['answer'] ?? '').trim().isNotEmpty &&
-            (p['answer'] ?? '').trim().length <= 150);
-        return _bioController.text.length <= 150 && ageValid && workValid && promptsValid;
-      case 6:
-        return _selectedInterests.length >= 3 && _selectedInterests.length <= 8;
-      case 7:
         return _selectedLanguages.isNotEmpty;
-      case 8:
-        return _selectedCity.isNotEmpty;
-      case 9:
-        return true;
-      case 10:
-        return true;
       default:
         return false;
     }
   }
 
-  int? get _resolvedExplicitAge {
-    final raw = _ageController.text.trim();
-    if (raw.isEmpty) return _calculatedAge >= 18 ? _calculatedAge : null;
-    final parsed = int.tryParse(raw);
-    if (parsed != null && parsed >= 18 && parsed <= 99) return parsed;
-    return null;
-  }
-
-  List<Map<String, String>> get _cleanedPrompts {
-    return _selectedPrompts
-        .where((p) =>
-            (p['question'] ?? '').trim().isNotEmpty &&
-            (p['answer'] ?? '').trim().isNotEmpty)
-        .map((p) => {
-              'question': p['question']!.trim(),
-              'answer': p['answer']!.trim(),
-            })
-        .take(3)
-        .toList();
+  UserProfile _buildProfile({
+    required String mainPhoto,
+    required bool profileCompleted,
+    required int currentStep,
+  }) {
+    final existing = AppState.instance.userProfile;
+    final resolvedPhoto = mainPhoto.trim();
+    return UserProfile(
+      name: _nameController.text.trim(),
+      dob: _selectedDob,
+      explicitAge: existing.explicitAge ?? (_calculatedAge >= 18 ? _calculatedAge : null),
+      gender: _selectedGender,
+      photoUrl: resolvedPhoto,
+      galleryPhotos: resolvedPhoto.isNotEmpty ? [resolvedPhoto] : const [],
+      bio: existing.bio,
+      work: existing.work,
+      job: existing.job,
+      lookingFor: existing.lookingFor,
+      prompts: existing.prompts,
+      interests: existing.interests,
+      languages: _selectedLanguages,
+      city: existing.city,
+      state: existing.state,
+      country: existing.country,
+      notificationsEnabled: existing.notificationsEnabled,
+      cameraEnabled: existing.cameraEnabled,
+      microphoneEnabled: existing.microphoneEnabled,
+      profileCompleted: profileCompleted,
+      currentStep: currentStep,
+    );
   }
 
   // Save draft state to AppState
   void _saveDraft() {
-    final workText = _workController.text.trim();
-    final nonEmptyPhotos = _galleryPhotos.where((p) => p.isNotEmpty).toList();
-    final draft = UserProfile(
-      name: _nameController.text.trim(),
-      dob: _selectedDob,
-      explicitAge: _resolvedExplicitAge,
-      gender: _selectedGender,
-      photoUrl: nonEmptyPhotos.isNotEmpty ? nonEmptyPhotos.first : _selectedPhotoUrl,
-      galleryPhotos: nonEmptyPhotos,
-      bio: _bioController.text.trim(),
-      work: workText,
-      job: workText,
-      lookingFor: _selectedLookingFor,
-      prompts: _cleanedPrompts,
-      interests: _selectedInterests,
-      languages: _selectedLanguages,
-      city: _selectedCity,
-      state: _selectedState,
-      country: _selectedCountry,
-      notificationsEnabled: _notificationsEnabled,
-      cameraEnabled: _cameraEnabled,
-      microphoneEnabled: _microphoneEnabled,
-      profileCompleted: false,
-      currentStep: _currentStep,
+    AppState.instance.saveOnboardingDraft(
+      _buildProfile(
+        mainPhoto: _selectedPhotoUrl,
+        profileCompleted: false,
+        currentStep: _currentStep,
+      ),
     );
-    AppState.instance.saveOnboardingDraft(draft);
   }
 
   void _goToNextStep() {
     HapticFeedback.lightImpact();
     FocusScope.of(context).unfocus();
 
-    if (_currentStep < 10) {
+    if (_currentStep < _kTotalSteps) {
       setState(() {
         _currentStep++;
       });
@@ -368,41 +236,18 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
       } catch (_) {}
     }
 
-    final List<String> uploadedPhotos = [];
-    for (final p in _galleryPhotos) {
-      if (p.trim().isEmpty) continue;
-      if (p.startsWith('http')) {
-        uploadedPhotos.add(p);
-      } else {
-        final up = await ApiService.instance.uploadImage(p);
-        uploadedPhotos.add((up != null && up.isNotEmpty) ? up : p);
+    String mainPhoto = _selectedPhotoUrl.trim();
+    if (mainPhoto.isNotEmpty && !mainPhoto.startsWith('http')) {
+      final uploaded = await ApiService.instance.uploadImage(mainPhoto);
+      if (uploaded != null && uploaded.isNotEmpty) {
+        mainPhoto = uploaded;
       }
     }
-    final mainPhoto = uploadedPhotos.isNotEmpty ? uploadedPhotos.first : _selectedPhotoUrl;
 
-    final workText = _workController.text.trim();
-    final finalProfile = UserProfile(
-      name: _nameController.text.trim(),
-      dob: _selectedDob,
-      explicitAge: _resolvedExplicitAge,
-      gender: _selectedGender,
-      photoUrl: mainPhoto,
-      galleryPhotos: uploadedPhotos,
-      bio: _bioController.text.trim(),
-      work: workText,
-      job: workText,
-      lookingFor: _selectedLookingFor,
-      prompts: _cleanedPrompts,
-      interests: _selectedInterests,
-      languages: _selectedLanguages,
-      city: _selectedCity,
-      state: _selectedState,
-      country: _selectedCountry,
-      notificationsEnabled: _notificationsEnabled,
-      cameraEnabled: _cameraEnabled,
-      microphoneEnabled: _microphoneEnabled,
+    final finalProfile = _buildProfile(
+      mainPhoto: mainPhoto,
       profileCompleted: true,
-      currentStep: 10,
+      currentStep: _kTotalSteps,
     );
 
     await AppState.instance.completeProfileSetup(finalProfile);
@@ -412,8 +257,8 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Row(
-          children: const [
+        content: const Row(
+          children: [
             Icon(Icons.check_circle_rounded, color: Colors.white),
             SizedBox(width: 8),
             Expanded(
@@ -430,7 +275,6 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
       ),
     );
 
-    // Direct to Home Screen
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const HomeScreen()),
       (route) => false,
@@ -447,25 +291,20 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            // Top App Bar with Back Arrow, Wave Accent & Progress Bar
+            // Top App Bar with Back Arrow & Progress Bar
             _buildTopProgressHeader(),
 
-            // Main 10-step PageView
+            // Main 5-step PageView
             Expanded(
               child: PageView(
                 controller: _pageController,
-                physics: const NeverScrollableScrollPhysics(), // Controlled via bottom CTA
+                physics: const NeverScrollableScrollPhysics(),
                 children: [
                   _buildStep1Name(),
                   _buildStep2Birthday(),
                   _buildStep3Gender(),
                   _buildStep4ProfilePhoto(),
-                  _buildStep5Bio(),
-                  _buildStep6Interests(),
                   _buildStep7Languages(),
-                  _buildStep8Location(),
-                  _buildStep9Permissions(),
-                  _buildStep10AllSet(),
                 ],
               ),
             ),
@@ -482,7 +321,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   // Top Header with Progress Bar
   // ---------------------------------------------------------------------------
   Widget _buildTopProgressHeader() {
-    final progress = _currentStep / 10.0;
+    final progress = _currentStep / _kTotalSteps;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 16, 12),
@@ -512,7 +351,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
               ),
               Expanded(
                 child: Text(
-                  'Step $_currentStep of 10',
+                  'Step $_currentStep of $_kTotalSteps',
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
@@ -520,18 +359,6 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                   ),
                 ),
               ),
-              if (_currentStep == 5)
-                TextButton(
-                  onPressed: _goToNextStep,
-                  child: Text(
-                    'Skip',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF007A78),
-                    ),
-                  ),
-                ),
             ],
           ),
           const SizedBox(height: 6),
@@ -900,125 +727,169 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // STEP 4: Profile Photo
+  // STEP 4: Profile Photo (Single Photo)
   // ---------------------------------------------------------------------------
   Widget _buildStep4ProfilePhoto() {
-    final filledCount = _galleryPhotos.where((p) => p.isNotEmpty).length;
+    final hasPhoto = _selectedPhotoUrl.trim().isNotEmpty;
+
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 24),
       child: Column(
         children: [
           _buildScreenHeader(
-            title: "Add 6 profile photos",
-            subtitle: "$filledCount of 6 added. Slot 1 is your main photo.",
+            title: 'Add a profile photo',
+            subtitle: 'Choose one clear photo so people\nrecognize you instantly.',
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
 
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: 6,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 3,
-              crossAxisSpacing: 10,
-              mainAxisSpacing: 10,
-              childAspectRatio: 0.75,
-            ),
-            itemBuilder: (context, i) {
-              final url = _galleryPhotos[i];
-              final hasPhoto = url.isNotEmpty;
-              final isSelected = _activePhotoSlot == i;
-              return GestureDetector(
-                onTap: () {
-                  setState(() => _activePhotoSlot = i);
-                  _pickRealPhoto(isCamera: false, slotIndex: i);
-                },
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF3F4F6),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: isSelected ? const Color(0xFF007A78) : const Color(0xFFE5E7EB),
-                      width: isSelected ? 2 : 1,
-                    ),
-                  ),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (hasPhoto)
-                        AppImage(path: url, fit: BoxFit.cover, borderRadius: BorderRadius.circular(12))
-                      else
-                        Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(Icons.add_a_photo_outlined, size: 22, color: Color(0xFF007A78)),
-                            const SizedBox(height: 4),
-                            Text(
-                              i == 0 ? 'Main' : 'Slot ${i + 1}',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: const Color(0xFF007A78),
-                              ),
-                            ),
-                          ],
-                        ),
-                      if (hasPhoto)
-                        Positioned(
-                          top: 4,
-                          right: 4,
-                          child: GestureDetector(
-                            onTap: () {
-                              setState(() => _galleryPhotos[i] = '');
-                              _saveDraft();
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.all(3),
-                              decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
-                              child: const Icon(Icons.close, size: 13, color: Colors.white),
-                            ),
-                          ),
-                        ),
-                      if (_isUploadingPhoto && isSelected)
-                        Container(
-                          decoration: BoxDecoration(
-                            color: Colors.black45,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Center(
-                            child: SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
+          // Single large rounded photo preview
+          GestureDetector(
+            onTap: _isUploadingPhoto ? null : () => _pickRealPhoto(isCamera: false),
+            child: Container(
+              width: 220,
+              height: 270,
+              decoration: BoxDecoration(
+                color: const Color(0xFFF3F4F6),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(
+                  color: hasPhoto ? const Color(0xFF007A78) : const Color(0xFFD1D5DB),
+                  width: hasPhoto ? 2.5 : 1.5,
                 ),
-              );
-            },
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.06),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (hasPhoto)
+                    AppImage(
+                      path: _selectedPhotoUrl,
+                      fit: BoxFit.cover,
+                      borderRadius: BorderRadius.circular(22),
+                    )
+                  else
+                    Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFE5F7F4),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.add_a_photo_outlined,
+                            size: 36,
+                            color: Color(0xFF007A78),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Text(
+                          'Tap to upload photo',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFF007A78),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'JPG or PNG',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 12,
+                            color: const Color(0xFF9CA3AF),
+                          ),
+                        ),
+                      ],
+                    ),
+                  if (hasPhoto && !_isUploadingPhoto)
+                    Positioned(
+                      top: 10,
+                      right: 10,
+                      child: GestureDetector(
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _selectedPhotoUrl = '');
+                          _saveDraft();
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: const BoxDecoration(
+                            color: Colors.black54,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.close_rounded, size: 18, color: Colors.white),
+                        ),
+                      ),
+                    ),
+                  if (_isUploadingPhoto)
+                    Container(
+                      decoration: BoxDecoration(
+                        color: Colors.black45,
+                        borderRadius: BorderRadius.circular(22),
+                      ),
+                      child: const Center(
+                        child: SizedBox(
+                          width: 28,
+                          height: 28,
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                            strokeWidth: 2.5,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
 
-          const SizedBox(height: 20),
+          const SizedBox(height: 22),
 
-          // Two Action Buttons: Camera & Gallery for active slot
+          // Action Buttons: Camera & Gallery
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               _buildPhotoPickerButton(
                 icon: Icons.camera_alt_outlined,
-                label: 'Camera',
-                onTap: () => _pickRealPhoto(isCamera: true),
+                label: hasPhoto ? 'Retake' : 'Camera',
+                onTap: _isUploadingPhoto ? null : () => _pickRealPhoto(isCamera: true),
               ),
-              const SizedBox(width: 16),
+              const SizedBox(width: 14),
               _buildPhotoPickerButton(
                 icon: Icons.photo_library_outlined,
-                label: 'Gallery',
-                onTap: () => _pickRealPhoto(isCamera: false),
+                label: hasPhoto ? 'Change' : 'Gallery',
+                onTap: _isUploadingPhoto ? null : () => _pickRealPhoto(isCamera: false),
               ),
             ],
           ),
+
+          if (hasPhoto) ...[
+            const SizedBox(height: 10),
+            TextButton.icon(
+              onPressed: _isUploadingPhoto
+                  ? null
+                  : () {
+                      HapticFeedback.selectionClick();
+                      setState(() => _selectedPhotoUrl = '');
+                      _saveDraft();
+                    },
+              icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Color(0xFFEF4444)),
+              label: Text(
+                'Remove photo',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFFEF4444),
+                ),
+              ),
+            ),
+          ],
 
           const SizedBox(height: 20),
 
@@ -1054,7 +925,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   Widget _buildPhotoPickerButton({
     required IconData icon,
     required String label,
-    required VoidCallback onTap,
+    required VoidCallback? onTap,
   }) {
     return InkWell(
       borderRadius: BorderRadius.circular(16),
@@ -1085,13 +956,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     );
   }
 
-  void _pickRealPhoto({required bool isCamera, int? slotIndex}) async {
-    final targetSlot = slotIndex ??
-        (_galleryPhotos[_activePhotoSlot].isEmpty
-            ? _activePhotoSlot
-            : _galleryPhotos.indexWhere((p) => p.isEmpty).clamp(0, 5));
-    setState(() => _activePhotoSlot = targetSlot);
-
+  void _pickRealPhoto({required bool isCamera}) async {
     HapticFeedback.selectionClick();
     setState(() => _isUploadingPhoto = true);
 
@@ -1112,10 +977,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
       }
       setState(() {
         _isUploadingPhoto = false;
-        _galleryPhotos[targetSlot] = finalPath;
-        if (targetSlot == 0 || _selectedPhotoUrl.isEmpty) {
-          _selectedPhotoUrl = finalPath;
-        }
+        _selectedPhotoUrl = finalPath;
       });
       _saveDraft();
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1134,472 +996,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // STEP 5: Bio (Skippable)
-  // ---------------------------------------------------------------------------
-  void _openOnboardingPromptPicker(int index) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) {
-        return SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Choose a Prompt Question',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w900,
-                    color: const Color(0xFF0F2B32),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Flexible(
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: _kPromptQuestions.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1, color: Color(0xFFF1F5F9)),
-                    itemBuilder: (context, idx) {
-                      final q = _kPromptQuestions[idx];
-                      return ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(
-                          q,
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: const Color(0xFF0F2B32),
-                          ),
-                        ),
-                        onTap: () {
-                          setState(() {
-                            if (index < _selectedPrompts.length) {
-                              _selectedPrompts[index]['question'] = q;
-                            } else if (_selectedPrompts.length < 3) {
-                              _selectedPrompts.add({'question': q, 'answer': ''});
-                            }
-                          });
-                          Navigator.pop(ctx);
-                        },
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildStep5Bio() {
-    final currentLength = _bioController.text.length;
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildScreenHeader(
-            title: "Tell us about yourself",
-            subtitle: "Add your bio, work, intent and\nprompts to stand out.",
-          ),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: const Color(0xFFE5E7EB), width: 1.5),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.04),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                TextField(
-                  controller: _bioController,
-                  maxLines: 3,
-                  maxLength: 150,
-                  onChanged: (_) => setState(() {}),
-                  buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: const Color(0xFF0F2B32),
-                    height: 1.4,
-                  ),
-                  decoration: InputDecoration(
-                    hintText: 'E.g. I love traveling, movies and meeting new people...',
-                    hintStyle: GoogleFonts.plusJakartaSans(
-                      fontSize: 14,
-                      color: const Color(0xFF9CA3AF),
-                      fontWeight: FontWeight.w500,
-                    ),
-                    border: InputBorder.none,
-                  ),
-                ),
-                Text(
-                  '$currentLength/150',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: currentLength > 140
-                        ? const Color(0xFFEF4444)
-                        : const Color(0xFF9CA3AF),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-          // Age & Work row
-          Row(
-            children: [
-              SizedBox(
-                width: 110,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFFE5E7EB), width: 1.3),
-                  ),
-                  child: TextField(
-                    controller: _ageController,
-                    keyboardType: TextInputType.number,
-                    maxLength: 2,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF0F2B32),
-                    ),
-                    decoration: InputDecoration(
-                      counterText: '',
-                      isDense: true,
-                      border: InputBorder.none,
-                      labelText: 'Age (18-99)',
-                      labelStyle: GoogleFonts.plusJakartaSans(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF6B7280),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFFE5E7EB), width: 1.3),
-                  ),
-                  child: TextField(
-                    controller: _workController,
-                    maxLength: 60,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF0F2B32),
-                    ),
-                    decoration: InputDecoration(
-                      counterText: '',
-                      isDense: true,
-                      border: InputBorder.none,
-                      labelText: 'Work / Profession',
-                      hintText: 'e.g. Designer, Student',
-                      hintStyle: GoogleFonts.plusJakartaSans(
-                        fontSize: 12.5,
-                        color: const Color(0xFF9CA3AF),
-                      ),
-                      labelStyle: GoogleFonts.plusJakartaSans(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF6B7280),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'Looking For',
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w800,
-              color: const Color(0xFF0F2B32),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: _kLookingForOptions.map((option) {
-              final selected = _selectedLookingFor == option;
-              return ChoiceChip(
-                label: Text(option),
-                selected: selected,
-                onSelected: (val) {
-                  if (val) setState(() => _selectedLookingFor = option);
-                },
-                selectedColor: const Color(0xFFF0FAF8),
-                backgroundColor: Colors.white,
-                side: BorderSide(
-                  color: selected ? const Color(0xFF007A78) : const Color(0xFFE5E7EB),
-                  width: selected ? 1.5 : 1.0,
-                ),
-                labelStyle: GoogleFonts.plusJakartaSans(
-                  fontSize: 12.5,
-                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                  color: selected ? const Color(0xFF007A78) : const Color(0xFF4B5563),
-                ),
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Profile Prompts (Optional)',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w800,
-                  color: const Color(0xFF0F2B32),
-                ),
-              ),
-              if (_selectedPrompts.length < 3)
-                TextButton.icon(
-                  onPressed: () => _openOnboardingPromptPicker(_selectedPrompts.length),
-                  icon: const Icon(Icons.add_rounded, size: 16, color: Color(0xFF007A78)),
-                  label: Text(
-                    'Add (${_selectedPrompts.length}/3)',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      color: const Color(0xFF007A78),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          ...List.generate(_selectedPrompts.length, (i) {
-            final item = _selectedPrompts[i];
-            return Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFFCEF1EB)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: GestureDetector(
-                          onTap: () => _openOnboardingPromptPicker(i),
-                          child: Text(
-                            item['question'] ?? 'Select a question',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w800,
-                              color: const Color(0xFF0F2B32),
-                            ),
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.close_rounded, size: 18, color: Color(0xFFEF4444)),
-                        onPressed: () => setState(() => _selectedPrompts.removeAt(i)),
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  TextFormField(
-                    initialValue: item['answer'],
-                    maxLength: 150,
-                    maxLines: 2,
-                    onChanged: (val) {
-                      item['answer'] = val;
-                      setState(() {});
-                    },
-                    decoration: InputDecoration(
-                      hintText: 'Write your answer (required for picked prompt)...',
-                      hintStyle: GoogleFonts.plusJakartaSans(fontSize: 12.5, color: const Color(0xFF9CA3AF)),
-                      filled: true,
-                      fillColor: const Color(0xFFF9FAFB),
-                      contentPadding: const EdgeInsets.all(10),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: const BorderSide(color: Color(0xFF007A78)),
-                      ),
-                    ),
-                    style: GoogleFonts.plusJakartaSans(fontSize: 13, color: const Color(0xFF0F2B32)),
-                  ),
-                ],
-              ),
-            );
-          }),
-          const SizedBox(height: 16),
-          Center(
-            child: TextButton(
-              onPressed: _goToNextStep,
-              child: Text(
-                'Skip for now',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF007A78),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 20),
-        ],
-      ),
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // STEP 6: Interests (Min 3, Max 8)
-  // ---------------------------------------------------------------------------
-  Widget _buildStep6Interests() {
-    final count = _selectedInterests.length;
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Column(
-        children: [
-          _buildScreenHeader(
-            title: "What are your interests?",
-            subtitle: "Pick at least 3 interests (max 8).",
-          ),
-          Wrap(
-            spacing: 8,
-            runSpacing: 10,
-            alignment: WrapAlignment.center,
-            children: _kAllInterests.map((item) {
-              final title = item['title']!;
-              final isSelected = _selectedInterests.contains(title);
-
-              return InkWell(
-                borderRadius: BorderRadius.circular(20),
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  setState(() {
-                    if (isSelected) {
-                      _selectedInterests.remove(title);
-                    } else {
-                      if (_selectedInterests.length < 8) {
-                        _selectedInterests.add(title);
-                      } else {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Maximum 8 interests allowed'),
-                            duration: Duration(milliseconds: 800),
-                          ),
-                        );
-                      }
-                    }
-                  });
-                  _saveDraft();
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: isSelected ? const Color(0xFF007A78) : Colors.white,
-                    borderRadius: BorderRadius.circular(22),
-                    border: Border.all(
-                      color: isSelected ? const Color(0xFF007A78) : const Color(0xFFE5E7EB),
-                      width: 1.2,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: isSelected
-                            ? const Color(0xFF007A78).withValues(alpha: 0.2)
-                            : Colors.black.withValues(alpha: 0.02),
-                        blurRadius: 6,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: Text(
-                    title,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 13,
-                      fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                      color: isSelected ? Colors.white : const Color(0xFF1E293B),
-                    ),
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 20),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  '$count selected',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: count >= 3 ? const Color(0xFF007A78) : const Color(0xFF9CA3AF),
-                  ),
-                ),
-                Text(
-                  'Min 3 • Max 8',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: const Color(0xFF9CA3AF),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // STEP 7: Languages
+  // STEP 5: Languages (Final Step)
   // ---------------------------------------------------------------------------
   Widget _buildStep7Languages() {
     return SingleChildScrollView(
@@ -1677,482 +1074,22 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // STEP 8: Location
-  // ---------------------------------------------------------------------------
-  Widget _buildStep8Location() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Center(
-            child: _buildScreenHeader(
-              title: "Where are you located?",
-              subtitle: "This helps us show people near you.",
-            ),
-          ),
-
-          // Quick Select City button
-          InkWell(
-            borderRadius: BorderRadius.circular(16),
-            onTap: () {
-              FocusScope.of(context).unfocus();
-              HapticFeedback.mediumImpact();
-              setState(() {
-                _selectedCity = 'Chennai';
-                _selectedState = 'Tamil Nadu';
-              });
-              _saveDraft();
-            },
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF0FAF8),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFFCEF1EB)),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.location_city_rounded, color: Color(0xFF007A78), size: 22),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Quick Select: Chennai, TN',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF007A78),
-                      ),
-                    ),
-                  ),
-                  const Icon(Icons.bolt_rounded, color: Color(0xFF007A78), size: 18),
-                ],
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 18),
-          Text(
-            'Or choose manually',
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: const Color(0xFF6B7280),
-            ),
-          ),
-          const SizedBox(height: 8),
-
-          // Search Field
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFE5E7EB)),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.search_rounded, color: Color(0xFF9CA3AF), size: 20),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextField(
-                    controller: _locationSearchController,
-                    onChanged: (_) => setState(() {}),
-                    decoration: InputDecoration(
-                      hintText: 'Search city or state',
-                      hintStyle: GoogleFonts.plusJakartaSans(
-                        fontSize: 14,
-                        color: const Color(0xFF9CA3AF),
-                      ),
-                      border: InputBorder.none,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 12),
-
-          // Selected Location Card
-          if (_selectedCity.isNotEmpty)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF0FAF8),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFF007A78)),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.check_circle_rounded, color: Color(0xFF007A78), size: 20),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      '$_selectedCity, $_selectedState, $_selectedCountry',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: const Color(0xFF0F2B32),
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded, size: 18, color: Color(0xFF6B7280)),
-                    onPressed: () {
-                      setState(() {
-                        _selectedCity = '';
-                        _selectedState = '';
-                      });
-                    },
-                  ),
-                ],
-              ),
-            ),
-
-          const SizedBox(height: 10),
-
-          // Suggested Cities List
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: _kPopularCities
-                .where((item) {
-                  final query = _locationSearchController.text.trim().toLowerCase();
-                  if (query.isEmpty) return true;
-                  return item['city']!.toLowerCase().contains(query) ||
-                      item['state']!.toLowerCase().contains(query);
-                })
-                .take(6)
-                .map((loc) {
-                  final isSelected = _selectedCity == loc['city'];
-                  return InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () {
-                      FocusScope.of(context).unfocus();
-                      HapticFeedback.selectionClick();
-                      setState(() {
-                        _selectedCity = loc['city']!;
-                        _selectedState = loc['state']!;
-                      });
-                      _saveDraft();
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: isSelected ? const Color(0xFF007A78) : const Color(0xFFF9FAFB),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: isSelected ? const Color(0xFF007A78) : const Color(0xFFE5E7EB),
-                        ),
-                      ),
-                      child: Text(
-                        '${loc['city']}, ${loc['state']}',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 12,
-                          fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                          color: isSelected ? Colors.white : const Color(0xFF374151),
-                        ),
-                      ),
-                    ),
-                  );
-                })
-                .toList(),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // STEP 9: Permissions
-  // ---------------------------------------------------------------------------
-  Widget _buildStep9Permissions() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
-      child: Column(
-        children: [
-          _buildScreenHeader(
-            title: "Allow permissions",
-            subtitle: "We need a few permissions to give you\nthe best experience.",
-          ),
-          _buildPermissionTile(
-            icon: Icons.notifications_active_outlined,
-            iconBg: const Color(0xFFFEF3C7),
-            iconColor: const Color(0xFFD97706),
-            title: 'Notifications',
-            subtitle: 'Get matches, messages and important updates',
-            value: _notificationsEnabled,
-            onChanged: (val) {
-              setState(() => _notificationsEnabled = val);
-              _saveDraft();
-            },
-          ),
-          const SizedBox(height: 12),
-          _buildPermissionTile(
-            icon: Icons.camera_alt_outlined,
-            iconBg: const Color(0xFFFCE7F3),
-            iconColor: const Color(0xFFDB2777),
-            title: 'Camera',
-            subtitle: 'Take photos and video calls',
-            value: _cameraEnabled,
-            onChanged: (val) {
-              setState(() => _cameraEnabled = val);
-              _saveDraft();
-            },
-          ),
-          const SizedBox(height: 12),
-          _buildPermissionTile(
-            icon: Icons.mic_none_outlined,
-            iconBg: const Color(0xFFEDE9FE),
-            iconColor: const Color(0xFF7C3AED),
-            title: 'Microphone',
-            subtitle: 'For voice and video calls',
-            value: _microphoneEnabled,
-            onChanged: (val) {
-              setState(() => _microphoneEnabled = val);
-              _saveDraft();
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPermissionTile({
-    required IconData icon,
-    required Color iconBg,
-    required Color iconColor,
-    required String title,
-    required String subtitle,
-    required bool value,
-    required ValueChanged<bool> onChanged,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFE5E7EB)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 8,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: iconBg,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon, color: iconColor, size: 20),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF0F2B32),
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 12,
-                    color: const Color(0xFF6B7280),
-                    height: 1.3,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          CupertinoSwitch(
-            value: value,
-            activeTrackColor: const Color(0xFF007A78),
-            onChanged: onChanged,
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // STEP 10: You're all set! (Summary Card)
-  // ---------------------------------------------------------------------------
-  Widget _buildStep10AllSet() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
-      child: Column(
-        children: [
-          _buildScreenHeader(
-            title: "You're all set!",
-            subtitle: "Here's a quick look at your profile.",
-          ),
-
-          // Summary Profile Card
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: const Color(0xFFCEF1EB), width: 1.5),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF007A78).withValues(alpha: 0.1),
-                  blurRadius: 20,
-                  offset: const Offset(0, 8),
-                ),
-              ],
-            ),
-            child: Column(
-              children: [
-                // Avatar with Edit Pencil Badge
-                Stack(
-                  alignment: Alignment.bottomRight,
-                  children: [
-                    CircleAvatar(
-                      radius: 46,
-                      backgroundColor: const Color(0xFFCEF1EB),
-                      foregroundImage: _selectedPhotoUrl.isNotEmpty
-                          ? getAppImageProvider(_selectedPhotoUrl)
-                          : null,
-                      onForegroundImageError: _selectedPhotoUrl.isNotEmpty ? (exception, stackTrace) {} : null,
-                      child: const Icon(Icons.person, size: 40, color: Color(0xFF007A78)),
-                    ),
-                    GestureDetector(
-                      onTap: () {
-                        FocusScope.of(context).unfocus();
-                        // Go back to photo step
-                        setState(() => _currentStep = 4);
-                        _pageController.jumpToPage(3);
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF007A78),
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 2),
-                        ),
-                        child: const Icon(Icons.edit, size: 14, color: Colors.white),
-                      ),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 14),
-
-                // Name
-                Text(
-                  _nameController.text.trim().isNotEmpty ? _nameController.text.trim() : 'Pradeep',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w900,
-                    color: const Color(0xFF0F2B32),
-                  ),
-                ),
-
-                const SizedBox(height: 2),
-
-                // Age
-                Text(
-                  '$_calculatedAge years old',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: const Color(0xFF6B7280),
-                  ),
-                ),
-
-                const SizedBox(height: 6),
-
-                // Location
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.location_on_outlined, size: 14, color: Color(0xFF007A78)),
-                    const SizedBox(width: 4),
-                    Text(
-                      '$_selectedCity, $_selectedState',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF4B5563),
-                      ),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 16),
-                const Divider(color: Color(0xFFF3F4F6), height: 1),
-                const SizedBox(height: 14),
-
-                // Selected Interest Chips
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  alignment: WrapAlignment.center,
-                  children: [
-                    ..._selectedInterests.take(3).map((item) {
-                      return Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF0FAF8),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: const Color(0xFFCEF1EB)),
-                        ),
-                        child: Text(
-                          item,
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: const Color(0xFF007A78),
-                          ),
-                        ),
-                      );
-                    }),
-                    if (_selectedInterests.length > 3)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF3F4F6),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Text(
-                          '+${_selectedInterests.length - 3}',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: const Color(0xFF6B7280),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // Bottom Bar with Continue Button
+  // Bottom Bar with Continue / Finish & Explore Button
   // ---------------------------------------------------------------------------
   Widget _buildBottomBar() {
     final isValid = _isCurrentStepValid;
-    final isFinalStep = _currentStep == 10;
+    final isFinalStep = _currentStep == _kTotalSteps;
+
+    String buttonLabel;
+    if (_currentStep == 4 && _isUploadingPhoto) {
+      buttonLabel = 'Uploading photo...';
+    } else if (_currentStep == 4 && _selectedPhotoUrl.trim().isEmpty) {
+      buttonLabel = 'Add a profile photo';
+    } else if (isFinalStep) {
+      buttonLabel = 'Finish & Explore';
+    } else {
+      buttonLabel = 'Continue';
+    }
 
     return Container(
       padding: const EdgeInsets.fromLTRB(24, 12, 24, 20),
@@ -2203,9 +1140,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
-                        _currentStep == 4 && !isValid
-                            ? 'Add ${6 - _galleryPhotos.where((p) => p.isNotEmpty).length} more photos'
-                            : (isFinalStep ? 'Continue to Home' : 'Continue'),
+                        buttonLabel,
                         style: GoogleFonts.plusJakartaSans(
                           fontSize: 15,
                           fontWeight: FontWeight.w800,
