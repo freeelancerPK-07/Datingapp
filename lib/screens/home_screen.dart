@@ -135,7 +135,11 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    AppState.instance.syncCreatorsFromBackend();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        AppState.instance.syncCreatorsFromBackend();
+      }
+    });
     _checkCallPermissionsOnce();
   }
 
@@ -298,7 +302,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final query = _searchController.text.trim().toLowerCase();
     final liveModels = AppState.instance.discoveryCreators;
     final sourceList = liveModels.map(_buildCreatorMap).toList();
-    return sourceList.where((creator) {
+    final filtered = sourceList.where((creator) {
       // 1. Search Query Filter
       if (query.isNotEmpty) {
         final name = (creator['name'] as String? ?? '').toLowerCase();
@@ -383,6 +387,18 @@ class _HomeScreenState extends State<HomeScreen> {
 
       return true;
     }).toList();
+
+    // Prioritize Online & Available creators first so users can call immediately
+    int availabilityRank(Map<String, dynamic> c) {
+      final isOnline = c['isOnline'] == true;
+      final isBusy = c['isBusy'] == true;
+      if (isOnline && !isBusy) return 0;
+      if (isOnline && isBusy) return 1;
+      return 2;
+    }
+
+    filtered.sort((a, b) => availabilityRank(a).compareTo(availabilityRank(b)));
+    return filtered;
   }
 
   CreatorModel _convertToCreatorModel(Map<String, dynamic> c) {

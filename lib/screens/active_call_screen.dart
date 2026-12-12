@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:version1/models/call_record_model.dart';
 import 'package:version1/models/creator_model.dart';
+import 'package:version1/screens/home_screen.dart';
 import 'package:version1/screens/recharge_packages_sheet.dart';
 import 'package:version1/services/agora_call_service.dart';
 import 'package:version1/services/api_service.dart';
@@ -313,6 +314,14 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
     }
   }
 
+  void _goToHome() {
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const HomeScreen()),
+      (route) => false,
+    );
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
@@ -442,7 +451,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
             upperReason == 'CREATOR_DECLINED' ||
             upperReason == 'NO_ANSWER' ||
             upperReason == 'CALL_TIMEOUT')) {
-      if (mounted) Navigator.of(context).pop();
+      if (mounted) _goToHome();
       return;
     }
 
@@ -459,14 +468,12 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
             callId: widget.callId!,
             onDone: () {
               if (ctx.mounted) Navigator.of(ctx).pop();
-              if (mounted) {
-                Navigator.of(context).popUntil((route) => route.isFirst);
-              }
+              _goToHome();
             },
           ),
         );
       } else {
-        Navigator.of(context).popUntil((route) => route.isFirst);
+        _goToHome();
       }
       return;
     }
@@ -487,9 +494,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen>
         initialDurationSeconds: widget.initialDurationSeconds ?? _elapsedSeconds,
         onDone: () {
           if (ctx.mounted) Navigator.of(ctx).pop();
-          if (mounted) {
-            Navigator.of(context).popUntil((route) => route.isFirst);
-          }
+          _goToHome();
         },
       ),
     );

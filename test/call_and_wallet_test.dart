@@ -9,6 +9,7 @@ import 'package:version1/models/creator_model.dart';
 import 'package:version1/models/user_profile_model.dart';
 import 'package:version1/screens/active_call_screen.dart';
 import 'package:version1/screens/creator_studio_screen.dart';
+import 'package:version1/screens/home_screen.dart';
 import 'package:version1/screens/notification_settings_screen.dart';
 import 'package:version1/screens/phone_auth_screen.dart';
 import 'package:version1/screens/profile_self_screen.dart';
@@ -425,7 +426,7 @@ void main() {
 
     expect(postedPath, contains('/calls/call_review_fast_1/rate-creator'));
     expect(find.byType(ActiveCallScreen), findsNothing);
-    expect(find.text('HomeRoot'), findsOneWidget);
+    expect(find.byType(HomeScreen), findsOneWidget);
   });
 
   testWidgets('CreatorStudioScreen preserves 2-tab layout without Rates tab',

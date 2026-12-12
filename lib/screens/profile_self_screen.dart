@@ -1911,6 +1911,18 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
                 ),
               ),
               const SizedBox(height: 10),
+              Padding(
+                padding: const EdgeInsets.only(left: 4, bottom: 6),
+                child: Text(
+                  'PREFERENCES',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8,
+                    color: const Color(0xFF6B7280),
+                  ),
+                ),
+              ),
 
               _buildSettingsCard([
                 ListTile(
@@ -2099,6 +2111,18 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
               // ==========================================
               // 13. LOG OUT & DELETE ACCOUNT (MANDATORY)
               // ==========================================
+              Padding(
+                padding: const EdgeInsets.only(left: 4, bottom: 6),
+                child: Text(
+                  'ACCOUNT',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8,
+                    color: const Color(0xFF6B7280),
+                  ),
+                ),
+              ),
               _buildSettingsCard([
                 ListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
@@ -2138,7 +2162,18 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
                 ),
               ]),
 
-              const SizedBox(height: 36),
+              const SizedBox(height: 20),
+              Center(
+                child: Text(
+                  'LinkUp v1.0.0',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF9CA3AF),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 24),
             ],
           ),
           ),
