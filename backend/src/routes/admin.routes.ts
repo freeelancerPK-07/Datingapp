@@ -1,14 +1,83 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import jwt from 'jsonwebtoken';
+import bcrypt from 'bcryptjs';
 import { prisma } from '../lib/prisma.js';
 import { deleteUserPermanently } from '../lib/userCleanup.js';
-import { ensureDefaultCoinPacks, invalidateAppSettingsCache, logStructured, requireAdmin } from '../lib/settings.js';
+import { JWT_SECRET, ensureDefaultCoinPacks, invalidateAppSettingsCache, logStructured, requireAdmin } from '../lib/settings.js';
 import { computeProfileCompleteness, normalizePhotos } from '../lib/profileHelpers.js';
 import { sendGenericPushNotification } from '../lib/firebaseAdmin.js';
 import { notify } from '../services/notification.service.js';
 import { invalidateCreatorsCache } from './creator.routes.js';
 
 export const adminRouter = Router();
+
+// =============================================================================
+// PUBLIC: ADMIN JWT LOGIN (mounted before requireAdmin)
+// =============================================================================
+
+const adminLoginSchema = z.object({
+  email: z.string().trim().email(),
+  password: z.string().min(1),
+});
+
+adminRouter.post('/login', async (req, res) => {
+  try {
+    const parsed = adminLoginSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ success: false, error: 'Valid email and password are required.' });
+    }
+
+    const email = parsed.data.email.toLowerCase();
+    const { password } = parsed.data;
+
+    // 1. Check env-configured admin credentials (ADMIN_EMAIL + ADMIN_PASSWORD)
+    const envEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+    const envPassword = (process.env.ADMIN_PASSWORD || '').trim();
+    if (envEmail && envPassword && email === envEmail && password === envPassword) {
+      const token = jwt.sign(
+        { email: envEmail, role: 'ADMIN', name: 'LinkUp Admin' },
+        JWT_SECRET,
+        { expiresIn: '24h' },
+      );
+      logStructured('ADMIN', 'ADMIN_LOGIN_ENV', { email: envEmail });
+      return res.json({
+        success: true,
+        token,
+        admin: { email: envEmail, name: 'LinkUp Admin', role: 'ADMIN' },
+      });
+    }
+
+    // 2. Check database ADMIN user account with bcrypt password verification
+    const user = await prisma.user.findUnique({
+      where: { email },
+      include: { profile: true },
+    });
+
+    if (user && user.role === 'ADMIN' && user.isActive && user.passwordHash) {
+      const valid = await bcrypt.compare(password, user.passwordHash);
+      if (valid) {
+        const name = user.profile?.name || 'LinkUp Admin';
+        const token = jwt.sign(
+          { userId: user.id, email: user.email, role: 'ADMIN', name },
+          JWT_SECRET,
+          { expiresIn: '24h' },
+        );
+        logStructured('ADMIN', 'ADMIN_LOGIN_DB', { userId: user.id, email: user.email });
+        return res.json({
+          success: true,
+          token,
+          admin: { email: user.email || email, name, role: 'ADMIN' },
+        });
+      }
+    }
+
+    return res.status(401).json({ success: false, error: 'Invalid admin email or password.' });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 adminRouter.use(requireAdmin);
 
 // =============================================================================

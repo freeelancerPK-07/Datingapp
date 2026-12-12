@@ -38,7 +38,9 @@ import {
   Award,
   CircleDollarSign,
   Share2,
+  LogOut,
 } from 'lucide-react';
+import { AdminLoginPage } from './components/AdminLoginPage';
 
 const LIVE_BACKEND_URL = ((import.meta as any).env?.VITE_API_URL as string) || 'https://linkup-jwzs.onrender.com';
 const API_BASE = `${LIVE_BACKEND_URL}/api/v1`;
@@ -359,6 +361,15 @@ export default function App() {
   const [isDeleting, setIsDeleting] = useState(false);
 
   // Direct Onboard Form
+  const [adminToken, setAdminToken] = useState<string>(() => localStorage.getItem('linkup_admin_jwt') || '');
+  const [adminUser, setAdminUser] = useState<{ email: string; name: string; role: string } | null>(() => {
+    try {
+      const raw = localStorage.getItem('linkup_admin_user');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
   const [adminKey, setAdminKey] = useState<string>(() => sessionStorage.getItem('linkup_admin_key') || '');
   const [adminKeyInput, setAdminKeyInput] = useState('');
   const [authRequired, setAuthRequired] = useState(false);
@@ -427,15 +438,31 @@ export default function App() {
   // ---------------------------------------------------------------------------
   // Data Fetching
   // ---------------------------------------------------------------------------
+  const handleLogout = () => {
+    localStorage.removeItem('linkup_admin_jwt');
+    localStorage.removeItem('linkup_admin_user');
+    sessionStorage.removeItem('linkup_admin_key');
+    setAdminToken('');
+    setAdminUser(null);
+    setAdminKey('');
+    setApiConnected(false);
+  };
+
   const adminFetch = async (url: string, options: RequestInit = {}) => {
+    const token = localStorage.getItem('linkup_admin_jwt') || adminToken;
     const key = sessionStorage.getItem('linkup_admin_key') || adminKey;
     const headers: Record<string, string> = {
       ...(options.headers as Record<string, string> | undefined),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(key ? { 'x-admin-key': key } : {}),
     };
     const res = await fetch(url, { ...options, headers });
     if (res.status === 401) {
-      setAuthRequired(true);
+      if (token) {
+        handleLogout();
+      } else {
+        setAuthRequired(true);
+      }
     }
     return res;
   };
@@ -622,6 +649,7 @@ export default function App() {
   };
 
   useEffect(() => {
+    if (!adminToken) return;
     loadDashboardData();
     if (!liveSync) return;
     const interval = setInterval(() => {
@@ -630,7 +658,7 @@ export default function App() {
       }
     }, 8000);
     return () => clearInterval(interval);
-  }, [liveSync, adminKey]);
+  }, [liveSync, adminKey, adminToken]);
 
   // ---------------------------------------------------------------------------
   // Action Handlers
@@ -956,6 +984,22 @@ export default function App() {
     return matchesSearch;
   });
 
+  if (!adminToken) {
+    return (
+      <AdminLoginPage
+        apiBase={API_BASE}
+        onLoginSuccess={(token, admin) => {
+          localStorage.setItem('linkup_admin_jwt', token);
+          localStorage.setItem('linkup_admin_user', JSON.stringify(admin));
+          setAdminToken(token);
+          setAdminUser(admin);
+          setAuthRequired(false);
+          showToast(`Welcome back, ${admin.name}`);
+        }}
+      />
+    );
+  }
+
   return (
     <div className="flex h-screen bg-[#F8FAFC] text-slate-800 font-sans antialiased overflow-hidden">
       {/* Toast Notification */}
@@ -1093,6 +1137,13 @@ export default function App() {
                 className="p-1.5 hover:bg-white rounded-lg border border-transparent hover:border-slate-200 transition-all text-slate-500 hover:text-slate-800"
               >
                 <Lock className={`w-3.5 h-3.5 ${adminKey ? 'text-emerald-600' : ''}`} />
+              </button>
+              <button
+                onClick={handleLogout}
+                title={`Sign out (${adminUser?.email || 'Admin'})`}
+                className="p-1.5 hover:bg-rose-50 rounded-lg border border-transparent hover:border-rose-200 transition-all text-slate-500 hover:text-rose-600"
+              >
+                <LogOut className="w-3.5 h-3.5" />
               </button>
               <button
                 onClick={loadDashboardData}

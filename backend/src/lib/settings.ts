@@ -130,8 +130,11 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
     return res.status(403).json({ success: false, error: 'Admin access required' });
   }
 
-  // Backward compatibility when ADMIN_API_KEY is not configured in dev/staging
-  if (!adminKey) {
+  const hasEnvAdminCreds = Boolean(
+    (process.env.ADMIN_EMAIL || '').trim() && (process.env.ADMIN_PASSWORD || '').trim(),
+  );
+  // Allow open access only in local dev when neither ADMIN_API_KEY nor ADMIN_EMAIL/PASSWORD is configured
+  if (!adminKey && !hasEnvAdminCreds && process.env.NODE_ENV !== 'production') {
     return next();
   }
   return res.status(401).json({ success: false, error: 'Admin authentication required' });
