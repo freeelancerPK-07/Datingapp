@@ -221,7 +221,9 @@ adminRouter.get('/creators/pending', async (_req, res) => {
 
     const latestPaymentByUser = new Map<string, (typeof payments)[number]>();
     for (const pay of payments) {
-      if (!latestPaymentByUser.has(pay.userId)) {
+      const existing = latestPaymentByUser.get(pay.userId);
+      // Always prefer a verified PAID payment over a newer unpaid CREATED/FAILED attempt
+      if (!existing || (existing.status !== 'PAID' && pay.status === 'PAID')) {
         latestPaymentByUser.set(pay.userId, pay);
       }
     }
