@@ -708,9 +708,13 @@ adminRouter.get('/overview', async (_req, res) => {
  */
 adminRouter.get('/users', async (req, res) => {
   try {
-    const { q, role, status } = req.query;
+    const { q, role, status, includeCreators } = req.query;
 
     const where: any = {};
+    if (String(includeCreators) !== 'true') {
+      where.creator = { is: null };
+      where.role = { not: 'CREATOR' };
+    }
     if (role && role !== 'ALL') {
       where.role = String(role);
     }

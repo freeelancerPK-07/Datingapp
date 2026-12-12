@@ -658,14 +658,14 @@ export default function App() {
       }
     }, 8000);
     return () => clearInterval(interval);
-  }, [liveSync, adminKey, adminToken]);
+  }, [liveSync, adminKey, adminToken, revDateFrom, revDateTo]);
 
   // ---------------------------------------------------------------------------
   // Action Handlers
   // ---------------------------------------------------------------------------
   const handleUpdateSettings = async (updates: Partial<AdminSettings>) => {
     try {
-      const res = await fetch(`${API_BASE}/admin/settings`, {
+      const res = await adminFetch(`${API_BASE}/admin/settings`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updates),
@@ -711,7 +711,7 @@ export default function App() {
 
   const handleToggleCoinPack = async (pack: CoinPackRecord, field: 'isActive' | 'showOnHome') => {
     try {
-      const res = await fetch(`${API_BASE}/admin/coin-packs/${pack.id}`, {
+      const res = await adminFetch(`${API_BASE}/admin/coin-packs/${pack.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ [field]: !pack[field] }),
@@ -730,7 +730,7 @@ export default function App() {
 
   const handleDeleteCoinPack = async (id: string) => {
     try {
-      const res = await fetch(`${API_BASE}/admin/coin-packs/${id}`, { method: 'DELETE' });
+      const res = await adminFetch(`${API_BASE}/admin/coin-packs/${id}`, { method: 'DELETE' });
       const data = await res.json();
       if (data.success) {
         showToast('Coin pack deleted');
@@ -750,7 +750,7 @@ export default function App() {
       return;
     }
     try {
-      const res = await fetch(`${API_BASE}/admin/payouts/${payingPayout.id}/pay`, {
+      const res = await adminFetch(`${API_BASE}/admin/payouts/${payingPayout.id}/pay`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ utr: payoutUtr.trim() }),
@@ -776,7 +776,7 @@ export default function App() {
       return;
     }
     try {
-      const res = await fetch(`${API_BASE}/admin/payouts/${rejectingPayout.id}/reject`, {
+      const res = await adminFetch(`${API_BASE}/admin/payouts/${rejectingPayout.id}/reject`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ reason: payoutRejectReason.trim() }),
@@ -802,7 +802,7 @@ export default function App() {
     adminNote?: string
   ) => {
     try {
-      const res = await fetch(`${API_BASE}/admin/reports/${reportId}/action`, {
+      const res = await adminFetch(`${API_BASE}/admin/reports/${reportId}/action`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, photoUrl, adminNote }),
@@ -844,7 +844,7 @@ export default function App() {
 
   const handleApproveCreator = async (appId: string) => {
     try {
-      const res = await fetch(`${API_BASE}/admin/creators/${appId}/approve`, {
+      const res = await adminFetch(`${API_BASE}/admin/creators/${appId}/approve`, {
         method: 'POST',
       });
       const data = await res.json();
@@ -863,7 +863,7 @@ export default function App() {
   const handleRejectCreator = async () => {
     if (!rejectingAppId) return;
     try {
-      const res = await fetch(`${API_BASE}/admin/creators/${rejectingAppId}/reject`, {
+      const res = await adminFetch(`${API_BASE}/admin/creators/${rejectingAppId}/reject`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ reason: rejectionReason || 'KYC documentation could not be verified.' }),
@@ -882,7 +882,7 @@ export default function App() {
 
   const handleToggleUserBlock = async (userId: string) => {
     try {
-      const res = await fetch(`${API_BASE}/admin/users/${userId}/toggle-status`, { method: 'PUT' });
+      const res = await adminFetch(`${API_BASE}/admin/users/${userId}/toggle-status`, { method: 'PUT' });
       const data = await res.json();
       if (data.success) {
         showToast(data.message || 'User status updated');
@@ -897,7 +897,7 @@ export default function App() {
     if (!deletingUser) return;
     setIsDeleting(true);
     try {
-      const res = await fetch(`${API_BASE}/admin/users/${deletingUser.id}`, {
+      const res = await adminFetch(`${API_BASE}/admin/users/${deletingUser.id}`, {
         method: 'DELETE',
       });
       const data = await res.json();
@@ -918,7 +918,7 @@ export default function App() {
 
   const handleToggleCreatorActive = async (creatorId: string, current: boolean) => {
     try {
-      const res = await fetch(`${API_BASE}/admin/creators/${creatorId}`, {
+      const res = await adminFetch(`${API_BASE}/admin/creators/${creatorId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ isActive: !current }),
@@ -934,7 +934,7 @@ export default function App() {
 
   const handleToggleFeatured = async (creatorId: string, current: boolean) => {
     try {
-      const res = await fetch(`${API_BASE}/admin/creators/${creatorId}`, {
+      const res = await adminFetch(`${API_BASE}/admin/creators/${creatorId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ isFeatured: !current }),
@@ -955,7 +955,7 @@ export default function App() {
       return;
     }
     try {
-      const res = await fetch(`${API_BASE}/admin/creators/create-direct`, {
+      const res = await adminFetch(`${API_BASE}/admin/creators/create-direct`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newCreatorForm),
@@ -973,14 +973,13 @@ export default function App() {
     }
   };
 
-  // Filtered users for Users Management table
+  // Filtered users for Customers table (exclude promoted creators so they appear only in Creators)
   const filteredUsers = usersList.filter((u) => {
+    if (u.isCreator || u.role === 'CREATOR') return false;
     const matchesSearch =
       u.name.toLowerCase().includes(userSearchQuery.toLowerCase()) ||
       u.phone.includes(userSearchQuery) ||
       u.email.toLowerCase().includes(userSearchQuery.toLowerCase());
-    if (userRoleFilter === 'CREATORS') return matchesSearch && u.isCreator;
-    if (userRoleFilter === 'USERS') return matchesSearch && !u.isCreator;
     return matchesSearch;
   });
 
@@ -1130,13 +1129,6 @@ export default function App() {
                 }`}
               >
                 {liveSync ? 'LIVE' : 'PAUSED'}
-              </button>
-              <button
-                onClick={() => setShowKeyModal(true)}
-                title="Admin API Key"
-                className="p-1.5 hover:bg-white rounded-lg border border-transparent hover:border-slate-200 transition-all text-slate-500 hover:text-slate-800"
-              >
-                <Lock className={`w-3.5 h-3.5 ${adminKey ? 'text-emerald-600' : ''}`} />
               </button>
               <button
                 onClick={handleLogout}
@@ -3176,60 +3168,6 @@ export default function App() {
           )}
         </main>
       </div>
-
-      {/* Admin API Key / Lock Modal */}
-      {(authRequired || showKeyModal) && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <form onSubmit={handleSaveAdminKey} className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Lock className="w-5 h-5 text-indigo-600" />
-                <h4 className="text-base font-black text-slate-900">Admin Authentication</h4>
-              </div>
-              {!authRequired && (
-                <button type="button" onClick={() => setShowKeyModal(false)} className="text-slate-400 hover:text-black">
-                  <X className="w-5 h-5" />
-                </button>
-              )}
-            </div>
-            <p className="text-xs text-slate-500">
-              {authRequired
-                ? 'ADMIN_API_KEY is enabled on the backend. Enter your Admin Key to unlock the dashboard.'
-                : 'Optionally set or update your x-admin-key for protected production deployments.'}
-            </p>
-            <input
-              type="password"
-              placeholder="Enter ADMIN_API_KEY..."
-              value={adminKeyInput}
-              onChange={(e) => setAdminKeyInput(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold"
-              autoFocus
-            />
-            <div className="flex justify-end gap-2">
-              {adminKey && !authRequired && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    sessionStorage.removeItem('linkup_admin_key');
-                    setAdminKey('');
-                    setShowKeyModal(false);
-                    showToast('Admin key cleared');
-                  }}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50"
-                >
-                  Clear Key
-                </button>
-              )}
-              <button
-                type="submit"
-                className="bg-black hover:bg-slate-800 text-white font-black text-xs px-5 py-2.5 rounded-xl"
-              >
-                Verify &amp; Unlock
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
 
       {/* Report Inspection & Action Modal */}
       {selectedReport && (
