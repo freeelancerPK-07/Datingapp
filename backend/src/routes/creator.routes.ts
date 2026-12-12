@@ -863,6 +863,8 @@ creatorRouter.post('/call-requests/:requestId/accept', requireAuth, async (req, 
         fromUserId: fanUser.id,
         status: 'ACCEPTED',
         callId: callSession.id,
+        durationMinutes: callSession.durationMinutes,
+        ratePerMin,
       };
       io.to(`user_${fanUser.id}`).emit('call_request:updated', updatedPayload);
       io.to(`user_${creator.userId}`).emit('call_request:updated', updatedPayload);
@@ -877,6 +879,7 @@ creatorRouter.post('/call-requests/:requestId/accept', requireAuth, async (req, 
         agoraChannel: tokens.channelName,
         agoraToken: tokens.callerToken,
         ratePerMin,
+        durationMinutes: callSession.durationMinutes,
         isCreatorInvite: true,
       });
     }

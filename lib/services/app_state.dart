@@ -175,6 +175,18 @@ class AppState extends ChangeNotifier {
           final map = Map<String, dynamic>.from(data);
           map.putIfAbsent('event', () => 'updated');
           _callRequestController.add(map);
+          final status = (map['status']?.toString() ?? '').toUpperCase();
+          final callId = map['callId']?.toString() ?? '';
+          if (status == 'ACCEPTED' &&
+              callId.isNotEmpty &&
+              _incomingCall == null &&
+              !_handledCallIds.contains(callId)) {
+            Future.delayed(const Duration(milliseconds: 600), () {
+              if (_incomingCall == null && !_handledCallIds.contains(callId)) {
+                syncIncomingCallOnce();
+              }
+            });
+          }
         } else {
           _callRequestController.add({'event': 'updated'});
         }

@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/constants/svg_assets.dart';
 import 'package:version1/models/creator_model.dart';
+import 'package:version1/screens/active_call_screen.dart';
 import 'package:version1/screens/recharge_packages_sheet.dart';
 import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
@@ -60,6 +63,7 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
   bool _requestSent = false;
   bool _isCancellingRequest = false;
   String? _pendingRequestId;
+  String? _joiningAcceptedCallId;
   int _selectedDurationMinutes = 3;
   StreamSubscription<Map<String, dynamic>>? _callRequestSub;
 
@@ -107,6 +111,7 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
           ),
         );
       } else if (status == 'ACCEPTED') {
+        final callId = data['callId']?.toString() ?? '';
         setState(() {
           _requestSent = false;
           _pendingRequestId = null;
@@ -120,6 +125,9 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
             backgroundColor: LinkUpTheme.primaryTeal,
           ),
         );
+        if (callId.isNotEmpty && _joiningAcceptedCallId != callId) {
+          _joinAcceptedCall(callId);
+        }
       }
     });
     
@@ -174,6 +182,86 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
     _callRequestSub?.cancel();
     _pageController.dispose();
     super.dispose();
+  }
+
+  Future<void> _joinAcceptedCall(String callId) async {
+    _joiningAcceptedCallId = callId;
+    AppState.instance.dismissIncomingCall(callId: callId);
+    if (!kIsWeb) {
+      FlutterCallkitIncoming.endCall(callId).catchError((_) {});
+    }
+    try {
+      final res = await ApiService.instance.acceptCall(callId);
+      if (!mounted) return;
+      if (res['success'] == true) {
+        final startedAt = res['startedAt'] != null
+            ? DateTime.tryParse(res['startedAt'].toString())
+            : null;
+        final endsAt = res['endsAt'] != null
+            ? DateTime.tryParse(res['endsAt'].toString())
+            : null;
+        final serverNow = res['serverNow'] != null
+            ? DateTime.tryParse(res['serverNow'].toString())
+            : null;
+        final remainingSeconds = (res['remainingSeconds'] as num?)?.toInt();
+
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ActiveCallScreen(
+              creator: widget.creator,
+              isVideoCall: true,
+              callId: callId,
+              isCaller: true,
+              initialDurationSeconds: remainingSeconds,
+              startedAt: startedAt,
+              endsAt: endsAt,
+              serverNow: serverNow,
+              agoraAppId: res['agoraAppId']?.toString(),
+              agoraChannel: res['agoraChannel']?.toString(),
+              agoraToken: res['agoraToken']?.toString(),
+            ),
+          ),
+        );
+      } else if (res['code'] == 'INSUFFICIENT_COINS' ||
+          res['statusCode'] == 402) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Insufficient coins to join this call. Please recharge and try again.',
+              style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+            ),
+            backgroundColor: const Color(0xFFD97706),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              res['error']?.toString() ??
+                  'Could not connect call. Please try again.',
+              style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+            ),
+            backgroundColor: const Color(0xFF1E293B),
+          ),
+        );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Could not connect call. Please try again.',
+            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+          ),
+          backgroundColor: const Color(0xFF1E293B),
+        ),
+      );
+    } finally {
+      if (_joiningAcceptedCallId == callId) {
+        _joiningAcceptedCallId = null;
+      }
+    }
   }
 
   Future<void> _hydrateFromBackend() async {
