@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:version1/constants/legal_texts.dart';
 import 'package:version1/constants/svg_assets.dart';
 import 'package:version1/screens/become_creator_screen.dart';
 import 'package:version1/screens/edit_profile_screen.dart';
@@ -402,14 +403,14 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
               ListTile(
                 leading: const Icon(Icons.email_outlined, color: Color(0xFF007A78)),
                 title: Text('Email Support', style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700)),
-                subtitle: const Text('support@linkupapp.in · Tap to copy'),
+                subtitle: const Text('$kSupportEmail · Tap to copy'),
                 onTap: () {
-                  Clipboard.setData(const ClipboardData(text: 'support@linkupapp.in'));
+                  Clipboard.setData(const ClipboardData(text: kSupportEmail));
                   Navigator.pop(ctx);
                   parentMessenger.showSnackBar(
                     SnackBar(
                       content: Text(
-                        'Support email copied: support@linkupapp.in',
+                        'Support email copied: $kSupportEmail',
                         style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
                       ),
                       backgroundColor: const Color(0xFF007A78),
@@ -437,7 +438,7 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
                     '1. Video Calls & Sessions: Request a 3, 5, or 10-minute session with any online creator. Calls are billed per minute and end automatically when the selected duration or balance ends.\n\n'
                     '2. Coins & Wallet: Recharge via Razorpay in the Wallet tab. Unused coins stay safely in your wallet.\n\n'
                     '3. Safety & Blocking: You can block or report any user directly from their profile or during a call. Unblock anytime from Profile -> Blocked Users.\n\n'
-                    '4. Need more help? Email support@linkupapp.in with your registered phone/email.',
+                    '4. Need more help? Email $kSupportEmail with your registered phone/email.',
                   );
                 },
               ),
@@ -1394,138 +1395,6 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
               const SizedBox(height: 24),
 
               // ==========================================
-              // 4. THE BASICS (PERSONAL OVERVIEW)
-              // ==========================================
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Basics',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: const Color(0xFF0F2B32),
-                    ),
-                  ),
-                  GestureDetector(
-                    onTap: _navigateToEditProfile,
-                    child: Text(
-                      'Edit',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF007A78),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF9FAFB),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: const Color(0xFFE5E7EB)),
-                ),
-                child: Column(
-                  children: [
-                    _buildBasicRow(Icons.height_rounded, 'Height', profile.height),
-                    const Divider(height: 18, color: Color(0xFFE5E7EB)),
-                    _buildBasicRow(Icons.work_outline_rounded, 'Work', profile.job),
-                    const Divider(height: 18, color: Color(0xFFE5E7EB)),
-                    _buildBasicRow(Icons.school_outlined, 'Education', profile.education),
-                    const Divider(height: 18, color: Color(0xFFE5E7EB)),
-                    _buildBasicRow(
-                      Icons.camera_alt_outlined,
-                      'Instagram',
-                      profile.instagram.isNotEmpty ? '@${profile.instagram}' : 'Not linked',
-                      isHighlight: profile.instagram.isNotEmpty,
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 24),
-
-              // ==========================================
-              // 5. MARKETPLACE RATING & REVIEWS CARD
-              // ==========================================
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF0FAF8),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: const Color(0xFFCEF1EB), width: 1.2),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.star_rounded, color: Color(0xFFF59E0B), size: 22),
-                            const SizedBox(width: 6),
-                            Text(
-                              '${profile.rating}',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w900,
-                                color: const Color(0xFF0F2B32),
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              '(${profile.reviewCount} Reviews)',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: const Color(0xFF6B7280),
-                              ),
-                            ),
-                          ],
-                        ),
-                        Flexible(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: const Color(0xFFCEF1EB)),
-                            ),
-                            child: Text(
-                              ' Verified Community Member',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                color: const Color(0xFF007A78),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      '"Super polite, engaging conversations, and highly recommended on LinkUp live video calls!"',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12.5,
-                        fontStyle: FontStyle.italic,
-                        color: const Color(0xFF4B5563),
-                        height: 1.4,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 24),
-
-              // ==========================================
               // 6. PROFILE PROMPTS (Q & A)
               // ==========================================
               Row(
@@ -2073,7 +1942,7 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
                   leading: const Icon(Icons.description_outlined, color: Color(0xFF007A78), size: 20),
                   title: Text(
-                    'Terms & Conditions',
+                    'Terms of Service',
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
@@ -2082,8 +1951,8 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
                   ),
                   trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF9CA3AF)),
                   onTap: () => _showTermsDialog(
-                    'Terms & Conditions',
-                    'Welcome to LinkUp.\n\n1. Acceptance: By accessing LinkUp, you agree to comply with our community terms and platform guidelines.\n2. Age Requirement: Users must be 18 years or older.\n3. LinkUp Coins: In-app currency purchased via verified payment gateways (Razorpay). Coins are used for private 1-on-1 video call interactions with creators.\n4. Code of Conduct: Mutual respect, zero tolerance for harassment, hate speech, or nudity.',
+                    'LinkUp Terms of Service',
+                    kTermsOfServiceText,
                   ),
                 ),
                 const Divider(height: 1, indent: 16, endIndent: 16, color: Color(0xFFE5E7EB)),
@@ -2100,8 +1969,8 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
                   ),
                   trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF9CA3AF)),
                   onTap: () => _showTermsDialog(
-                    'Privacy Policy',
-                    'LinkUp values your privacy.\n\n1. Data Protection: Your personal data, phone number, and location are encrypted and never sold to third parties.\n2. Visibility Controls: You have full control over hiding your online status and hiding your distance.\n3. Media & Permissions: Camera and microphone access are requested exclusively for real-time Agora video call streaming.\n4. Right to Deletion: You can permanently delete your account and all associated data at any time directly within this screen.',
+                    'LinkUp Privacy Policy',
+                    kPrivacyPolicyText,
                   ),
                 ),
               ]),
@@ -2179,37 +2048,6 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
           ),
         );
       },
-    );
-  }
-
-  Widget _buildBasicRow(IconData icon, String label, String value, {bool isHighlight = false}) {
-    return Row(
-      children: [
-        Icon(icon, color: const Color(0xFF007A78), size: 18),
-        const SizedBox(width: 10),
-        Text(
-          label,
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: const Color(0xFF6B7280),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            value.isNotEmpty ? value : 'Not specified',
-            textAlign: TextAlign.right,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: isHighlight ? const Color(0xFF007A78) : const Color(0xFF111111),
-            ),
-          ),
-        ),
-      ],
     );
   }
 
@@ -2768,7 +2606,7 @@ class _SupportReportSheetState extends State<_SupportReportSheet> {
     widget.parentMessenger.showSnackBar(
       SnackBar(
         content: Text(
-          'Report details copied. Email support@linkupapp.in or report a user directly from their profile.',
+          'Report details copied. Email $kSupportEmail or report a user directly from their profile.',
           style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
         ),
         backgroundColor: const Color(0xFF007A78),
@@ -2817,7 +2655,7 @@ class _SupportReportSheetState extends State<_SupportReportSheet> {
               ),
               const SizedBox(height: 6),
               Text(
-                'To report a specific person, use Report on their profile. For app or payment issues, copy your report summary for support@linkupapp.in.',
+                'To report a specific person, use Report on their profile. For app or payment issues, copy your report summary for $kSupportEmail.',
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 12.5,
                   color: const Color(0xFF6B7280),

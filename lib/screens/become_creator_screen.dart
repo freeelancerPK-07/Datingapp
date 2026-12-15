@@ -33,24 +33,12 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
   late final TextEditingController _legalNameController;
   late final TextEditingController _ageController;
   late final TextEditingController _payoutUpiController;
-  late final TextEditingController _socialHandleController;
   late final TextEditingController _headlineController;
   late final TextEditingController _bioController;
-  late final TextEditingController _videoPriceController;
-  late final TextEditingController _voicePriceController;
   late final TextEditingController _photoPriceController;
 
   // Plan Selection
   String _selectedPlan = 'MONTHLY_299'; // MONTHLY_299 or YEARLY_2499
-
-  // Govt ID Selection
-  String _selectedGovtIdType = 'Aadhaar Card';
-  final List<String> _govtIdTypes = const [
-    'Aadhaar Card',
-    'PAN Card',
-    'Voter ID',
-    'Passport',
-  ];
 
   final List<String> _categories = const [
     'Lifestyle & Dating',
@@ -113,11 +101,8 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
     _legalNameController = TextEditingController(text: appState.userName.isNotEmpty ? appState.userName : '');
     _ageController = TextEditingController(text: '22');
     _payoutUpiController = TextEditingController(text: '');
-    _socialHandleController = TextEditingController(text: '@');
     _headlineController = TextEditingController(text: 'Lifestyle Creator');
     _bioController = TextEditingController(text: appState.userBio.isNotEmpty ? appState.userBio : 'Passionate creator ready to connect 1-on-1.');
-    _videoPriceController = TextEditingController(text: '500');
-    _voicePriceController = TextEditingController(text: '300');
     _photoPriceController = TextEditingController(text: '200');
 
     _checkApplicationStatus();
@@ -129,11 +114,8 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
     _legalNameController.dispose();
     _ageController.dispose();
     _payoutUpiController.dispose();
-    _socialHandleController.dispose();
     _headlineController.dispose();
     _bioController.dispose();
-    _videoPriceController.dispose();
-    _voicePriceController.dispose();
     _photoPriceController.dispose();
     super.dispose();
   }
@@ -314,11 +296,8 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
     final legalName = _legalNameController.text.trim();
     final age = int.tryParse(_ageController.text.trim()) ?? 21;
     final payoutUpi = _payoutUpiController.text.trim();
-    final social = _socialHandleController.text.trim();
     final headline = _headlineController.text.trim();
     final bio = _bioController.text.trim();
-    final videoPrice = int.tryParse(_videoPriceController.text.trim()) ?? 500;
-    final voicePrice = int.tryParse(_voicePriceController.text.trim()) ?? 300;
 
     setState(() => _isSubmitting = true);
 
@@ -411,13 +390,13 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
       legalName: legalName,
       age: age,
       profession: headline.isNotEmpty ? headline : _selectedCategory,
-      videoCallPrice: videoPrice,
-      voiceCallPrice: voicePrice,
+      videoCallPrice: 500,
+      voiceCallPrice: 300,
       bio: bio,
       photoUrl: finalPhoto,
       galleryPhotos: finalGallery,
-      govtIdType: _selectedGovtIdType,
-      socialHandle: social,
+      govtIdType: 'Not specified',
+      socialHandle: '',
       payoutUpiId: payoutUpi,
       tags: _selectedTags.toList(),
       languages: _selectedLanguages.toList(),
@@ -612,10 +591,8 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
                 ),
                 const SizedBox(height: 14),
                 _buildReviewRow('Full Legal Name', _applicationData?['legalName'] ?? _legalNameController.text),
-                _buildReviewRow('Govt ID Type', _applicationData?['govtIdType'] ?? _selectedGovtIdType),
                 _buildReviewRow('Payout UPI ID', _applicationData?['payoutUpiId'] ?? _payoutUpiController.text),
                 _buildReviewRow('Subscription Plan', planName),
-                _buildReviewRow('Calling Rates', '${_videoPriceController.text} Coins / min (Video)'),
                 _buildReviewRow('Status', 'Pending Verification', isStatus: true),
               ],
             ),
@@ -1171,49 +1148,20 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
           ),
           const SizedBox(height: 12),
 
-          // Age and Govt ID Type row
-          Row(
-            children: [
-              SizedBox(
-                width: 110,
-                child: TextFormField(
-                  controller: _ageController,
-                  keyboardType: TextInputType.number,
-                  style: GoogleFonts.plusJakartaSans(fontSize: 14, fontWeight: FontWeight.w600),
-                  decoration: _inputDecoration(
-                    hint: 'Age (18+)',
-                    icon: Icons.cake_outlined,
-                  ),
-                  validator: (val) {
-                    final a = int.tryParse(val ?? '');
-                    if (a == null || a < 18) return 'Must be 18+';
-                    return null;
-                  },
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: DropdownButtonFormField<String>(
-                  initialValue: _selectedGovtIdType,
-                  items: _govtIdTypes.map((type) {
-                    return DropdownMenuItem(
-                      value: type,
-                      child: Text(
-                        type,
-                        style: GoogleFonts.plusJakartaSans(fontSize: 13.5, fontWeight: FontWeight.w600),
-                      ),
-                    );
-                  }).toList(),
-                  onChanged: (val) {
-                    if (val != null) setState(() => _selectedGovtIdType = val);
-                  },
-                  decoration: _inputDecoration(
-                    hint: 'Govt ID Type',
-                    icon: Icons.credit_card_rounded,
-                  ),
-                ),
-              ),
-            ],
+          // Age (18+)
+          TextFormField(
+            controller: _ageController,
+            keyboardType: TextInputType.number,
+            style: GoogleFonts.plusJakartaSans(fontSize: 14, fontWeight: FontWeight.w600),
+            decoration: _inputDecoration(
+              hint: 'Age (18+)',
+              icon: Icons.cake_outlined,
+            ),
+            validator: (val) {
+              final a = int.tryParse(val ?? '');
+              if (a == null || a < 18) return 'Must be 18+';
+              return null;
+            },
           ),
 
           const SizedBox(height: 12),
@@ -1231,18 +1179,6 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
               if (!val.contains('@')) return 'Enter valid UPI ID with @';
               return null;
             },
-          ),
-
-          const SizedBox(height: 12),
-
-          // Social Media Profile
-          TextFormField(
-            controller: _socialHandleController,
-            style: GoogleFonts.plusJakartaSans(fontSize: 14, fontWeight: FontWeight.w600),
-            decoration: _inputDecoration(
-              hint: 'Social Media Handle (e.g. @_pkhere_)',
-              icon: Icons.alternate_email_rounded,
-            ),
           ),
 
           const SizedBox(height: 24),
@@ -1294,25 +1230,6 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
               icon: Icons.badge_outlined,
             ),
             validator: (val) => (val == null || val.trim().isEmpty) ? 'Please enter a headline' : null,
-          ),
-
-          const SizedBox(height: 22),
-
-          // Session Pricing
-          _buildSectionTitle('Session Pricing (LinkUp Coins)'),
-          const SizedBox(height: 12),
-          _buildRateCard(
-            title: 'Video Call Rate (per minute)',
-            controller: _videoPriceController,
-            presets: [200, 300, 500, 800, 1000],
-            icon: Icons.videocam_rounded,
-          ),
-          const SizedBox(height: 12),
-          _buildRateCard(
-            title: 'Voice Call Rate (per minute)',
-            controller: _voicePriceController,
-            presets: [150, 200, 300, 500],
-            icon: Icons.call_rounded,
           ),
 
           const SizedBox(height: 22),
@@ -1573,98 +1490,6 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
         fontSize: 14,
         fontWeight: FontWeight.w800,
         color: LinkUpTheme.darkSlate,
-      ),
-    );
-  }
-
-  Widget _buildRateCard({
-    required String title,
-    required TextEditingController controller,
-    required List<int> presets,
-    required IconData icon,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF9FAFB),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFE5E7EB)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 18, color: LinkUpTheme.primaryTeal),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  title,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: LinkUpTheme.darkSlate,
-                  ),
-                ),
-              ),
-              SizedBox(
-                width: 90,
-                height: 38,
-                child: TextField(
-                  controller: controller,
-                  keyboardType: TextInputType.number,
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: LinkUpTheme.primaryTeal,
-                  ),
-                  decoration: InputDecoration(
-                    contentPadding: EdgeInsets.zero,
-                    filled: true,
-                    fillColor: Colors.white,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: LinkUpTheme.primaryTeal, width: 1.5),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 6,
-            children: presets.map((p) {
-              final isCurrent = controller.text.trim() == p.toString();
-              return GestureDetector(
-                onTap: () => setState(() => controller.text = p.toString()),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: isCurrent ? LinkUpTheme.primaryTeal : Colors.white,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: isCurrent ? LinkUpTheme.primaryTeal : const Color(0xFFE5E7EB),
-                    ),
-                  ),
-                  child: Text(
-                    '$p Coins',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: isCurrent ? Colors.white : const Color(0xFF6B7280),
-                    ),
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
-        ],
       ),
     );
   }

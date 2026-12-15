@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/constants/svg_assets.dart';
 import 'package:version1/models/notification_models.dart';
-import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
 
 class NotificationSettingsScreen extends StatefulWidget {
@@ -22,7 +21,6 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
 
   bool? _isIgnoringBatteryOptimizations;
   bool _checkingPower = false;
-  bool _sendingTest = false;
 
   @override
   void initState() {
@@ -88,25 +86,6 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
         );
       }
     }
-  }
-
-  Future<void> _sendTestNotification() async {
-    if (_sendingTest) return;
-    setState(() => _sendingTest = true);
-    final res = await ApiService.instance.sendTestNotification();
-    if (!mounted) return;
-    setState(() => _sendingTest = false);
-    final ok = res['success'] == true;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          ok
-              ? 'Test alert sent! Check your notification shade or lock screen.'
-              : (res['error']?.toString() ?? 'Could not send test notification.'),
-        ),
-        backgroundColor: ok ? LinkUpTheme.primaryTeal : const Color(0xFFDC2626),
-      ),
-    );
   }
 
   Future<void> _openAndroidSoundSettings() async {
@@ -397,7 +376,7 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
               ),
 
               const SizedBox(height: 20),
-              _sectionHeader('Background & Lock-Screen Delivery'),
+              _sectionHeader('Call Reliability'),
               const SizedBox(height: 8),
               _buildBackgroundDeliveryCard(),
               const SizedBox(height: 24),
@@ -410,163 +389,182 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
   }
 
   Widget _buildBackgroundDeliveryCard() {
+    final bool isAndroid = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
     final bool isUnrestricted = _isIgnoringBatteryOptimizations == true;
-    final String statusText;
-    final Color statusColor;
-    final IconData statusIcon;
 
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      statusText = 'Available on Android devices';
-      statusColor = const Color(0xFF64748B);
-      statusIcon = Icons.info_outline_rounded;
+    final String badgeText;
+    final Color badgeBg;
+    final Color badgeFg;
+
+    if (!isAndroid) {
+      badgeText = 'Android only';
+      badgeBg = const Color(0xFFF1F5F9);
+      badgeFg = const Color(0xFF64748B);
     } else if (_checkingPower && _isIgnoringBatteryOptimizations == null) {
-      statusText = 'Checking battery optimization status...';
-      statusColor = const Color(0xFF64748B);
-      statusIcon = Icons.hourglass_top_rounded;
+      badgeText = 'Checking...';
+      badgeBg = const Color(0xFFF1F5F9);
+      badgeFg = const Color(0xFF64748B);
     } else if (isUnrestricted) {
-      statusText = 'Unrestricted — Background calls & alerts allowed';
-      statusColor = const Color(0xFF0F766E);
-      statusIcon = Icons.verified_rounded;
+      badgeText = 'Enabled';
+      badgeBg = const Color(0xFFCCFBF1);
+      badgeFg = const Color(0xFF0F766E);
     } else {
-      statusText = 'Battery optimized — Calls may be delayed when locked';
-      statusColor = const Color(0xFFD97706);
-      statusIcon = Icons.warning_amber_rounded;
+      badgeText = 'Recommended';
+      badgeBg = const Color(0xFFFEF3C7);
+      badgeFg = const Color(0xFFB45309);
     }
 
     return _card(
       children: [
         Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Row(
-                children: [
-                  Icon(statusIcon, size: 20, color: statusColor),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      statusText,
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: statusColor,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Allow LinkUp to run unrestricted in the background so incoming calls ring even when the screen is locked.',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 12.5,
-                  height: 1.45,
-                  color: const Color(0xFF475569),
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: isUnrestricted
+                      ? const Color(0xFFCCFBF1)
+                      : const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  isUnrestricted
+                      ? Icons.verified_rounded
+                      : Icons.notifications_active_outlined,
+                  size: 20,
+                  color: isUnrestricted
+                      ? LinkUpTheme.primaryTeal
+                      : LinkUpTheme.darkSlate,
                 ),
               ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      onPressed: isUnrestricted
-                          ? _checkBatteryOptimizationStatus
-                          : _requestIgnoreBatteryOptimizations,
-                      icon: Icon(
-                        isUnrestricted
-                            ? Icons.refresh_rounded
-                            : Icons.bolt_rounded,
-                        size: 18,
-                      ),
-                      label: Text(
-                        isUnrestricted
-                            ? 'Refresh Status'
-                            : 'Allow Background Calls',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            'Reliable Call Ringing',
+                            style: _titleStyle(),
+                          ),
                         ),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: LinkUpTheme.primaryTeal,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: badgeBg,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            badgeText,
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: badgeFg,
+                            ),
+                          ),
                         ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'Keep incoming calls ringing even when your phone is locked.',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 12,
+                        height: 1.35,
+                        color: const Color(0xFF64748B),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _openAutoStartSettings,
-                      icon: const Icon(
-                        Icons.settings_applications_rounded,
-                        size: 18,
-                        color: LinkUpTheme.darkSlate,
-                      ),
-                      label: Text(
+              const SizedBox(width: 10),
+              if (isAndroid)
+                TextButton(
+                  onPressed: isUnrestricted
+                      ? _checkBatteryOptimizationStatus
+                      : _requestIgnoreBatteryOptimizations,
+                  style: TextButton.styleFrom(
+                    backgroundColor: isUnrestricted
+                        ? const Color(0xFFF1F5F9)
+                        : const Color(0xFF111111),
+                    foregroundColor: isUnrestricted
+                        ? LinkUpTheme.darkSlate
+                        : Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                  child: Text(
+                    isUnrestricted ? 'Refresh' : 'Allow',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const Divider(height: 1, color: Color(0xFFF1F5F9)),
+        InkWell(
+          onTap: isAndroid ? _openAutoStartSettings : null,
+          borderRadius: const BorderRadius.vertical(
+            bottom: Radius.circular(18),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.tune_rounded,
+                  size: 18,
+                  color: Color(0xFF64748B),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
                         'Auto-Start Settings',
                         style: GoogleFonts.plusJakartaSans(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
                           color: LinkUpTheme.darkSlate,
                         ),
                       ),
-                      style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: Color(0xFFCBD5E1)),
-                        padding: const EdgeInsets.symmetric(vertical: 11),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _sendingTest ? null : _sendTestNotification,
-                      icon: _sendingTest
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: LinkUpTheme.primaryTeal,
-                              ),
-                            )
-                          : const Icon(
-                              Icons.notifications_active_outlined,
-                              size: 18,
-                              color: LinkUpTheme.primaryTeal,
-                            ),
-                      label: Text(
-                        _sendingTest ? 'Sending...' : 'Send Test Notification',
+                      Text(
+                        'Optional for Xiaomi, Oppo, Vivo & Realme devices',
                         style: GoogleFonts.plusJakartaSans(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: LinkUpTheme.primaryTeal,
+                          fontSize: 11.5,
+                          color: const Color(0xFF94A3B8),
                         ),
                       ),
-                      style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: LinkUpTheme.primaryTeal),
-                        padding: const EdgeInsets.symmetric(vertical: 11),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                    ),
+                    ],
                   ),
-                ],
-              ),
-            ],
+                ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: Color(0xFF94A3B8),
+                ),
+              ],
+            ),
           ),
         ),
       ],

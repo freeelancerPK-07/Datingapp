@@ -367,6 +367,13 @@ export default function App() {
   const [userRoleFilter, setUserRoleFilter] = useState('ALL');
   const [deletingUser, setDeletingUser] = useState<{ id: string; name: string } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [editingCreatorRates, setEditingCreatorRates] = useState<{
+    id: string;
+    name: string;
+    videoCallPrice: number;
+    voiceCallPrice: number;
+  } | null>(null);
+  const [isSavingRates, setIsSavingRates] = useState(false);
 
   // Direct Onboard Form
   const [adminToken, setAdminToken] = useState<string>(() => localStorage.getItem('linkup_admin_jwt') || '');
@@ -921,6 +928,37 @@ export default function App() {
       showToast('Error deleting user account');
     } finally {
       setIsDeleting(false);
+    }
+  };
+
+  const handleSaveCreatorRates = async () => {
+    if (!editingCreatorRates) return;
+    if (editingCreatorRates.videoCallPrice <= 0 || editingCreatorRates.voiceCallPrice <= 0) {
+      showToast('Enter valid coin rates above 0');
+      return;
+    }
+    setIsSavingRates(true);
+    try {
+      const res = await adminFetch(`${API_BASE}/admin/creators/${editingCreatorRates.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          videoCallPrice: Number(editingCreatorRates.videoCallPrice),
+          voiceCallPrice: Number(editingCreatorRates.voiceCallPrice),
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(`Updated ${editingCreatorRates.name}'s call rates — live in app!`);
+        setEditingCreatorRates(null);
+        loadDashboardData();
+      } else {
+        showToast(data.error || 'Failed to update rates');
+      }
+    } catch {
+      showToast('Error updating creator call rates');
+    } finally {
+      setIsSavingRates(false);
     }
   };
 
@@ -2075,6 +2113,19 @@ export default function App() {
                               </span>
                             </td>
                             <td className="py-4 px-4 text-right space-x-2">
+                              <button
+                                onClick={() =>
+                                  setEditingCreatorRates({
+                                    id: c.id,
+                                    name: c.name,
+                                    videoCallPrice: c.videoCallPrice,
+                                    voiceCallPrice: c.voiceCallPrice,
+                                  })
+                                }
+                                className="px-3 py-1 rounded-xl text-xs font-bold bg-teal-50 text-teal-700 hover:bg-teal-100 transition-all"
+                              >
+                                Edit Rates
+                              </button>
                               <button
                                 onClick={() => handleToggleCreatorActive(c.id, c.isActive)}
                                 className={`px-3 py-1 rounded-xl text-xs font-bold transition-all ${c.isActive ? 'bg-slate-100 text-slate-700 hover:bg-slate-200' : 'bg-emerald-50 text-emerald-700'
@@ -3478,6 +3529,77 @@ export default function App() {
                 className="px-4 py-2 rounded-xl text-xs font-black bg-rose-600 text-white hover:bg-rose-700"
               >
                 Confirm Rejection
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Creator Session Pricing Modal */}
+      {editingCreatorRates && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4 border border-slate-100 animate-slide-up">
+            <div>
+              <h4 className="text-base font-black text-slate-900">Edit Session Pricing</h4>
+              <p className="text-xs text-slate-500 mt-1">
+                Update per-minute coin rates for <strong className="text-slate-900">{editingCreatorRates.name}</strong>. Changes reflect immediately in the mobile app.
+              </p>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <label className="text-xs font-bold text-slate-700 mb-1 block">
+                  Video Call Rate (Coins / min)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  value={editingCreatorRates.videoCallPrice}
+                  onChange={(e) =>
+                    setEditingCreatorRates({
+                      ...editingCreatorRates,
+                      videoCallPrice: Number(e.target.value),
+                    })
+                  }
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-bold text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold text-slate-700 mb-1 block">
+                  Voice Call Rate (Coins / min)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  value={editingCreatorRates.voiceCallPrice}
+                  onChange={(e) =>
+                    setEditingCreatorRates({
+                      ...editingCreatorRates,
+                      voiceCallPrice: Number(e.target.value),
+                    })
+                  }
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-bold text-slate-900"
+                />
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                disabled={isSavingRates}
+                onClick={() => setEditingCreatorRates(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100"
+              >
+                Cancel
+              </button>
+              <button
+                disabled={isSavingRates}
+                onClick={handleSaveCreatorRates}
+                className="px-5 py-2.5 rounded-xl text-xs font-black bg-black text-white hover:bg-slate-800 shadow-md flex items-center gap-1.5"
+              >
+                {isSavingRates ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                )}
+                <span>{isSavingRates ? 'Saving...' : 'Save Rates'}</span>
               </button>
             </div>
           </div>

@@ -412,7 +412,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                           SizedBox(height: (height * 0.028).clamp(20.0, 32.0)),
 
-                          // Primary "Login  →" Button (Matching dark teal rounded pill in screenshot)
+                          // Primary "Login  →" Button (Bold Black pill)
                           GestureDetector(
                             key: const ValueKey('login_submit_btn'),
                             onTap: _isLoading ? null : _handleLogin,
@@ -420,11 +420,11 @@ class _LoginScreenState extends State<LoginScreen> {
                               height: 54,
                               width: double.infinity,
                               decoration: BoxDecoration(
-                                color: const Color(0xFF005E5D), // Deep rich teal
+                                color: const Color(0xFF111111), // Bold Black
                                 borderRadius: BorderRadius.circular(27),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: const Color(0xFF005E5D).withValues(alpha: 0.35),
+                                    color: Colors.black.withValues(alpha: 0.22),
                                     blurRadius: 16,
                                     offset: const Offset(0, 6),
                                   ),

@@ -262,6 +262,7 @@ adminRouter.get('/creators/pending', async (_req, res) => {
 adminRouter.post('/creators/:applicationId/approve', async (req, res) => {
   try {
     const { applicationId } = req.params;
+    const { videoCallPrice, voiceCallPrice } = req.body || {};
 
     const application = await prisma.creatorApplication.findUnique({
       where: { id: applicationId },
@@ -272,12 +273,19 @@ adminRouter.post('/creators/:applicationId/approve', async (req, res) => {
       return res.status(404).json({ success: false, error: 'Creator application not found' });
     }
 
+    const finalVideoPrice =
+      Number(videoCallPrice) > 0 ? Number(videoCallPrice) : application.videoCallPrice;
+    const finalVoicePrice =
+      Number(voiceCallPrice) > 0 ? Number(voiceCallPrice) : application.voiceCallPrice;
+
     // 1. Mark Application as APPROVED
     const updatedApp = await prisma.creatorApplication.update({
       where: { id: applicationId },
       data: {
         status: 'APPROVED',
         reviewedAt: new Date(),
+        videoCallPrice: finalVideoPrice,
+        voiceCallPrice: finalVoicePrice,
       },
     });
 
@@ -288,8 +296,8 @@ adminRouter.post('/creators/:applicationId/approve', async (req, res) => {
         isActive: true,
         isApproved: true,
         profession: application.profession,
-        videoCallPrice: application.videoCallPrice,
-        voiceCallPrice: application.voiceCallPrice,
+        videoCallPrice: finalVideoPrice,
+        voiceCallPrice: finalVoicePrice,
         languages: application.languages,
         tags: application.tags,
         age: application.age,
@@ -299,8 +307,8 @@ adminRouter.post('/creators/:applicationId/approve', async (req, res) => {
         isActive: true,
         isApproved: true,
         profession: application.profession,
-        videoCallPrice: application.videoCallPrice,
-        voiceCallPrice: application.voiceCallPrice,
+        videoCallPrice: finalVideoPrice,
+        voiceCallPrice: finalVoicePrice,
         languages: application.languages,
         tags: application.tags,
         age: application.age,

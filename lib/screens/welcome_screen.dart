@@ -1,6 +1,8 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:version1/constants/legal_texts.dart';
 import 'package:version1/screens/login_screen.dart';
 import 'package:version1/screens/signup_screen.dart';
 
@@ -150,6 +152,66 @@ class WelcomeScreen extends StatelessWidget {
                           ],
                         ),
                       ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 12),
+
+                  // Terms of Service notice (18+ & CSAE Policy)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Text.rich(
+                      TextSpan(
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                          height: 1.4,
+                          shadows: const [
+                            Shadow(
+                              color: Colors.black54,
+                              blurRadius: 6,
+                              offset: Offset(0, 1),
+                            ),
+                          ],
+                        ),
+                        children: [
+                          const TextSpan(text: 'By continuing, you confirm you are 18+ and agree to our '),
+                          TextSpan(
+                            text: 'Terms of Service',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                              decoration: TextDecoration.underline,
+                              decorationColor: Colors.white,
+                            ),
+                            recognizer: TapGestureRecognizer()
+                              ..onTap = () => showLegalDocumentModal(
+                                context,
+                                'LinkUp Terms of Service',
+                                kTermsOfServiceText,
+                              ),
+                          ),
+                          const TextSpan(text: ' & '),
+                          TextSpan(
+                            text: 'Privacy Policy',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                              decoration: TextDecoration.underline,
+                              decorationColor: Colors.white,
+                            ),
+                            recognizer: TapGestureRecognizer()
+                              ..onTap = () => showLegalDocumentModal(
+                                context,
+                                'LinkUp Privacy Policy',
+                                kPrivacyPolicyText,
+                              ),
+                          ),
+                          const TextSpan(text: '.'),
+                        ],
+                      ),
+                      textAlign: TextAlign.center,
                     ),
                   ),
 

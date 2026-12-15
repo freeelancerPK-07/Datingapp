@@ -1,14 +1,14 @@
-# LinkUp — Real-Time 1-on-1 Creator Video Consultation & Discovery Platform
+# LinkUp — Real-Time 1-on-1 Creator Video Calling & Discovery Platform
 
-**LinkUp** is an enterprise-grade, full-stack real-time platform engineered for private 1-on-1 HD video calling, creator discovery, instant messaging, and a diamond coin wallet economy.
+**LinkUp** is a full-stack real-time platform for private 1-on-1 HD video calling, creator discovery, live messaging, and a Diamond Coin wallet economy.
 
-Built with **Flutter (Mobile & Web)**, a **Node.js + Express + TypeScript** real-time backend with **Prisma ORM & PostgreSQL 18**, and a **Vite + Tailwind CSS** admin dashboard.
+Built with **Flutter (Android & Web)**, a **Node.js + Express + TypeScript** backend with **Prisma ORM, PostgreSQL (Supabase), & Socket.IO (with optional Redis adapter)**, and a **React + Vite + Tailwind CSS** Admin Dashboard deployed on Vercel.
 
 ---
 
 ## Architecture Overview
 
-```
+```text
                       ┌─────────────────────────────────────────┐
                       │             LinkUp Platform             │
                       └────────────────────┬────────────────────┘
@@ -21,210 +21,188 @@ Built with **Flutter (Mobile & Web)**, a **Node.js + Express + TypeScript** real
 │  (Android & Web) │◄──REST/WS──►│  (Express + TS)  │◄──REST API──│  (Vite + React)  │
 └────────┬─────────┘             └─────────┬────────┘             └──────────────────┘
          │                                 │
-         │ P2P WebRTC HD Video             │ Prisma ORM
-         ▼                                 ▼
-┌──────────────────┐             ┌──────────────────┐
-│ Peer Device / Web│             │  PostgreSQL 18   │
-└──────────────────┘             └──────────────────┘
+         │ P2P WebRTC HD Video             ├──► Prisma ORM ──► PostgreSQL (Supabase)
+         ▼                                 ├──► Redis Adapter (optional horizontal scaling)
+┌──────────────────┐                       ├──► MSG91 (Mobile OTP)
+│ Peer Device / Web│                       └──► Razorpay (Coins & Creator Plans)
+└──────────────────┘
 ```
 
 ---
 
-## 📱 Features Completed & Operational
+## Features & Recent Updates
 
-### 1. 🎥 Real-Time WebRTC 1-on-1 HD Video & Audio Calling
-- **Zero-Delay Live Video & Audio**: Powered by `flutter_webrtc` with Cloudflare Anycast & Google STUN clusters for sub-100ms ultra-low latency streaming.
-- **Fullscreen Incoming Call Overlay**: Native-style full-screen animated incoming call dialog (`incoming_call_overlay.dart`) that pops up dynamically on the creator's device with Ringing sound, Caller Avatar, Rate/min, and Accept / Reject buttons.
-- **Dynamic Picture-in-Picture (PIP)**: Draggable, floating local camera self-preview with Front/Back camera switcher and camera mirror toggles.
-- **In-Call Controls**: Live mic mute/unmute, camera enable/disable, camera flip, and loudspeaker toggle.
-- **60-Second Real-Time Coin Billing Engine**: Automated server-side billing manager (`call-billing.manager.ts`) that runs ticks every 60 seconds, deducting coins from the caller's wallet and crediting the creator in real-time.
-- **Live In-Call Recharge**: If coin balance drops below 1 minute, a real-time warning banner displays with a one-click modal to recharge without disconnecting the active video call!
+### 1. Real-Time WebRTC 1-on-1 Video & Audio Calling
+- **P2P HD Video & Audio**: Powered by `flutter_webrtc` with STUN/TURN support and Socket.IO signaling.
+- **Exact Duration Auto-Cut**: Supports `3`, `5`, and `10` minute session timers with server-enforced `MAX_DURATION` auto-disconnect.
+- **Incoming Call Overlay & Auto-Join**: Fullscreen incoming call UI with ringtone, call-request accept auto-join, and fallback sync so both caller and creator enter `ActiveCallScreen` reliably.
+- **Post-Call Flow**: Star/chip review modal routes cleanly back to root `HomeScreen`.
+- **Android Call Reliability**: Clean **Call Reliability** card in `NotificationSettingsScreen` (`Reliable Call Ringing` battery exemption + `Auto-Start Settings` for Xiaomi/Oppo/Vivo/Realme).
 
-### 2. 💬 Real-Time 1-on-1 Chat & Messaging
-- Socket.io live messaging between users and creators.
-- Instant delivery, timestamped message bubbles, unread indicators, and message history persistence in PostgreSQL.
+### 2. Authentication, Onboarding & Legal Compliance
+- **MSG91 Mobile OTP + Email/Password + Google Sign-In**: Real Indian SMS OTP via `MSG91_AUTH_KEY` & `MSG91_WIDGET_ID`, plus bcrypt + 7-day JWT auth.
+- **Streamlined 5-Step Profile Setup**: Fast user onboarding with `1` profile photo (creators can upload up to `5` photos in `BecomeCreatorScreen`) and permanent PostgreSQL profile persistence.
+- **18+ Legal Docs**: Concise 10-point **Terms of Service** and 7-point **Privacy Policy** (`lib/constants/legal_texts.dart`), white legal footer on `WelcomeScreen`, and public web pages (`admin-dashboard/public/terms.html`, `privacy.html`).
 
-### 3. 🔐 Enterprise Authentication & Dual Role Engine
-- **Fast2SMS Real SMS Gateway**: Instant 6-digit OTP delivery across India for phone number authentication.
-- **Email & Password Authentication**: Secured with bcrypt password hashing and 7-day signed JWT tokens.
-- **Dual Role Switching**: Seamlessly toggle between `USER` and `CREATOR` modes from the profile screen with a single tap.
-- **10-Step Interactive Profile Engine**: 100% profile completion gateway with photo galleries, lifestyle tags, relationship goals, and languages.
+### 3. Creator Discovery, Onboarding & Admin-Controlled Pricing
+- **Clean Discovery Feed**: Prioritizes **Online Now** creators, Like & Save actions on home cards, and Video Call trigger inside the Creator Profile Sheet.
+- **Streamlined Creator Application (`BecomeCreatorScreen`)**: Collects Legal Name, Age (18+), Payout UPI ID, Category, Bio, Languages, and Monthly (`MONTHLY_299`) / Yearly (`YEARLY_2499`) Razorpay subscription checkout.
+- **Admin-Controlled Session Pricing**: Creators cannot alter per-minute rates in the app; admins set and update `Video Call Rate` and `Voice Call Rate` from the Admin Dashboard, and changes sync to the app in real time via Socket.IO `creators:refresh`.
 
-### 4. 💎 Diamond Coin Economy & Wallet System
-- **Real-Time Wallet**: Live coin balance, recharge packages with promotional bonuses, and complete transaction ledger.
-- **Automated Commission Split**: 70% credited to creator, 30% platform revenue distribution on every completed call session.
-- **Payment Verification**: Mock & Razorpay payment integration with automated wallet credit callbacks.
+### 4. Diamond Coin Wallet & Razorpay Payments
+- **Live Razorpay Checkout & Order Polling**: Supports Diamond Coin packs and Creator Subscription payments with automated order status polling.
+- **Real-Time Wallet Ledger**: Persistent PostgreSQL `WalletTransaction` history with `This Week`, `This Month`, and `All` filters.
+- **Server-Side Billing Engine**: `call-billing.manager.ts` handles per-minute coin deductions and creator earnings credits.
 
-### 5. 👑 Creator Studio & Discovery Feed
-- **Live Creator Feed**: Categories (Trending, Top Rated, Live Now), multi-facet search filters (Age, Gender, Languages, Price range).
-- **Creator Studio Dashboard**: Live pricing configuration (Video call coins/min, Voice call coins/min), earnings analytics, followers count, and availability toggles (`isOnline`, `isAvailable`).
-
-### 6. 🛡️ PostgreSQL 18 & Prisma ORM Backend
-- Relational schema covering `User`, `UserProfile`, `Creator`, `Wallet`, `WalletTransaction`, `CallSession`, `ChatMessage`, and `AdminSetting`.
-- Global administrative killswitch controls (instant video disable, freeze balance, commission percentage override).
+### 5. JWT-Secured Admin Dashboard (`admin-dashboard`)
+- **JWT Admin Authentication**: Dedicated Admin Login (`POST /api/v1/admin/login`) guarding all admin endpoints.
+- **Creator Verification Queue & Directory**: Displays `PAID` Razorpay verification badges on creator applications, `Approve & Publish Live` (with optional rate override), **`Edit Rates`** modal for live creators, and strict Customers vs. Creators role separation.
+- **Operations & Safety**: Payout approvals/rejections, Safety Reports, Broadcast Notifications, Live Calls monitor, and Platform Killswitches.
 
 ---
 
-## 🛠️ Tech Stack
+## Tech Stack
 
 | Layer | Technology |
 |---|---|
-| **Frontend Mobile & Web** | Flutter 3.x, Dart 3.x, Google Fonts (`Plus Jakarta Sans`), `flutter_webrtc`, `socket_io_client`, `flutter_secure_storage` |
-| **Backend API & Signaling** | Node.js 18+, TypeScript, Express.js, Socket.io (WebSocket), Prisma ORM |
-| **Database** | PostgreSQL 18 (Local & Cloud compatible) |
-| **Video Engine** | WebRTC (Unified-Plan SDP, Cloudflare & Google STUN, IPv6 transport) |
-| **SMS Gateway** | Fast2SMS (Production Indian Telecom Route) |
-| **Admin Dashboard** | React, Vite, Tailwind CSS, Lucide Icons |
+| **Mobile & Web App** | Flutter 3.x, Dart 3.x, `flutter_webrtc`, `socket_io_client`, `razorpay_flutter`, `flutter_secure_storage`, `google_fonts` |
+| **Backend API & Signaling** | Node.js 18+, TypeScript, Express.js, Socket.IO, `@socket.io/redis-adapter` (optional), Prisma ORM |
+| **Database** | PostgreSQL (Supabase / Local) |
+| **OTP & Payments** | MSG91 (Mobile OTP), Razorpay (Orders & Verification) |
+| **Admin Dashboard** | React, TypeScript, Vite, Tailwind CSS, Lucide Icons (deployed on Vercel) |
 
 ---
 
-## 🚀 Quick Setup & Installation Guide
+## Backend API & Real-Time Reference
+
+### REST API Mounts (`version1/backend/src/server.ts`)
+| Route Prefix | Purpose |
+|---|---|
+| `/api/v1/auth` | MSG91 OTP verify, Email signup/login, Google login, JWT session |
+| `/api/v1/profile` | User profile load/save, onboarding persistence |
+| `/api/v1/users` | User discovery helpers, block, report |
+| `/api/v1/creators` | Creator feed, likes, call requests, applications, withdrawals |
+| `/api/v1/wallet` | Coin balance, transaction ledger (`This Week` / `This Month` / `All`) |
+| `/api/v1/payments` | Razorpay order creation, verification, order polling (`CREATOR_SUBSCRIPTION`, `COIN_PACK`) |
+| `/api/v1/calls` | Call initiation, status, history, duration enforcement, post-call review |
+| `/api/v1/notifications` | In-app notifications & notification preferences |
+| `/api/v1/devices` | FCM / device token registration |
+| `/api/v1/upload` | Image upload handling |
+| `/api/v1/config` | Public app/platform configuration |
+| `/api/v1/admin` | JWT-protected admin login, KYC approve/reject, `Edit Rates`, payouts, killswitches |
+
+### Socket.IO Events
+- **Client → Server:** `user:join`, `call:join`, `call:invite`, `call:accept`, `call:reject`, `call:end`
+- **Server → Client:** `creators:refresh`, `creator:status`, `notification:new`, `account:suspended`
+
+### Prisma Database Models (`version1/backend/prisma/schema.prisma`)
+- **Users & Profiles:** `User`, `UserProfile`, `OtpRequest`
+- **Creators & Discovery:** `Creator`, `CreatorApplication`, `CreatorSubscription`, `CreatorInteraction`, `CreatorLikeEvent`, `CreatorReview`
+- **Calls & Chat:** `CallSession`, `CallRequest`, `ChatMessage`
+- **Wallet & Payments:** `Wallet`, `WalletTransaction`, `CoinPack`, `Payment`, `WithdrawalRequest`
+- **Safety, Admin & Push:** `AdminSetting`, `Block`, `Report`, `UserBehaviorRating`, `DeviceToken`, `NotificationPref`, `Notification`, `PushLog`
+
+---
+
+## Quick Setup & Commands
 
 ### 1. Prerequisites
-- **Flutter SDK** (`>= 3.19.0`) -> [flutter.dev](https://flutter.dev)
-- **Node.js** (`>= 18.0.0`) -> [nodejs.org](https://nodejs.org)
-- **PostgreSQL 18** -> Running locally on port `5432`
+- **Flutter SDK** (`>= 3.19.0`)
+- **Node.js** (`>= 18.0.0`)
+- **PostgreSQL** (Supabase or local PostgreSQL)
 
----
+### 2. Backend (`version1/backend`)
+```bash
+cd version1/backend
+npm install
+```
 
-### 2. Backend Setup (`version1/backend`)
+Create `version1/backend/.env` with your environment values:
+```env
+PORT=5000
+NODE_ENV=development
+DATABASE_URL="postgresql://postgres:YOUR_PASSWORD@localhost:5432/linkup_db?schema=public"
+JWT_SECRET="YOUR_JWT_SECRET"
+JWT_EXPIRES_IN="7d"
+ADMIN_EMAIL="admin@linkup.app"
+ADMIN_PASSWORD="YOUR_ADMIN_PASSWORD"
+MSG91_AUTH_KEY="YOUR_MSG91_AUTH_KEY"
+MSG91_WIDGET_ID="YOUR_MSG91_WIDGET_ID"
+RAZORPAY_KEY_ID="YOUR_RAZORPAY_KEY_ID"
+RAZORPAY_KEY_SECRET="YOUR_RAZORPAY_KEY_SECRET"
+# Optional: enable multi-instance Socket.IO scaling on Render
+# REDIS_URL="redis://..."
+```
 
-1. Open terminal and navigate to backend directory:
-   ```bash
-   cd version1/backend
-   ```
+Push schema, build, and run:
+```bash
+npx prisma db push
+npm run build
+npm run dev
+```
 
-2. Install Node dependencies:
-   ```bash
-   npm install
-   ```
+### 3. Flutter App (`version1`)
+```bash
+cd version1
+flutter pub get
+flutter analyze --no-pub
+flutter test
+flutter run -d chrome      # Web
+flutter run -d <device_id> # Android
+```
 
-3. Configure `.env` file (create `version1/backend/.env`):
-   ```env
-   PORT=5000
-   NODE_ENV=development
-   DATABASE_URL="postgresql://postgres:YOUR_PASSWORD@localhost:5432/linkup_db?schema=public"
-   JWT_SECRET="linkup_super_secret_jwt_key_2026_secured"
-   JWT_EXPIRES_IN="7d"
-   FAST2SMS_API_KEY="YOUR_FAST2SMS_KEY"
-   ```
+#### Build Release Android APK (Reduced Size via Split-per-ABI)
+```bash
+cd version1
+flutter build apk --release --split-per-abi
+# Install arm64-v8a build on modern Android devices:
+adb install -r build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+```
 
-4. Push Prisma schema to PostgreSQL:
-   ```bash
-   npx prisma db push
-   ```
-
-5. Start the backend development server:
-   ```bash
-   npm run dev
-   ```
-   *Backend will run at: `http://localhost:5000` (LAN: `http://<YOUR_LOCAL_IP>:5000`)*
-
----
-
-### 3. Flutter App Setup (`version1`)
-
-1. Open a new terminal in the `version1` folder:
-   ```bash
-   cd version1
-   ```
-
-2. Install Flutter packages:
-   ```bash
-   flutter pub get
-   ```
-
-3. Launch on **Flutter Web**:
-   ```bash
-   flutter run -d chrome
-   ```
-
-4. Launch on **Android Physical Device**:
-   - Connect phone via USB with USB Debugging enabled.
-   - Run:
-     ```bash
-     flutter run -d <device_id>
-     ```
-
----
-
-### 4. Admin Dashboard Setup (`version1/admin-dashboard`)
-
-1. Navigate to admin dashboard directory:
-   ```bash
-   cd version1/admin-dashboard
-   ```
-
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
-
-3. Start Vite dev server:
-   ```bash
-   npm run dev
-   ```
-   *Dashboard will be available at: `http://localhost:5173`*
-
----
-
-## 🌐 Network Configuration for Physical Device Video Calling
-
-For instantaneous, 0ms zero-delay WebRTC video calling between your laptop and physical Android device during development:
-
-1. **Option A (Wi-Fi Router / Mobile Hotspot):**
-   - Connect both your Laptop and your Android Phone to the **same Wi-Fi network** (or connect both to a third mobile's hotspot).
-   - Find your laptop's Wi-Fi IP using `ipconfig` (e.g. `192.168.1.15`).
-   - Ensure `lib/services/api_service.dart` has your laptop IP in `baseUrl`.
-
-2. **Option B (USB Reverse):**
-   - With your phone connected via USB:
-     ```bash
-     adb reverse tcp:5000 tcp:5000
-     ```
-   - Phone will access backend directly via `localhost:5000`!
-
----
-
-## 📁 Repository Directory Structure
-
-```text
-version1/
-├── android/                    # Android native configuration & permissions
-├── assets/                     # Images, vectors, app icons & fonts
-├── backend/                    # Node.js + Express + TypeScript + Prisma Backend
-│   ├── prisma/
-│   │   └── schema.prisma       # Database models & relationships
-│   ├── src/
-│   │   ├── lib/                # Prisma client & utility helpers
-│   │   ├── routes/             # Auth, Call, Chat, Creator, Wallet REST APIs
-│   │   ├── services/           # Real-time Call Billing Manager & SMS Service
-│   │   └── server.ts           # Express app & Socket.io WebRTC signaling server
-│   └── package.json
-├── admin-dashboard/            # React + Vite + Tailwind Admin Panel
-├── lib/                        # Flutter Core Application
-│   ├── constants/              # Theme tokens & SVG asset definitions
-│   ├── models/                 # Strong Dart models (Creator, Wallet, Profile)
-│   ├── screens/                # 23 Production-grade screens
-│   │   ├── active_call_screen.dart    # WebRTC Video Call Screen with Live Controls
-│   │   ├── calling_screen.dart        # Dialing & Ringing Screen
-│   │   ├── home_screen.dart           # Creator discovery & feed
-│   │   ├── profile_self_screen.dart   # Profile & Creator toggle
-│   │   ├── wallet_screen.dart         # Coin wallet & recharge packages
-│   │   └── ...
-│   ├── services/               # StateNotifier & Engine layer
-│   │   ├── api_service.dart           # HTTP API client
-│   │   ├── app_state.dart             # Central reactive state singleton
-│   │   ├── navigation_service.dart    # Global context navigation key
-│   │   └── webrtc_service.dart        # Real-time WebRTC PeerConnection engine
-│   ├── widgets/                # Reusable UI widgets & Incoming Call Overlay
-│   └── main.dart               # App entrypoint & MaterialApp configuration
-├── pubspec.yaml                # Flutter dependencies
-└── README.md                   # Project documentation
+### 4. Admin Dashboard (`version1/admin-dashboard`)
+```bash
+cd version1/admin-dashboard
+npm install
+npm run build
+npm run dev
 ```
 
 ---
 
-## 📄 License & Ownership
+## Production Deployment & Scaling
+- **Backend (Render):** `linkup-jwzs` with `trust proxy` enabled for rate limiting. To scale beyond 1 instance, attach a managed Redis instance (`REDIS_URL`) and increase instance count in Render; `@socket.io/redis-adapter` activates automatically.
+- **Admin Dashboard (Vercel):** Root `vercel.json` builds `admin-dashboard/dist` and serves public legal pages (`/terms.html`, `/privacy.html`). Set `VITE_API_BASE` to the Render backend URL.
+- **Custom OTP SMS Branding (India):** Register your **Entity ID**, **Sender ID** (e.g. `LINKUP`), and **Content Template** on a TRAI DLT portal (Jio TrueConnect / Airtel DLT / Vilpower) and link them in MSG91.
+
+---
+
+## Repository Structure
+
+```text
+version1/
+├── admin-dashboard/            # React + Vite + Tailwind Admin Panel + public legal HTML
+│   ├── public/                 # terms.html, privacy.html
+│   └── src/                    # App.tsx & dashboard components
+├── android/                    # Android native config, ProGuard rules & permissions
+├── backend/                    # Node.js + Express + TypeScript + Prisma Backend
+│   ├── prisma/                 # schema.prisma & seed.ts
+│   └── src/
+│       ├── lib/                # Prisma client, settings, Redis/cache helpers
+│       ├── routes/             # auth, creator, wallet, call, chat, admin routes
+│       ├── services/           # call-billing.manager, SMS/MSG91, Razorpay services
+│       └── server.ts           # Express server & Socket.IO signaling
+├── lib/
+│   ├── constants/              # theme, svg_assets.dart, legal_texts.dart
+│   ├── models/                 # Dart models (Creator, Wallet, Profile, Notifications)
+│   ├── screens/                # Auth, Onboarding, Home, Video Call, Wallet, Creator, Settings
+│   ├── services/               # api_service.dart, app_state.dart, webrtc_service.dart
+│   └── widgets/                # Reusable UI components & IncomingCallOverlay
+├── test/                       # Flutter widget & state tests
+├── pubspec.yaml
+└── README.md
+```
+
+---
+
+## License
 Copyright © 2026 LinkUp. All rights reserved.
-Developed for LinkUp — Next-Generation Authentic Creator Connections.

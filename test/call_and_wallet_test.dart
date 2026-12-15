@@ -592,17 +592,18 @@ void main() {
 
     expect(find.byType(NotificationSettingsScreen), findsOneWidget);
 
-    // Scroll to Background & Lock-Screen Delivery card
+    // Scroll to Call Reliability card
     await tester.scrollUntilVisible(
-      find.text('Send Test Notification'),
+      find.text('Auto-Start Settings'),
       300.0,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Background & Lock-Screen Delivery'), findsOneWidget);
+    expect(find.text('Call Reliability'), findsOneWidget);
+    expect(find.text('Reliable Call Ringing'), findsOneWidget);
     expect(find.text('Auto-Start Settings'), findsOneWidget);
-    expect(find.text('Send Test Notification'), findsOneWidget);
+    expect(find.text('Send Test Notification'), findsNothing);
   });
 
   testWidgets('CallRequestInteractiveSheet shows sending stage, transitions to waiting with Keep Browsing & Cancel Request, and cancels cleanly',

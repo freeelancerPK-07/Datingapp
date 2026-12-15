@@ -292,7 +292,7 @@ class _EmailSignUpScreenState extends State<EmailSignUpScreen> {
 
                           SizedBox(height: (height * 0.030).clamp(20.0, 32.0)),
 
-                          // CTA Button: "Continue →" (Deep teal pill button)
+                          // CTA Button: "Continue →" (Bold Black pill)
                           GestureDetector(
                             key: const ValueKey('email_continue_btn'),
                             onTap: _isLoading ? null : _handleSignUp,
@@ -301,11 +301,10 @@ class _EmailSignUpScreenState extends State<EmailSignUpScreen> {
                               width: double.infinity,
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(27),
-                                color: const Color(0xFF005159),
+                                color: const Color(0xFF111111), // Bold Black
                                 boxShadow: [
                                   BoxShadow(
-                                    color: const Color(0xFF005159)
-                                        .withValues(alpha: 0.28),
+                                    color: Colors.black.withValues(alpha: 0.22),
                                     blurRadius: 16,
                                     offset: const Offset(0, 5),
                                   ),
