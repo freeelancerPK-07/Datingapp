@@ -299,20 +299,45 @@ class ApiService {
   // ---------------------------------------------------------------------------
   // 3. Wallet & Recharge API (Simulated Instant Top-up)
   // ---------------------------------------------------------------------------
-  Future<int?> fetchWalletBalance(String userId) async {
+  Future<Map<String, dynamic>?> fetchWalletStatus(String userId) async {
     try {
       final res = await http.get(
         Uri.parse('$baseUrl/wallet/balance?userId=$userId'),
         headers: _headers,
       );
       if (res.statusCode == 200) {
-        final data = _safeJsonMap(res);
-        return (data['balance'] as num?)?.toInt();
+        return _safeJsonMap(res);
       }
     } catch (e) {
-      _log('[ApiService] Fetch balance error: $e');
+      _log('[ApiService] Fetch wallet status error: $e');
     }
     return null;
+  }
+
+  Future<int?> fetchWalletBalance(String userId) async {
+    final data = await fetchWalletStatus(userId);
+    return (data?['balance'] as num?)?.toInt();
+  }
+
+  Future<Map<String, dynamic>> claimWelcomeBonus() async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/wallet/claim-welcome-bonus'),
+        headers: _headers,
+      );
+      final data = _safeJsonMap(res);
+      if (res.statusCode >= 200 && res.statusCode < 300 && data['success'] == true) {
+        return data;
+      }
+      return {
+        'success': false,
+        'statusCode': res.statusCode,
+        'error': data['error']?.toString() ?? 'Could not claim welcome bonus.',
+      };
+    } catch (e) {
+      _log('[ApiService] Claim welcome bonus error: $e');
+      return {'success': false, 'error': e.toString()};
+    }
   }
 
   Future<List<Map<String, dynamic>>> fetchWalletTransactions({

@@ -125,6 +125,7 @@ authRouter.post('/phone/verify-otp', async (req, res) => {
         data: {
           phone,
           isVerified: true,
+          welcomeBonusClaimed: false,
           profile: {
             create: {
               name: 'LinkUp User',
@@ -134,7 +135,7 @@ authRouter.post('/phone/verify-otp', async (req, res) => {
           },
           wallet: {
             create: {
-              balance: 100, // Welcome bonus diamonds
+              balance: 0,
             },
           },
         },
@@ -176,6 +177,7 @@ authRouter.post('/phone/verify-otp', async (req, res) => {
         role: user.role,
         profile: user.profile,
         wallet: user.wallet,
+        welcomeBonusClaimed: user.welcomeBonusClaimed,
       },
     });
   } catch (error: any) {
@@ -245,6 +247,7 @@ authRouter.post('/phone/msg91-login', async (req, res) => {
           phone: cleanPhone,
           isVerified: true,
           phoneVerified: true,
+          welcomeBonusClaimed: false,
           profile: {
             create: {
               name: 'LinkUp User',
@@ -254,7 +257,7 @@ authRouter.post('/phone/msg91-login', async (req, res) => {
           },
           wallet: {
             create: {
-              balance: 100,
+              balance: 0,
             },
           },
         },
@@ -288,6 +291,7 @@ authRouter.post('/phone/msg91-login', async (req, res) => {
         role: user.role,
         profile: user.profile,
         wallet: user.wallet,
+        welcomeBonusClaimed: user.welcomeBonusClaimed,
       },
     });
   } catch (error: any) {
@@ -340,6 +344,7 @@ authRouter.post('/register', async (req, res) => {
         passwordHash,
         phone: phone ? phone.trim() : null,
         isVerified: true,
+        welcomeBonusClaimed: false,
         profile: {
           create: {
             name: name ? name.trim() : 'LinkUp User',
@@ -349,7 +354,7 @@ authRouter.post('/register', async (req, res) => {
         },
         wallet: {
           create: {
-            balance: 100, // 100 welcome bonus diamonds
+            balance: 0,
           },
         },
       },
@@ -374,6 +379,7 @@ authRouter.post('/register', async (req, res) => {
         role: user.role,
         profile: user.profile,
         wallet: user.wallet,
+        welcomeBonusClaimed: user.welcomeBonusClaimed,
       },
     });
   } catch (error: any) {
@@ -457,6 +463,7 @@ authRouter.post('/login', async (req, res) => {
         role: user.role,
         profile: user.profile,
         wallet: user.wallet,
+        welcomeBonusClaimed: user.welcomeBonusClaimed,
       },
     });
   } catch (error: any) {
@@ -521,6 +528,7 @@ authRouter.post('/firebase-sync', async (req, res) => {
         data: {
           email: verifiedEmail,
           isVerified: true,
+          welcomeBonusClaimed: false,
           profile: {
             create: {
               name: verifiedName || 'LinkUp User',
@@ -531,7 +539,7 @@ authRouter.post('/firebase-sync', async (req, res) => {
           },
           wallet: {
             create: {
-              balance: 100, // 100 welcome bonus diamonds
+              balance: 0,
             },
           },
         },
@@ -571,6 +579,7 @@ authRouter.post('/firebase-sync', async (req, res) => {
         role: user.role,
         profile: user.profile,
         wallet: user.wallet,
+        welcomeBonusClaimed: user.welcomeBonusClaimed,
         isCreator: !!user.creator,
       },
     });
@@ -634,6 +643,7 @@ authRouter.get('/me', async (req, res) => {
         role: user.role,
         profile: user.profile,
         wallet: user.wallet,
+        welcomeBonusClaimed: user.welcomeBonusClaimed,
         isCreator: !!user.creator,
       },
     });

@@ -131,6 +131,7 @@ model User {
   emailVerified       Boolean              @default(false)
   phoneVerified       Boolean              @default(false)
   isActive            Boolean              @default(true)
+  welcomeBonusClaimed Boolean              @default(true)
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
 
