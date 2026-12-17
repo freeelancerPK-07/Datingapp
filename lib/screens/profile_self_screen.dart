@@ -862,28 +862,6 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 4),
-
-                    // City & Distance
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(
-                          Icons.location_on_rounded,
-                          size: 14,
-                          color: Color(0xFF007A78),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          appState.userCity.isNotEmpty ? appState.userCity : 'Chennai, Tamil Nadu',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: const Color(0xFF6B7280),
-                          ),
-                        ),
-                      ],
-                    ),
                     const SizedBox(height: 6),
 
                     // Online status text chip
@@ -1393,86 +1371,6 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
               ),
 
               const SizedBox(height: 24),
-
-              // ==========================================
-              // 6. PROFILE PROMPTS (Q & A)
-              // ==========================================
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Prompts',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: const Color(0xFF0F2B32),
-                    ),
-                  ),
-                  GestureDetector(
-                    onTap: _navigateToEditProfile,
-                    child: Text(
-                      'Edit',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF007A78),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-
-              ...profile.prompts.map((p) {
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF9FAFB),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: const Color(0xFFCEF1EB), width: 1.2),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF0FAF8),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          'PROFILE PROMPT',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 9,
-                            fontWeight: FontWeight.w900,
-                            color: const Color(0xFF007A78),
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        p['question'] ?? '',
-                        style: GoogleFonts.playfairDisplay(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: const Color(0xFF0F2B32),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        p['answer'] ?? '',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 13.5,
-                          color: const Color(0xFF374151),
-                          height: 1.45,
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }),
 
               const SizedBox(height: 16),
 

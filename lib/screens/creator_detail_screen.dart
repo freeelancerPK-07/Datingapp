@@ -67,9 +67,6 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
   int _selectedDurationMinutes = 3;
   StreamSubscription<Map<String, dynamic>>? _callRequestSub;
 
-  // Platform Standard Services with Duration Options (PRD Section Pricing)
-  late final List<ServiceOption> _services;
-
   @override
   void initState() {
     super.initState();
@@ -144,21 +141,6 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
       }
     }
     _gallery = photos;
-
-    final ratePerMin = widget.creator.effectiveRatePerMin > 0
-        ? widget.creator.effectiveRatePerMin
-        : (widget.creator.diamondsPerMin > 0 ? widget.creator.diamondsPerMin : 50);
-
-    _services = [
-      ServiceOption(
-        id: 'video_call',
-        title: 'Video Call (3, 5 & 10 Min Sessions)',
-        description: 'Private 1-on-1 live HD video call interaction',
-        basePrice: ratePerMin * 3,
-        baseDuration: '3, 5 & 10 Min Sessions',
-        icon: Icons.videocam_rounded,
-      ),
-    ];
   }
 
   void _onAppStateChanged() {
@@ -1338,129 +1320,131 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
         ),
         const SizedBox(height: 12),
 
-        // 4 Standard Service Cards
-        ..._services.map((service) {
-          final isVideo = service.id == 'video_call';
+        // 3 Selectable Video Call Duration Cards (3, 5, 10 Mins)
+        ...[3, 5, 10].map((mins) {
           final ratePerMin = widget.creator.effectiveRatePerMin > 0
               ? widget.creator.effectiveRatePerMin
               : (widget.creator.diamondsPerMin > 0 ? widget.creator.diamondsPerMin : 50);
-          final displayPrice = isVideo ? ratePerMin * _selectedDurationMinutes : service.basePrice;
-          final displayDuration = isVideo ? '$_selectedDurationMinutes Min Session (3, 5 & 10 Min)' : service.baseDuration;
+          final displayPrice = ratePerMin * mins;
+          final isSelected = _selectedDurationMinutes == mins;
 
-          return Container(
-            margin: const EdgeInsets.only(bottom: 10),
+          return GestureDetector(
+            onTap: _requestSent
+                ? null
+                : () {
+                    HapticFeedback.selectionClick();
+                    setState(() => _selectedDurationMinutes = mins);
+                  },
             child: Container(
+              margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                    color: isVideo ? LinkUpTheme.mintAccent : const Color(0xFFE5E7EB),
-                    width: isVideo ? 1.5 : 1,
+              decoration: BoxDecoration(
+                color: isSelected ? const Color(0xFFF0FDFA) : Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: isSelected ? LinkUpTheme.mintAccent : const Color(0xFFE5E7EB),
+                  width: isSelected ? 1.5 : 1,
+                ),
+                boxShadow: isSelected
+                    ? [
+                        BoxShadow(
+                          color: LinkUpTheme.primaryTeal.withValues(alpha: 0.08),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
+                        ),
+                      ]
+                    : null,
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 46,
+                    height: 46,
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? const Color(0xFFE5F7F4)
+                          : const Color(0xFFF3F4F6),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Icon(
+                      Icons.videocam_rounded,
+                      color: isSelected
+                          ? LinkUpTheme.primaryTeal
+                          : const Color(0xFF374151),
+                      size: 24,
+                    ),
                   ),
-                  boxShadow: isVideo
-                      ? [
-                          BoxShadow(
-                            color: LinkUpTheme.primaryTeal.withValues(alpha: 0.08),
-                            blurRadius: 10,
-                            offset: const Offset(0, 3),
-                          ),
-                        ]
-                      : null,
-                ),
-                child: Row(
-                  children: [
-                    // Service Icon Container
-                    Container(
-                      width: 46,
-                      height: 46,
-                      decoration: BoxDecoration(
-                        color: isVideo
-                            ? const Color(0xFFE5F7F4)
-                            : const Color(0xFFF3F4F6),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Icon(
-                        service.icon,
-                        color: isVideo
-                            ? LinkUpTheme.primaryTeal
-                            : const Color(0xFF374151),
-                        size: 24,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-
-                    // Title & Description
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  service.title,
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w800,
-                                    color: LinkUpTheme.darkSlate,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                'Video Call ($mins Min Session)',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  color: LinkUpTheme.darkSlate,
                                 ),
+                                overflow: TextOverflow.ellipsis,
                               ),
-                              const SizedBox(width: 6),
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const CoinIcon(size: 14),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    '$displayPrice',
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w900,
-                                      color: isVideo
-                                          ? LinkUpTheme.primaryTeal
-                                          : const Color(0xFF0F2B32),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            service.description,
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 11,
-                              color: const Color(0xFF6B7280),
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 4),
-                          Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  'Duration: $displayDuration • $ratePerMin Coins/min',
+                            const SizedBox(width: 6),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const CoinIcon(size: 14),
+                                const SizedBox(width: 4),
+                                Text(
+                                  '$displayPrice',
                                   style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: LinkUpTheme.textMuted,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w900,
+                                    color: isSelected
+                                        ? LinkUpTheme.primaryTeal
+                                        : const Color(0xFF0F2B32),
                                   ),
-                                  overflow: TextOverflow.ellipsis,
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          'Private 1-on-1 live HD video call interaction',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 11,
+                            color: const Color(0xFF6B7280),
                           ),
-                        ],
-                      ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                'Duration: $mins Min Session • $ratePerMin Coins/min',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: LinkUpTheme.textMuted,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
+              ),
             ),
           );
         }),
@@ -1719,65 +1703,6 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
                   ],
                 ),
               ),
-            Row(
-              children: [3, 5, 10].map((mins) {
-                final isSelected = _selectedDurationMinutes == mins;
-                final cost = ratePerMin * mins;
-                return Expanded(
-                  child: GestureDetector(
-                    onTap: _requestSent
-                        ? null
-                        : () {
-                            HapticFeedback.selectionClick();
-                            setState(() => _selectedDurationMinutes = mins);
-                          },
-                    child: Container(
-                      margin: EdgeInsets.only(right: mins == 10 ? 0 : 8),
-                      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? LinkUpTheme.primaryTeal.withValues(alpha: 0.12)
-                            : const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: isSelected ? LinkUpTheme.primaryTeal : const Color(0xFFE2E8F0),
-                          width: isSelected ? 1.5 : 1,
-                        ),
-                      ),
-                      child: Column(
-                        children: [
-                          Text(
-                            '$mins Mins',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              color: isSelected ? LinkUpTheme.primaryTeal : LinkUpTheme.darkSlate,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const CoinIcon(size: 11),
-                              const SizedBox(width: 3),
-                              Text(
-                                '$cost',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: isSelected ? LinkUpTheme.primaryTeal : const Color(0xFF64748B),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 10),
             isUnavailable
             ? SizedBox(
                 width: double.infinity,

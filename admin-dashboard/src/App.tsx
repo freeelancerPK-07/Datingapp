@@ -562,7 +562,7 @@ export default function App() {
         adminFetch(`${API_BASE}/admin/settings`),
         adminFetch(`${API_BASE}/admin/creators/pending`),
         adminFetch(`${API_BASE}/admin/creators`),
-        adminFetch(`${API_BASE}/admin/users`),
+        adminFetch(`${API_BASE}/admin/users?includeCreators=true`),
         adminFetch(`${API_BASE}/admin/transactions`),
         adminFetch(`${API_BASE}/admin/calls`),
         adminFetch(`${API_BASE}/admin/coin-packs`),
@@ -1019,9 +1019,11 @@ export default function App() {
     }
   };
 
-  // Filtered users for Customers table (exclude promoted creators so they appear only in Creators)
+  // Filtered users by role selector (ALL / CREATORS / USERS) & search query
   const filteredUsers = usersList.filter((u) => {
-    if (u.isCreator || u.role === 'CREATOR') return false;
+    const isCreatorAccount = u.isCreator || u.role === 'CREATOR';
+    if (userRoleFilter === 'CREATORS' && !isCreatorAccount) return false;
+    if (userRoleFilter === 'USERS' && isCreatorAccount) return false;
     const matchesSearch =
       u.name.toLowerCase().includes(userSearchQuery.toLowerCase()) ||
       u.phone.includes(userSearchQuery) ||
@@ -1905,9 +1907,10 @@ export default function App() {
                                 <button
                                   onClick={() => setDeletingUser({ id: u.id, name: u.name })}
                                   title="Permanently Delete Account from DB"
-                                  className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-100 transition-all"
+                                  className="px-3 py-1.5 rounded-xl text-xs font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200/70 transition-all inline-flex items-center gap-1"
                                 >
-                                  <Trash2 className="w-4 h-4" />
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Delete</span>
                                 </button>
                               </div>
                             </td>
@@ -2136,9 +2139,10 @@ export default function App() {
                               <button
                                 onClick={() => setDeletingUser({ id: c.userId, name: c.name })}
                                 title="Permanently Delete Creator & Account from DB"
-                                className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-100 transition-all inline-flex items-center"
+                                className="px-3 py-1 rounded-xl text-xs font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200/70 transition-all inline-flex items-center gap-1"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
+                                <span>Delete</span>
                               </button>
                             </td>
                           </tr>
