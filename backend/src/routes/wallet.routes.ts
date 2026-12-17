@@ -27,13 +27,9 @@ walletRouter.get('/balance', requireAuth, async (req, res) => {
   try {
     const userId = (req as any).authUserId as string;
 
-    const [wallet, user] = await Promise.all([
-      prisma.wallet.findUnique({ where: { userId } }),
-      prisma.user.findUnique({
-        where: { id: userId },
-        select: { welcomeBonusClaimed: true },
-      }),
-    ]);
+    const wallet = await prisma.wallet.findUnique({
+      where: { userId },
+    });
 
     if (!wallet) {
       return res.status(404).json({ error: 'Wallet not found' });
@@ -44,71 +40,9 @@ walletRouter.get('/balance', requireAuth, async (req, res) => {
       balance: wallet.balance,
       reservedBalance: wallet.reservedBalance,
       isFrozen: wallet.isFrozen,
-      welcomeBonusClaimed: user?.welcomeBonusClaimed ?? true,
-      welcomeBonusAmount: 50,
     });
   } catch (error: any) {
     return res.status(500).json({ error: error.message });
-  }
-});
-
-/**
- * POST /api/v1/wallet/claim-welcome-bonus
- * One-time 50-coin welcome bonus claim strictly for eligible new users
- */
-walletRouter.post('/claim-welcome-bonus', requireAuth, async (req, res) => {
-  try {
-    const userId = (req as any).authUserId as string;
-    const bonusCoins = 50;
-
-    const result = await prisma.$transaction(async (tx) => {
-      const claimGuard = await tx.user.updateMany({
-        where: { id: userId, welcomeBonusClaimed: false },
-        data: { welcomeBonusClaimed: true },
-      });
-
-      if (claimGuard.count === 0) {
-        return { alreadyClaimed: true as const };
-      }
-
-      const wallet = await tx.wallet.upsert({
-        where: { userId },
-        update: { balance: { increment: bonusCoins } },
-        create: { userId, balance: bonusCoins },
-      });
-
-      await tx.walletTransaction.create({
-        data: {
-          walletId: wallet.id,
-          userId,
-          type: 'PURCHASE',
-          coins: bonusCoins,
-          inrPaise: 0,
-          balanceAfter: wallet.balance,
-          status: 'COMPLETED',
-          refId: `welcome_bonus_${userId}`,
-          description: 'Welcome Bonus (50 Coins)',
-        },
-      });
-
-      return { alreadyClaimed: false as const, balance: wallet.balance };
-    });
-
-    if (result.alreadyClaimed) {
-      return res.status(409).json({
-        success: false,
-        error: 'Welcome bonus already claimed or not eligible.',
-      });
-    }
-
-    return res.json({
-      success: true,
-      coinsAdded: bonusCoins,
-      balance: result.balance,
-      welcomeBonusClaimed: true,
-    });
-  } catch (error: any) {
-    return res.status(500).json({ success: false, error: error.message });
   }
 });
 

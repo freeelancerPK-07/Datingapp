@@ -1041,11 +1041,6 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
 
-          if (appState.showWelcomeBonusBanner)
-            SliverToBoxAdapter(
-              child: _buildWelcomeBonusBanner(appState),
-            ),
-
           // Instagram-Style Vertical Scrolling Profiles Feed, Skeleton Loader, or Empty State
           if (filtered.isEmpty && appState.isSyncingCreators)
             SliverList(
@@ -2135,116 +2130,6 @@ class _HomeScreenState extends State<HomeScreen> {
     ),
   );
 }
-
-  Widget _buildWelcomeBonusBanner(AppState appState) {
-    final bonusCoins = appState.welcomeBonusAmount;
-    final claiming = appState.isClaimingWelcomeBonus;
-
-    return Container(
-      margin: const EdgeInsets.fromLTRB(20, 4, 20, 10),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFFF0FDFA), Color(0xFFECFDF5)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFF99F6E4)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: const Color(0xFF111111),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Icon(
-              Icons.card_giftcard_rounded,
-              color: Color(0xFFFBBF24),
-              size: 20,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '$bonusCoins Free Coins Bonus',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w800,
-                    color: LinkUpTheme.darkSlate,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'New user gift — claim $bonusCoins coins now!',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w500,
-                    color: const Color(0xFF475569),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          ElevatedButton(
-            onPressed: claiming
-                ? null
-                : () async {
-                    HapticFeedback.lightImpact();
-                    final res = await appState.claimWelcomeBonus();
-                    if (!mounted) return;
-                    final ok = res['success'] == true;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          ok
-                              ? '$bonusCoins Welcome Bonus coins added to your wallet!'
-                              : (res['error']?.toString() ?? 'Could not claim bonus.'),
-                        ),
-                        backgroundColor:
-                            ok ? LinkUpTheme.primaryTeal : const Color(0xFFDC2626),
-                      ),
-                    );
-                  },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF111111),
-              foregroundColor: Colors.white,
-              elevation: 0,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(999),
-              ),
-            ),
-            child: claiming
-                ? const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : Text(
-                    'Claim',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class CreatorMediaCard extends StatelessWidget {

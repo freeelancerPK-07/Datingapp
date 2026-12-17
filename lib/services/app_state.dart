@@ -918,8 +918,6 @@ class AppState extends ChangeNotifier {
     _userBio = '';
     _availableCoins = 0;
     _lockedCoins = 0;
-    _welcomeBonusClaimed = true;
-    _claimingWelcomeBonus = false;
     _creatorEarnings = 0.0;
     _transactions.clear();
     _processedTransactionIds.clear();
@@ -1087,50 +1085,13 @@ class AppState extends ChangeNotifier {
   Future<void> syncWalletFromBackend() async {
     if (_backendUserId == null) return;
     try {
-      final data = await ApiService.instance.fetchWalletStatus(_backendUserId!);
-      if (data != null) {
-        final bal = (data['balance'] as num?)?.toInt();
-        if (bal != null) _availableCoins = bal;
-        if (data.containsKey('welcomeBonusClaimed')) {
-          _welcomeBonusClaimed = data['welcomeBonusClaimed'] == true;
-        }
-        final bonusAmt = (data['welcomeBonusAmount'] as num?)?.toInt();
-        if (bonusAmt != null && bonusAmt > 0) {
-          _welcomeBonusAmount = bonusAmt;
-        }
+      final bal = await ApiService.instance.fetchWalletBalance(_backendUserId!);
+      if (bal != null) {
+        _availableCoins = bal;
         notifyListeners();
       }
     } catch (_) {}
     await syncTransactionsFromBackend();
-  }
-
-  Future<Map<String, dynamic>> claimWelcomeBonus() async {
-    if (_claimingWelcomeBonus || _welcomeBonusClaimed) {
-      return {'success': false, 'error': 'Bonus already claimed.'};
-    }
-    _claimingWelcomeBonus = true;
-    notifyListeners();
-    try {
-      final res = await ApiService.instance.claimWelcomeBonus();
-      if (res['success'] == true) {
-        final bal = (res['balance'] as num?)?.toInt();
-        if (bal != null) {
-          _availableCoins = bal;
-        } else {
-          _availableCoins += _welcomeBonusAmount;
-        }
-        _welcomeBonusClaimed = true;
-        unawaited(syncTransactionsFromBackend());
-        return res;
-      }
-      if (res['statusCode'] == 409) {
-        _welcomeBonusClaimed = true;
-      }
-      return res;
-    } finally {
-      _claimingWelcomeBonus = false;
-      notifyListeners();
-    }
   }
 
   Future<void> syncTransactionsFromBackend({String period = 'all'}) async {
@@ -1540,19 +1501,6 @@ class AppState extends ChangeNotifier {
   // LinkUp Coins Unified Wallet State (V1 Single Virtual Currency)
   int _availableCoins = 0; // Available Coins ready to spend
   int get availableCoins => _availableCoins;
-
-  bool _welcomeBonusClaimed = true;
-  int _welcomeBonusAmount = 50;
-  bool _claimingWelcomeBonus = false;
-  bool get showWelcomeBonusBanner => !_welcomeBonusClaimed;
-  int get welcomeBonusAmount => _welcomeBonusAmount;
-  bool get isClaimingWelcomeBonus => _claimingWelcomeBonus;
-
-  @visibleForTesting
-  void setWelcomeBonusEligibleForTest(bool eligible) {
-    _welcomeBonusClaimed = !eligible;
-    notifyListeners();
-  }
 
   int _lockedCoins = 0; // Locked Coins for ongoing sessions
   int get lockedCoins => _lockedCoins;

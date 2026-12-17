@@ -421,29 +421,20 @@ void main() {
   });
 
   testWidgets(
-      'HomeScreen shows 50 Free Coins Bonus widget only when new user is eligible',
+      'HomeScreen starts with 0 coins and shows no welcome bonus banner',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.0;
     addTearDown(() {
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
-      AppState.instance.setWelcomeBonusEligibleForTest(false);
     });
-
-    AppState.instance.setWelcomeBonusEligibleForTest(true);
 
     await tester.pumpWidget(
       const MaterialApp(
         home: HomeScreen(),
       ),
     );
-    await tester.pump();
-
-    expect(find.text('50 Free Coins Bonus'), findsOneWidget);
-    expect(find.text('Claim'), findsOneWidget);
-
-    AppState.instance.setWelcomeBonusEligibleForTest(false);
     await tester.pump();
 
     expect(find.text('50 Free Coins Bonus'), findsNothing);
