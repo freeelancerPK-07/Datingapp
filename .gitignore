@@ -40,6 +40,9 @@ app.*.map.json
 /android/app/release
 /android/build/
 **/.kotlin/
+android/key.properties
+**/*.jks
+**/*.keystore
 
 # Backend & Node
 **/node_modules/
