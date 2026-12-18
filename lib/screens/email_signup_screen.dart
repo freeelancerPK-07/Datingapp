@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/constants/app_icon_base64.dart';
+import 'package:version1/constants/legal_texts.dart';
 import 'package:version1/screens/home_screen.dart';
 import 'package:version1/screens/profile_setup_screen.dart';
 import 'package:version1/screens/phone_auth_screen.dart';
@@ -24,6 +25,7 @@ class _EmailSignUpScreenState extends State<EmailSignUpScreen> {
 
   bool _isPasswordVisible = false;
   bool _isLoading = false;
+  bool _acceptedLegalAndAge = false;
 
   @override
   void dispose() {
@@ -36,6 +38,20 @@ class _EmailSignUpScreenState extends State<EmailSignUpScreen> {
   Future<void> _handleSignUp() async {
     if (_isLoading) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (!_acceptedLegalAndAge) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: const Color(0xFFD97706),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          content: const Text(
+            'Please confirm you are 18+ and accept the Terms & Privacy Policy.',
+            style: TextStyle(fontWeight: FontWeight.w600, color: Colors.white),
+          ),
+        ),
+      );
+      return;
+    }
     FocusScope.of(context).unfocus();
     setState(() => _isLoading = true);
 
@@ -223,7 +239,14 @@ class _EmailSignUpScreenState extends State<EmailSignUpScreen> {
                             ),
                           ),
 
-                          SizedBox(height: (height * 0.030).clamp(20.0, 32.0)),
+                          SizedBox(height: (height * 0.020).clamp(14.0, 22.0)),
+
+                          LegalConsentCheckbox(
+                            value: _acceptedLegalAndAge,
+                            onChanged: (v) => setState(() => _acceptedLegalAndAge = v),
+                          ),
+
+                          SizedBox(height: (height * 0.024).clamp(16.0, 26.0)),
 
                           // Field 1: Email address
                           _buildPillInputField(
@@ -290,7 +313,14 @@ class _EmailSignUpScreenState extends State<EmailSignUpScreen> {
                             },
                           ),
 
-                          SizedBox(height: (height * 0.030).clamp(20.0, 32.0)),
+                          SizedBox(height: (height * 0.020).clamp(14.0, 22.0)),
+
+                          LegalConsentCheckbox(
+                            value: _acceptedLegalAndAge,
+                            onChanged: (v) => setState(() => _acceptedLegalAndAge = v),
+                          ),
+
+                          SizedBox(height: (height * 0.024).clamp(16.0, 26.0)),
 
                           // CTA Button: "Continue →" (Bold Black pill)
                           GestureDetector(

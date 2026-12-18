@@ -313,8 +313,8 @@ adminRouter.post('/creators/:applicationId/approve', async (req, res) => {
         tags: application.tags,
         age: application.age,
         tier: 'VIP',
-        rating: 5.0,
-        reviewCount: 1,
+        rating: 0,
+        reviewCount: 0,
       },
     });
 
@@ -505,8 +505,8 @@ adminRouter.post('/creators/create-direct', async (req, res) => {
             isFeatured: isFeatured ?? false,
             languages: languages || ['English', 'Tamil'],
             tags: tags || ['Verified', 'Creator'],
-            rating: 4.9,
-            reviewCount: 12,
+            rating: 0,
+            reviewCount: 0,
           },
         },
       },
@@ -755,7 +755,7 @@ adminRouter.get('/users', async (req, res) => {
   try {
     const { q, role, status, includeCreators } = req.query;
 
-    const where: any = {};
+    const where: any = { isDeleted: false };
     if (String(includeCreators) !== 'true') {
       where.creator = { is: null };
       where.role = { not: 'CREATOR' };
@@ -888,7 +888,7 @@ adminRouter.delete('/users/:userId', async (req, res) => {
 adminRouter.get('/transactions', async (req, res) => {
   try {
     const { status, type } = req.query;
-    const where: any = {};
+    const where: any = { isDeleted: false };
     if (status && status !== 'ALL') where.status = String(status);
     if (type && type !== 'ALL') where.type = String(type);
 
@@ -934,7 +934,7 @@ adminRouter.get('/transactions', async (req, res) => {
 adminRouter.get('/calls', async (req, res) => {
   try {
     const { status, callType } = req.query;
-    const where: any = {};
+    const where: any = { isDeleted: false };
     if (status && status !== 'ALL') where.status = String(status);
     if (callType && callType !== 'ALL') where.callType = String(callType);
 
@@ -1092,7 +1092,7 @@ adminRouter.delete('/coin-packs/:id', async (req, res) => {
 adminRouter.get('/payouts', async (req, res) => {
   try {
     const statusParam = req.query.status?.toString().toUpperCase();
-    const where: any = {};
+    const where: any = { isDeleted: false };
     if (statusParam && ['PENDING', 'PAID', 'REJECTED'].includes(statusParam)) {
       where.status = statusParam;
     }
@@ -1358,7 +1358,7 @@ adminRouter.get('/reports', async (req, res) => {
     const reasonParam = req.query.reason?.toString().toUpperCase();
     const contextParam = req.query.context?.toString().toUpperCase();
 
-    const where: any = {};
+    const where: any = { isDeleted: false };
     if (statusParam && ['OPEN', 'REVIEWED', 'ACTIONED'].includes(statusParam)) {
       where.status = statusParam;
     }

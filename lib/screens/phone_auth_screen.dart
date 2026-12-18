@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/constants/app_icon_base64.dart';
+import 'package:version1/constants/legal_texts.dart';
 import 'package:version1/screens/home_screen.dart';
 import 'package:version1/screens/profile_setup_screen.dart';
 import 'package:version1/screens/signup_screen.dart';
@@ -68,6 +69,7 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
   String _confirmedPhoneNumber = '';
 
   bool _isVerifyingOtp = false;
+  bool _acceptedLegalAndAge = false;
   String? _otpErrorMessage;
 
   Timer? _countdownTimer;
@@ -163,6 +165,20 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
 
   Future<void> _handleSendOtp() async {
     if (!_isPhoneValid || _isSendingOtp) return;
+    if (!_acceptedLegalAndAge) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: const Color(0xFFD97706),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          content: const Text(
+            'Please confirm you are 18+ and accept the Terms & Privacy Policy.',
+            style: TextStyle(fontWeight: FontWeight.w600, color: Colors.white),
+          ),
+        ),
+      );
+      return;
+    }
 
     FocusScope.of(context).unfocus();
     setState(() {
@@ -951,7 +967,14 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
             ),
           ],
 
-          SizedBox(height: (height * 0.04).clamp(24.0, 36.0)),
+          SizedBox(height: (height * 0.022).clamp(14.0, 22.0)),
+
+          LegalConsentCheckbox(
+            value: _acceptedLegalAndAge,
+            onChanged: (v) => setState(() => _acceptedLegalAndAge = v),
+          ),
+
+          SizedBox(height: (height * 0.026).clamp(18.0, 28.0)),
 
           // Black Pill Action Button: "Continue  →" (or Send OTP)
           GestureDetector(

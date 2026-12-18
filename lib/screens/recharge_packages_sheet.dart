@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:version1/constants/legal_texts.dart';
 import 'package:version1/constants/svg_assets.dart';
 import 'package:version1/models/wallet_model.dart';
 import 'package:version1/screens/payment_result_screen.dart';
@@ -372,13 +373,35 @@ class _RechargePackagesSheetState extends State<RechargePackagesSheet> {
                 const Icon(Icons.security_rounded, size: 16, color: Color(0xFF10B981)),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    'Instant Delivery • Razorpay Secured • Official 100% Coins Policy',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF4B5563),
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Instant Coin Credit • Secured by Razorpay (prices incl. taxes)',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF475569),
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      GestureDetector(
+                        onTap: () => showLegalDocumentModal(
+                          context,
+                          'LinkUp Refund Policy',
+                          kRefundPolicyText,
+                        ),
+                        child: Text(
+                          'View Refund & Cancellation Policy',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: LinkUpTheme.primaryTeal,
+                            decoration: TextDecoration.underline,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],

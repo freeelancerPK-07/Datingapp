@@ -450,6 +450,24 @@ export default function App() {
     });
   }, [recentCalls, recentTxns]);
 
+  // Keyboard accessibility: close open modals on Escape
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDeletingUser(null);
+        setEditingCreatorRates(null);
+        setRejectingAppId(null);
+        setSelectedKycApp(null);
+        setSelectedReport(null);
+        setPackModalOpen(false);
+        setPayingPayout(null);
+        setRejectingPayout(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   // ---------------------------------------------------------------------------
   // Data Fetching
   // ---------------------------------------------------------------------------

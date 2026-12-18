@@ -11,34 +11,48 @@
     h2 { color: #007a78; font-size: 15px; margin: 20px 0 6px; }
     p, li { font-size: 14px; color: #334155; }
     ul { padding-left: 18px; margin: 6px 0 10px; }
+    nav { margin-bottom: 16px; font-size: 13px; display: flex; flex-wrap: wrap; gap: 12px; }
     a { color: #007a78; font-weight: 600; }
   </style>
 </head>
 <body>
   <div class="container">
+    <nav>
+      <a href="/terms.html">Terms</a>
+      <a href="/privacy.html">Privacy</a>
+      <a href="/refund.html">Refund Policy</a>
+      <a href="/contact.html">Contact &amp; Grievance</a>
+      <a href="/delete-account.html">Delete Account</a>
+    </nav>
     <h1>LINKUP – PRIVACY POLICY</h1>
+    <p><strong>Operator:</strong> [COMPANY_NAME] &bull; <strong>Registered Address:</strong> [COMPANY_ADDRESS]</p>
     <h2>1. 18+ Data Policy</h2>
     <p>LinkUp is strictly for adults aged 18+. We do not knowingly collect data from minors and will delete any minor's account immediately upon discovery.</p>
     <h2>2. Information We Collect</h2>
     <ul>
-      <li><strong>Account &amp; Profile:</strong> Phone number (OTP), name, age/DOB, gender, city, languages, bio, and photos you upload.</li>
-      <li><strong>Creator &amp; Payouts:</strong> Legal name, verification details, and payout UPI ID (if you apply as a creator).</li>
-      <li><strong>Calls &amp; Wallet:</strong> Session timestamps, coin balances, and transaction history (live video/audio streams are never recorded or stored).</li>
+      <li><strong>Account &amp; Profile:</strong> Phone number, email address, name, 18+ age confirmation, gender, city/state, bio, languages, and profile photos you choose to upload.</li>
+      <li><strong>Creator &amp; Payouts:</strong> Legal name, creator category, and payout UPI ID (collected only if you apply as a creator).</li>
+      <li><strong>Calls, Devices &amp; Wallet:</strong> Session timestamps, coin balances, transaction history, and device/FCM push notification tokens (live video/audio streams are never recorded or stored).</li>
     </ul>
-    <h2>3. How We Use Data</h2>
-    <p>To verify your account, connect 1-on-1 Agora video calls, deliver incoming call notifications, process Razorpay payments/payouts, and enforce user safety.</p>
+    <h2>3. Third-Party SDKs &amp; Infrastructure</h2>
+    <p>We do not sell your personal data. Limited necessary data is processed by trusted service providers strictly to operate LinkUp:</p>
+    <ul>
+      <li><strong>Agora RTC SDK:</strong> Real-time 1-on-1 encrypted audio/video streaming.</li>
+      <li><strong>Razorpay:</strong> Coin pack and creator subscription payment processing.</li>
+      <li><strong>Firebase (Auth &amp; Cloud Messaging) &amp; Google Sign-In:</strong> Authentication and incoming call/alert push notifications.</li>
+      <li><strong>MSG91:</strong> Indian mobile OTP SMS delivery.</li>
+      <li><strong>Supabase &amp; Render:</strong> PostgreSQL database and backend API hosting.</li>
+    </ul>
     <h2>4. App Permissions</h2>
     <ul>
       <li><strong>Camera &amp; Microphone:</strong> Used only during active 1-on-1 video calls.</li>
-      <li><strong>Photos:</strong> Used only when you upload profile or gallery pictures.</li>
-      <li><strong>Notifications:</strong> Used for incoming calls, requests, and wallet updates.</li>
+      <li><strong>Photos / Media:</strong> Used only when you upload profile or showcase pictures.</li>
+      <li><strong>Notifications:</strong> Used for incoming calls, call requests, and wallet updates (can be toggled in Settings &rarr; Notification Settings).</li>
     </ul>
-    <h2>5. No Data Selling</h2>
-    <p>We never sell your personal data. Limited necessary data is shared only with trusted infrastructure providers (Agora, Razorpay, MSG91, Firebase, Supabase, Render) or law enforcement when legally required.</p>
-    <h2>6. Instant Account Deletion</h2>
-    <p>You can edit your privacy settings or permanently delete your account, photos, and data anytime via <strong>Profile → Settings &amp; Preferences → Delete Account</strong>.</p>
-    <h2>7. Contact Us</h2>
-    <p>Questions or privacy requests: <a href="mailto:neonike007@gmail.com">neonike007@gmail.com</a></p>
+    <h2>5. Data Retention &amp; Account Deletion</h2>
+    <p>You can permanently delete your account via <strong>Profile &rarr; Settings &amp; Preferences &rarr; Delete Account</strong> or via <a href="/delete-account.html">/delete-account.html</a>. Personal profile data, photos, chat messages, and login credentials are erased, while anonymized payment/payout ledger records required by tax and accounting law are retained.</p>
+    <h2>6. Grievance Officer &amp; Contact (India DPDP Act)</h2>
+    <p>For privacy, data correction, or deletion requests, contact our Grievance Officer at <a href="mailto:neonike007@gmail.com">neonike007@gmail.com</a> or see <a href="/contact.html">/contact.html</a>.</p>
   </div>
 </body>
 </html>

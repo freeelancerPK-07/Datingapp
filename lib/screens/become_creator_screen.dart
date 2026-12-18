@@ -1166,17 +1166,18 @@ class _BecomeCreatorScreenState extends State<BecomeCreatorScreen> {
 
           const SizedBox(height: 12),
 
-          // Payout UPI ID
+          // Payout UPI ID (Optional — can also be entered at withdrawal time)
           TextFormField(
             controller: _payoutUpiController,
             style: GoogleFonts.plusJakartaSans(fontSize: 14, fontWeight: FontWeight.w600),
             decoration: _inputDecoration(
-              hint: 'Payout UPI ID (e.g. yourname@ybl)',
+              hint: 'Payout UPI ID (Optional — or enter at withdrawal)',
               icon: Icons.account_balance_wallet_outlined,
             ),
             validator: (val) {
-              if (val == null || val.trim().isEmpty) return 'Payout UPI ID is required';
-              if (!val.contains('@')) return 'Enter valid UPI ID with @';
+              if (val != null && val.trim().isNotEmpty && !val.contains('@')) {
+                return 'Enter valid UPI ID with @';
+              }
               return null;
             },
           ),

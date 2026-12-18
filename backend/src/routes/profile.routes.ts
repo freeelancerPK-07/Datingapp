@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
-import { deleteUserPermanently } from '../lib/userCleanup.js';
+import { anonymizeAndDeleteAccount } from '../lib/userCleanup.js';
 import { logStructured, requireAuth } from '../lib/settings.js';
 import {
   computeProfileCompleteness,
@@ -317,13 +317,41 @@ profileRouter.put('/fcm-token', requireAuth, handleFcmTokenUpdate);
 profileRouter.post('/fcm-token', requireAuth, handleFcmTokenUpdate);
 
 /**
+ * GET /api/v1/profile/deletion-summary
+ * Returns remaining wallet balance & pending withdrawals so UI can warn user before deletion
+ */
+profileRouter.get('/deletion-summary', requireAuth, async (req, res) => {
+  try {
+    const authUserId = String((req as any).authUserId);
+    const [wallet, creator] = await Promise.all([
+      prisma.wallet.findUnique({ where: { userId: authUserId } }),
+      prisma.creator.findUnique({ where: { userId: authUserId }, select: { id: true } }),
+    ]);
+
+    const pendingWithdrawalsCount = creator
+      ? await prisma.withdrawalRequest.count({
+          where: { creatorId: creator.id, status: 'PENDING' },
+        })
+      : 0;
+
+    return res.json({
+      success: true,
+      coinBalance: wallet?.balance ?? 0,
+      pendingWithdrawalsCount,
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
  * DELETE /api/v1/profile/delete-account
- * User permanently deletes their own account from the mobile app
+ * User permanently deletes/anonymizes their own account from the mobile app
  */
 profileRouter.delete('/delete-account', requireAuth, async (req, res) => {
   try {
     const authUserId = (req as any).authUserId as string;
-    const result = await deleteUserPermanently(String(authUserId));
+    const result = await anonymizeAndDeleteAccount(String(authUserId));
     if (!result.success) {
       return res.status(404).json({ success: false, error: 'User not found in database' });
     }
@@ -332,7 +360,7 @@ profileRouter.delete('/delete-account', requireAuth, async (req, res) => {
       success: true,
       firebaseDeleted: result.firebaseDeleted,
       firebaseReason: result.firebaseReason,
-      message: 'Your account and all associated data have been permanently deleted from database and Firebase.',
+      message: 'Your personal data has been erased. Financial transaction records required by law are retained in anonymized form.',
     });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: error.message });

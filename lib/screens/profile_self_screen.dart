@@ -532,10 +532,13 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
           ],
         ),
         content: Text(
-          'This action is irreversible.\n\nAll your personal data, uploaded photos, chat history, and remaining LinkUp Coins balance will be permanently erased as per Google Play Store and Apple App Store compliance guidelines.',
+          'This action is irreversible.\n\n'
+          '• Remaining Wallet Balance: ${appState.availableCoins} Coins (will be forfeited upon deletion)\n'
+          '• Pending creator withdrawals (if any) should settle before deleting.\n'
+          '• Your profile, photos, chats, and login credentials will be permanently erased, while anonymized payment/tax records required by law are retained.',
           style: GoogleFonts.plusJakartaSans(
             fontSize: 13,
-            color: const Color(0xFF4B5563),
+            color: const Color(0xFF475569),
             height: 1.45,
           ),
         ),
@@ -1865,10 +1868,65 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
                       color: const Color(0xFF111111),
                     ),
                   ),
-                  trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF9CA3AF)),
+                  trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF64748B)),
                   onTap: () => _showTermsDialog(
                     'LinkUp Privacy Policy',
                     kPrivacyPolicyText,
+                  ),
+                ),
+                const Divider(height: 1, indent: 16, endIndent: 16, color: Color(0xFFE5E7EB)),
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                  leading: const Icon(Icons.receipt_long_outlined, color: Color(0xFF007A78), size: 20),
+                  title: Text(
+                    'Refund Policy',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF111111),
+                    ),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF64748B)),
+                  onTap: () => _showTermsDialog(
+                    'LinkUp Refund Policy',
+                    kRefundPolicyText,
+                  ),
+                ),
+                const Divider(height: 1, indent: 16, endIndent: 16, color: Color(0xFFE5E7EB)),
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                  leading: const Icon(Icons.business_outlined, color: Color(0xFF007A78), size: 20),
+                  title: Text(
+                    'About & Contact (Business Details)',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF111111),
+                    ),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF64748B)),
+                  onTap: () => _showTermsDialog(
+                    'Business & Grievance Details',
+                    kBusinessDetailsText,
+                  ),
+                ),
+                const Divider(height: 1, indent: 16, endIndent: 16, color: Color(0xFFE5E7EB)),
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                  leading: const Icon(Icons.article_outlined, color: Color(0xFF007A78), size: 20),
+                  title: Text(
+                    'Open Source Licenses',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF111111),
+                    ),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF64748B)),
+                  onTap: () => showLicensePage(
+                    context: context,
+                    applicationName: 'LinkUp',
+                    applicationVersion: '1.0.0',
                   ),
                 ),
               ]),

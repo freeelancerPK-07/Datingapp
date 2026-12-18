@@ -116,3 +116,99 @@ export async function deleteUserPermanently(userId: string): Promise<DeleteUserR
     firebaseReason: fbRes.reason,
   };
 }
+
+/**
+ * Self-service compliant account deletion:
+ * Deletes all personal/profile/social data & Firebase Auth user,
+ * while anonymizing the User stub and retaining financial ledger records
+ * (Payment, WalletTransaction, WithdrawalRequest) required by law.
+ */
+export async function anonymizeAndDeleteAccount(userId: string): Promise<DeleteUserResult> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    include: { creator: true, wallet: true },
+  });
+
+  if (!user || user.isDeleted) {
+    return { success: false, firebaseDeleted: false, firebaseReason: 'user-not-found' };
+  }
+
+  const creatorId = user.creator?.id;
+
+  await prisma.$transaction(async (tx) => {
+    await tx.notification.deleteMany({
+      where: { OR: [{ userId }, { actorUserId: userId }] },
+    });
+    await tx.notificationPref.deleteMany({ where: { userId } });
+    await tx.deviceToken.deleteMany({ where: { userId } });
+    await tx.block.deleteMany({
+      where: { OR: [{ blockerId: userId }, { blockedId: userId }] },
+    });
+    await tx.report.deleteMany({
+      where: { OR: [{ reporterId: userId }, { reportedUserId: userId }] },
+    });
+    await tx.callRequest.deleteMany({ where: { fromUserId: userId } });
+    await tx.creatorInteraction.deleteMany({ where: { userId } });
+    await tx.creatorLikeEvent.deleteMany({ where: { likerUserId: userId } });
+    await tx.userBehaviorRating.deleteMany({
+      where: { OR: [{ userId }, { raterCreatorId: userId }] },
+    });
+    await tx.creatorReview.deleteMany({ where: { reviewerId: userId } });
+    await tx.pushLog.deleteMany({ where: { userId } });
+    await tx.chatMessage.deleteMany({
+      where: { OR: [{ senderId: userId }, { receiverId: userId }] },
+    });
+    await tx.creatorApplication.deleteMany({ where: { userId } });
+    await tx.userProfile.deleteMany({ where: { userId } });
+
+    if (creatorId) {
+      await tx.callRequest.deleteMany({ where: { creatorId } });
+      await tx.creatorInteraction.deleteMany({ where: { creatorId } });
+      await tx.creatorLikeEvent.deleteMany({ where: { creatorId } });
+      await tx.creator.update({
+        where: { id: creatorId },
+        data: {
+          isActive: false,
+          isApproved: false,
+          isOnline: false,
+        },
+      });
+    }
+
+    if (user.wallet) {
+      await tx.wallet.update({
+        where: { id: user.wallet.id },
+        data: { balance: 0, reservedBalance: 0, isFrozen: true },
+      });
+    }
+
+    await tx.user.update({
+      where: { id: userId },
+      data: {
+        phone: null,
+        email: null,
+        passwordHash: null,
+        fcmToken: null,
+        isActive: false,
+        isVerified: false,
+        isDeleted: true,
+        deletedAt: new Date(),
+      },
+    });
+  }, { maxWait: 15000, timeout: 60000 });
+
+  const fbRes = await deleteFirebaseUser({
+    email: user.email,
+    phone: user.phone,
+  });
+
+  console.log(
+    `[USER_CLEANUP] Anonymized & deleted user ${userId} (retained legal financial ledgers). Firebase deleted=${fbRes.deleted}`
+  );
+
+  return {
+    success: true,
+    firebaseDeleted: fbRes.deleted,
+    firebaseReason: fbRes.reason,
+  };
+}

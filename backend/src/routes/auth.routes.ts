@@ -189,7 +189,7 @@ authRouter.post('/phone/verify-otp', async (req, res) => {
  */
 authRouter.post('/phone/msg91-login', async (req, res) => {
   try {
-    const { phone, accessToken } = req.body;
+    const { phone, accessToken, termsAccepted, termsVersion, ageConfirmed } = req.body;
     if (!phone || !accessToken) {
       return res.status(400).json({ success: false, error: 'phone and accessToken are required' });
     }
@@ -245,6 +245,11 @@ authRouter.post('/phone/msg91-login', async (req, res) => {
           phone: cleanPhone,
           isVerified: true,
           phoneVerified: true,
+          ...(termsAccepted === true && {
+            termsAcceptedAt: new Date(),
+            termsVersion: termsVersion ? String(termsVersion) : '2026.1',
+          }),
+          ...(ageConfirmed === true && { ageConfirmed18Plus: true }),
           profile: {
             create: {
               name: 'LinkUp User',
@@ -301,7 +306,7 @@ authRouter.post('/phone/msg91-login', async (req, res) => {
  */
 authRouter.post('/register', async (req, res) => {
   try {
-    const { email, password, name, phone } = req.body;
+    const { email, password, name, phone, termsAccepted, termsVersion, ageConfirmed } = req.body;
 
     if (!email || !password) {
       return res.status(400).json({ success: false, error: 'Email and password are required' });
@@ -340,6 +345,11 @@ authRouter.post('/register', async (req, res) => {
         passwordHash,
         phone: phone ? phone.trim() : null,
         isVerified: true,
+        ...(termsAccepted === true && {
+          termsAcceptedAt: new Date(),
+          termsVersion: termsVersion ? String(termsVersion) : '2026.1',
+        }),
+        ...(ageConfirmed === true && { ageConfirmed18Plus: true }),
         profile: {
           create: {
             name: name ? name.trim() : 'LinkUp User',
@@ -471,7 +481,7 @@ authRouter.post('/login', async (req, res) => {
  */
 authRouter.post('/firebase-sync', async (req, res) => {
   try {
-    const { email, name, avatarUrl, idToken } = req.body;
+    const { email, name, avatarUrl, idToken, termsAccepted, termsVersion, ageConfirmed } = req.body;
     let verifiedEmail = email ? String(email).trim().toLowerCase() : '';
     let verifiedName = name ? String(name).trim() : '';
     let verifiedAvatar = avatarUrl ? String(avatarUrl).trim() : '';
@@ -521,6 +531,11 @@ authRouter.post('/firebase-sync', async (req, res) => {
         data: {
           email: verifiedEmail,
           isVerified: true,
+          ...(termsAccepted === true && {
+            termsAcceptedAt: new Date(),
+            termsVersion: termsVersion ? String(termsVersion) : '2026.1',
+          }),
+          ...(ageConfirmed === true && { ageConfirmed18Plus: true }),
           profile: {
             create: {
               name: verifiedName || 'LinkUp User',

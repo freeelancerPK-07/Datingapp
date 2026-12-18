@@ -439,6 +439,41 @@ void main() {
 
     expect(find.text('50 Free Coins Bonus'), findsNothing);
   });
+
+  testWidgets(
+      'EmailSignUpScreen shows unchecked 18+ & Terms consent checkbox and blocks signup until checked',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: EmailSignUpScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final checkboxFinder = find.byKey(const ValueKey('legal_consent_checkbox'));
+    expect(checkboxFinder, findsAtLeastNWidgets(1));
+    final Checkbox cb = tester.widget(checkboxFinder.first);
+    expect(cb.value, isFalse);
+
+    // Fill valid email, name, and password without checking consent
+    await tester.enterText(find.byType(TextFormField).at(0), 'test@example.com');
+    await tester.enterText(find.byType(TextFormField).at(1), 'Test User');
+    await tester.enterText(find.byType(TextFormField).at(2), 'secret123');
+    await tester.tap(find.byKey(const ValueKey('email_continue_btn')));
+    await tester.pump();
+
+    expect(
+      find.text('Please confirm you are 18+ and accept the Terms & Privacy Policy.'),
+      findsOneWidget,
+    );
+  });
 }
 
 
