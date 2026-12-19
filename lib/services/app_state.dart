@@ -1129,7 +1129,19 @@ class AppState extends ChangeNotifier {
       );
       final parsed = rows.map((m) {
         final rawType = (m['type']?.toString() ?? '').toUpperCase();
-        final rawCoins = (m['coins'] as num?)?.toInt() ?? 0;
+        final rawCoinsVal = m['coins'];
+        final rawCoins = rawCoinsVal is num
+            ? rawCoinsVal.toInt()
+            : (int.tryParse(rawCoinsVal?.toString() ?? '') ?? 0);
+        final rawAmountInr = m['amountInr'];
+        final rawInrPaise = m['inrPaise'];
+        final inrPaiseVal = rawInrPaise is num
+            ? rawInrPaise.toDouble()
+            : (double.tryParse(rawInrPaise?.toString() ?? '') ?? 0.0);
+        final parsedAmountInr = rawAmountInr is num
+            ? rawAmountInr.toDouble()
+            : (rawAmountInr is String ? double.tryParse(rawAmountInr) : null) ??
+                (inrPaiseVal > 0 ? inrPaiseVal / 100.0 : null);
         final isCredit = rawType == 'PURCHASE' ||
             rawType == 'CREATOR_EARNING' ||
             rawType == 'CREATOR_CREDIT' ||
@@ -1170,7 +1182,7 @@ class AppState extends ChangeNotifier {
           id: m['id']?.toString() ?? '',
           description: m['description']?.toString() ?? rawType,
           coins: rawCoins.abs(),
-          amountInr: (m['amountInr'] as num?)?.toDouble(),
+          amountInr: parsedAmountInr,
           isCredit: isCredit,
           type: txType,
           status: m['status']?.toString() ?? 'Completed',
@@ -1181,7 +1193,11 @@ class AppState extends ChangeNotifier {
         ..clear()
         ..addAll(parsed);
       notifyListeners();
-    } catch (_) {}
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('[AppState] syncTransactionsFromBackend error: $e');
+      }
+    }
   }
 
   Future<void> fetchCallHistory() async {
