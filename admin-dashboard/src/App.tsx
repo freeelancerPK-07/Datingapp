@@ -1146,7 +1146,7 @@ export default function App() {
           bio: newCreatorForm.bio.trim(),
           category: newCreatorForm.profession,
           languages: newCreatorForm.languages,
-          videoCallPrice: Number(newCreatorForm.videoCallPrice) || settings.minCallRate || 50,
+          videoCallPrice: Number(newCreatorForm.videoCallPrice) || settings?.minCallRate || 50,
           isActive: newCreatorForm.isActive,
           isFeatured: newCreatorForm.isFeatured,
         }),
@@ -1162,7 +1162,7 @@ export default function App() {
           age: 23,
           profession: 'Lifestyle & Dating',
           photoUrl: '',
-          videoCallPrice: settings.minCallRate || 50,
+          videoCallPrice: settings?.minCallRate || 50,
           voiceCallPrice: 30,
           bio: 'Official LinkUp Creator ready to connect 1-on-1.',
           languages: ['English', 'Tamil'],
@@ -1178,8 +1178,8 @@ export default function App() {
       } else {
         setCreatorFormError(data.error || 'Failed to create creator');
       }
-    } catch {
-      setCreatorFormError('Error creating creator');
+    } catch (err: any) {
+      setCreatorFormError(err?.message || 'Error creating creator');
     } finally {
       setIsCreatingCreator(false);
     }
@@ -3321,6 +3321,25 @@ export default function App() {
           )}
 
           {/* VIEW: CALL PRICING & ECONOMY (Dedicated Sidebar Tab) */}
+          {activeMenu === 'economy' && !settingsDraft && (
+            <div className="max-w-xl mx-auto bg-white rounded-3xl p-8 border border-slate-200/80 shadow-sm text-center space-y-4">
+              <div className="w-10 h-10 mx-auto rounded-full border-4 border-slate-200 border-t-black animate-spin" />
+              <div>
+                <h3 className="text-lg font-black text-slate-900">Connecting to Backend...</h3>
+                <p className="text-xs font-semibold text-slate-500 mt-1">
+                  Loading live call pricing &amp; economy settings from Render. Free tier cold start can take 30–60s.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={loadDashboardData}
+                className="bg-black hover:bg-slate-800 text-white font-black text-xs px-5 py-2.5 rounded-xl"
+              >
+                Retry Connection
+              </button>
+            </div>
+          )}
+
           {activeMenu === 'economy' && settingsDraft && (
             <div className="space-y-6 max-w-4xl mx-auto">
               <div>
