@@ -42,6 +42,7 @@ configRouter.get('/', async (_req, res) => {
         happyHourDiscountPercent: settings.happyHourDiscountPercent,
         happyHourDurationMinutes: settings.happyHourDurationMinutes,
         happyHourMaxPerDay: settings.happyHourMaxPerDay,
+        callPackages: settings.callPackages,
         isVideoConnectionEnabled: settings.isVideoConnectionEnabled,
         isFreezeBalance: settings.isFreezeBalance,
       },

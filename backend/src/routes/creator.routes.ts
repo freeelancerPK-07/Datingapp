@@ -726,7 +726,7 @@ creatorRouter.post('/call-requests/:requestId/accept', requireAuth, async (req, 
       getAppSettings(),
     ]);
 
-    if (!creator || !creator.user.isActive) {
+    if (!creator || !creator.isActive || !creator.isApproved || !creator.user.isActive) {
       return res.status(404).json({ success: false, error: 'Creator profile not found' });
     }
     if (!callRequest || callRequest.creatorId !== creator.id) {

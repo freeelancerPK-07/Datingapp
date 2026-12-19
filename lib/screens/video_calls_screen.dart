@@ -183,9 +183,10 @@ class _VideoCallsScreenState extends State<VideoCallsScreen> {
                 ),
                 const SizedBox(height: 10),
                 Row(
-                  children: [3, 5, 10].map((mins) {
+                  children: AppState.instance.callPackages.map((pkg) {
+                    final mins = pkg['minutes'] ?? 3;
+                    final price = pkg['coins'] ?? (ratePerMin * mins);
                     final isSel = selectedMinutes == mins;
-                    final price = ratePerMin * mins;
 
                     return Expanded(
                       child: InkWell(

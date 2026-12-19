@@ -4,11 +4,18 @@ import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../lib/prisma.js';
 import { deleteUserPermanently } from '../lib/userCleanup.js';
-import { JWT_SECRET, ensureDefaultCoinPacks, invalidateAppSettingsCache, logStructured, requireAdmin } from '../lib/settings.js';
+import { JWT_SECRET, ensureDefaultCoinPacks, getAppSettings, invalidateAppSettingsCache, logStructured, requireAdmin } from '../lib/settings.js';
 import { computeProfileCompleteness, normalizePhotos } from '../lib/profileHelpers.js';
-import { sendGenericPushNotification } from '../lib/firebaseAdmin.js';
+import { isFirebaseAdminConfigured, sendGenericPushNotification, verifyFirebaseIdToken } from '../lib/firebaseAdmin.js';
 import { notify } from '../services/notification.service.js';
 import { invalidateCreatorsCache } from './creator.routes.js';
+import {
+  OnboardingConflictError,
+  approveCreatorApplicationInTransaction,
+  createCreatorInTransaction,
+  promoteUserToCreatorInTransaction,
+  recordAdminAuditLog,
+} from '../services/creator-onboarding.service.js';
 
 export const adminRouter = Router();
 
@@ -78,6 +85,62 @@ adminRouter.post('/login', async (req, res) => {
   }
 });
 
+/**
+ * POST /api/v1/admin/firebase-login
+ * Exchange a Firebase Admin ID token for an Admin JWT session
+ */
+adminRouter.post('/firebase-login', async (req, res) => {
+  try {
+    const idToken = String(req.body?.idToken || '').trim();
+    if (!idToken) {
+      return res.status(400).json({ success: false, error: 'Firebase idToken is required.' });
+    }
+    if (!isFirebaseAdminConfigured()) {
+      return res.status(503).json({ success: false, error: 'Firebase Admin is not configured on the server.' });
+    }
+    const decoded = await verifyFirebaseIdToken(idToken);
+    if (!decoded?.email) {
+      return res.status(401).json({ success: false, error: 'Invalid or expired Firebase token.' });
+    }
+    const fbEmail = decoded.email.trim().toLowerCase();
+    const envEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+
+    let adminId: string | undefined;
+    let adminName = decoded.name || 'LinkUp Admin';
+    let isAuthorized = Boolean(envEmail && fbEmail === envEmail);
+
+    if (!isAuthorized) {
+      const dbUser = await prisma.user.findUnique({
+        where: { email: fbEmail },
+        include: { profile: true },
+      });
+      if (dbUser && dbUser.role === 'ADMIN' && dbUser.isActive) {
+        isAuthorized = true;
+        adminId = dbUser.id;
+        adminName = dbUser.profile?.name || adminName;
+      }
+    }
+
+    if (!isAuthorized) {
+      return res.status(403).json({ success: false, error: 'This account does not have Administrator access.' });
+    }
+
+    const token = jwt.sign(
+      { userId: adminId, email: fbEmail, role: 'ADMIN', name: adminName },
+      JWT_SECRET,
+      { expiresIn: '24h' },
+    );
+    logStructured('ADMIN', 'ADMIN_LOGIN_FIREBASE', { email: fbEmail });
+    return res.json({
+      success: true,
+      token,
+      admin: { email: fbEmail, name: adminName, role: 'ADMIN' },
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 adminRouter.use(requireAdmin);
 
 // =============================================================================
@@ -128,6 +191,16 @@ const settingsUpdateSchema = z.object({
   happyHourDiscountPercent: z.number().int().min(5).max(80).optional(),
   happyHourDurationMinutes: z.number().int().min(5).max(1440).optional(),
   happyHourMaxPerDay: z.number().int().min(1).max(50).optional(),
+  callPackages: z
+    .array(
+      z.object({
+        minutes: z.coerce.number().int().min(1).max(180),
+        coins: z.coerce.number().int().min(1).max(100000),
+      }),
+    )
+    .min(1)
+    .max(6)
+    .optional(),
 });
 
 /**
@@ -263,91 +336,21 @@ adminRouter.post('/creators/:applicationId/approve', async (req, res) => {
   try {
     const { applicationId } = req.params;
     const { videoCallPrice, voiceCallPrice } = req.body || {};
+    const actor = (req as any).adminActor || {};
 
-    const application = await prisma.creatorApplication.findUnique({
-      where: { id: applicationId },
-      include: { user: true },
-    });
-
-    if (!application) {
-      return res.status(404).json({ success: false, error: 'Creator application not found' });
-    }
-
-    const finalVideoPrice =
-      Number(videoCallPrice) > 0 ? Number(videoCallPrice) : application.videoCallPrice;
-    const finalVoicePrice =
-      Number(voiceCallPrice) > 0 ? Number(voiceCallPrice) : application.voiceCallPrice;
-
-    // 1. Mark Application as APPROVED
-    const updatedApp = await prisma.creatorApplication.update({
-      where: { id: applicationId },
-      data: {
-        status: 'APPROVED',
-        reviewedAt: new Date(),
-        videoCallPrice: finalVideoPrice,
-        voiceCallPrice: finalVoicePrice,
-      },
-    });
-
-    // 2. Create or Update Creator in the Database
-    const creator = await prisma.creator.upsert({
-      where: { userId: application.userId },
-      update: {
-        isActive: true,
-        isApproved: true,
-        profession: application.profession,
-        videoCallPrice: finalVideoPrice,
-        voiceCallPrice: finalVoicePrice,
-        languages: application.languages,
-        tags: application.tags,
-        age: application.age,
-      },
-      create: {
-        userId: application.userId,
-        isActive: true,
-        isApproved: true,
-        profession: application.profession,
-        videoCallPrice: finalVideoPrice,
-        voiceCallPrice: finalVoicePrice,
-        languages: application.languages,
-        tags: application.tags,
-        age: application.age,
-        tier: 'VIP',
-        rating: 0,
-        reviewCount: 0,
-      },
-    });
-
-    // 3. Update User Role & Verification status
-    await prisma.user.update({
-      where: { id: application.userId },
-      data: {
-        role: 'CREATOR',
-        isVerified: true,
-      },
-    });
-
-    // 4. Update User Profile with legalName, photoUrl, and galleryPhotos
-    const userProf = await prisma.userProfile.findUnique({ where: { userId: application.userId } });
-    const existingGallery = userProf?.galleryPhotos || [];
-    const appPhoto = application.photoUrl;
-    const finalGallery = existingGallery.length > 0 ? existingGallery : (appPhoto ? [appPhoto] : []);
-
-    await prisma.userProfile.updateMany({
-      where: { userId: application.userId },
-      data: {
-        ...(application.legalName && { name: application.legalName }),
-        ...(application.photoUrl && { avatarUrl: application.photoUrl }),
-        ...(application.bio && { bio: application.bio }),
-        galleryPhotos: finalGallery,
-      },
+    const { creator, application } = await approveCreatorApplicationInTransaction({
+      applicationId,
+      videoCallPrice: Number(videoCallPrice) || undefined,
+      voiceCallPrice: Number(voiceCallPrice) || undefined,
+      adminId: actor.id,
+      adminEmail: actor.email,
     });
 
     invalidateCreatorsCache();
     const io = req.app.get('io');
     if (io) {
       io.emit('creators:refresh', { creatorId: creator.id, action: 'created' });
-      io.to(`user_${application.userId}`).emit('creator:status', {
+      io.to(`user_${creator.userId}`).emit('creator:status', {
         isCreator: true,
         isApproved: true,
         creatorId: creator.id,
@@ -360,9 +363,12 @@ adminRouter.post('/creators/:applicationId/approve', async (req, res) => {
       success: true,
       message: 'Creator application approved! Profile is now active on mobile app.',
       creator,
-      application: updatedApp,
+      application,
     });
   } catch (error: any) {
+    if (error instanceof OnboardingConflictError) {
+      return res.status(error.statusCode).json({ success: false, code: error.code, error: error.message, ...error.payload });
+    }
     console.error('[ADMIN] Approve error:', error);
     return res.status(500).json({ success: false, error: error.message });
   }
@@ -398,29 +404,55 @@ adminRouter.post('/creators/:applicationId/reject', async (req, res) => {
 
 /**
  * GET /api/v1/admin/creators
- * Get all creators for directory management
+ * List creators with optional search (q), status (ALL|ACTIVE|INACTIVE), and pagination
  */
-adminRouter.get('/creators', async (_req, res) => {
+adminRouter.get('/creators', async (req, res) => {
   try {
-    const creators = await prisma.creator.findMany({
-      include: {
-        user: {
-          include: {
-            profile: true,
-            wallet: true,
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const status = String(req.query.status || 'ALL').toUpperCase();
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 100));
+
+    const where: any = { user: { isDeleted: false } };
+    if (status === 'ACTIVE') where.isActive = true;
+    if (status === 'INACTIVE') where.isActive = false;
+    if (q) {
+      where.OR = [
+        { profession: { contains: q, mode: 'insensitive' } },
+        { user: { phone: { contains: q, mode: 'insensitive' } } },
+        { user: { email: { contains: q, mode: 'insensitive' } } },
+        { user: { profile: { name: { contains: q, mode: 'insensitive' } } } },
+      ];
+    }
+
+    const [total, creators] = await Promise.all([
+      prisma.creator.count({ where }),
+      prisma.creator.findMany({
+        where,
+        include: {
+          user: {
+            include: {
+              profile: true,
+              wallet: true,
+            },
           },
         },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+    ]);
 
     const formatted = creators.map((c) => ({
       id: c.id,
       userId: c.userId,
       name: c.user.profile?.name || 'Creator',
       age: c.age || 23,
+      bio: c.user.profile?.bio || '',
       photoUrl: c.user.profile?.avatarUrl || '',
       profession: c.profession,
+      category: c.profession,
+      upiId: c.payoutUpiId || '',
       videoCallPrice: c.videoCallPrice,
       voiceCallPrice: c.voiceCallPrice,
       isActive: c.isActive,
@@ -431,8 +463,8 @@ adminRouter.get('/creators', async (_req, res) => {
       reviewCount: c.reviewCount,
       languages: c.languages,
       tags: c.tags,
-      email: c.user.email || 'N/A',
-      phone: c.user.phone || 'N/A',
+      email: c.user.email || '',
+      phone: c.user.phone || '',
       walletBalance: c.user.wallet?.balance || 0,
       createdAt: c.createdAt,
     }));
@@ -440,6 +472,10 @@ adminRouter.get('/creators', async (_req, res) => {
     return res.json({
       success: true,
       count: formatted.length,
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
       data: formatted,
     });
   } catch (error: any) {
@@ -448,72 +484,96 @@ adminRouter.get('/creators', async (_req, res) => {
 });
 
 /**
- * POST /api/v1/admin/creators/create-direct
- * Directly add a new creator from Admin Dashboard
+ * GET /api/v1/admin/creators/:id
+ * Get single creator details + recent audit logs
  */
-adminRouter.post('/creators/create-direct', async (req, res) => {
+adminRouter.get('/creators/:id', async (req, res) => {
   try {
-    const {
-      name,
-      age,
-      profession,
-      photoUrl,
-      videoCallPrice,
-      voiceCallPrice,
-      bio,
-      email,
-      phone,
-      isActive,
-      isFeatured,
-      languages,
-      tags,
-    } = req.body;
-
-    if (!name || !profession) {
-      return res.status(400).json({ success: false, error: 'Name and profession are required' });
-    }
-
-    // Create a new user record for this creator
-    const user = await prisma.user.create({
-      data: {
-        email: email ? String(email).trim().toLowerCase() : null,
-        phone: phone ? String(phone).trim() : null,
-        role: 'CREATOR',
-        isVerified: true,
-        profile: {
-          create: {
-            name: String(name).trim(),
-            bio: bio ? String(bio).trim() : 'Official LinkUp Verified Creator',
-            avatarUrl: photoUrl ? String(photoUrl).trim() : '',
-            isCompleted: true,
-            currentStep: 10,
-          },
-        },
-        wallet: {
-          create: {
-            balance: 500,
-          },
-        },
-        creator: {
-          create: {
-            age: Number(age) || 24,
-            profession: String(profession).trim(),
-            videoCallPrice: Number(videoCallPrice) || 500,
-            voiceCallPrice: Number(voiceCallPrice) || 300,
-            isActive: isActive ?? true,
-            isApproved: true,
-            isFeatured: isFeatured ?? false,
-            languages: languages || ['English', 'Tamil'],
-            tags: tags || ['Verified', 'Creator'],
-            rating: 0,
-            reviewCount: 0,
-          },
-        },
-      },
+    const id = String(req.params.id);
+    const creator = await prisma.creator.findUnique({
+      where: { id },
       include: {
-        profile: true,
-        creator: true,
+        user: { include: { profile: true, wallet: true } },
       },
+    });
+    if (!creator) {
+      return res.status(404).json({ success: false, error: 'Creator not found' });
+    }
+    const auditLogs = await prisma.adminAuditLog.findMany({
+      where: { targetCreatorId: id },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    });
+    return res.json({
+      success: true,
+      data: {
+        id: creator.id,
+        userId: creator.userId,
+        name: creator.user.profile?.name || 'Creator',
+        bio: creator.user.profile?.bio || '',
+        photoUrl: creator.user.profile?.avatarUrl || '',
+        phone: creator.user.phone || '',
+        email: creator.user.email || '',
+        upiId: creator.payoutUpiId || '',
+        category: creator.profession,
+        languages: creator.languages,
+        videoCallPrice: creator.videoCallPrice,
+        voiceCallPrice: creator.voiceCallPrice,
+        isActive: creator.isActive,
+        walletBalance: creator.user.wallet?.balance || 0,
+        auditLogs,
+      },
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+const createCreatorSchema = z.object({
+  name: z.string().trim().min(2, 'Name must be 2-60 characters').max(60, 'Name must be 2-60 characters'),
+  phone: z.string().trim().min(10, 'Valid 10-digit Indian phone is required'),
+  email: z.string().trim().email('Invalid email address').optional().or(z.literal('')),
+  upiId: z.string().trim().regex(/^[\w.\-]+@[\w.\-]+$/, 'Valid UPI ID is required (e.g. name@bank)'),
+  photoUrl: z.string().trim().optional().or(z.literal('')),
+  bio: z.string().trim().max(300, 'Bio must be 300 characters or fewer').optional().or(z.literal('')),
+  category: z.string().trim().max(80).optional().or(z.literal('')),
+  profession: z.string().trim().max(80).optional().or(z.literal('')),
+  languages: z.array(z.string().trim()).optional(),
+  videoCallPrice: z.coerce.number().int().positive().optional(),
+  voiceCallPrice: z.coerce.number().int().positive().optional(),
+  age: z.coerce.number().int().min(18).max(99).optional(),
+  isActive: z.boolean().optional(),
+  isFeatured: z.boolean().optional(),
+});
+
+async function handleAdminCreateCreator(req: any, res: any) {
+  try {
+    const parsed = createCreatorSchema.safeParse(req.body);
+    if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0]?.message || 'Invalid creator fields';
+      return res.status(400).json({ success: false, error: firstIssue, issues: parsed.error.issues });
+    }
+    const d = parsed.data;
+    const settings = await getAppSettings();
+    const defaultRate = settings?.minCallRate && settings.minCallRate > 0 ? settings.minCallRate : 50;
+    const actor = req.adminActor || {};
+
+    const user = await createCreatorInTransaction({
+      name: d.name,
+      phone: d.phone,
+      email: d.email || null,
+      upiId: d.upiId,
+      photoUrl: d.photoUrl || '',
+      bio: d.bio || '',
+      category: d.category || d.profession || 'Lifestyle & Dating',
+      languages: d.languages,
+      callRate: d.videoCallPrice || defaultRate,
+      voiceCallRate: d.voiceCallPrice,
+      age: d.age,
+      isActive: d.isActive ?? true,
+      isFeatured: d.isFeatured ?? false,
+      adminId: actor.id,
+      adminEmail: actor.email,
     });
 
     invalidateCreatorsCache();
@@ -524,33 +584,127 @@ adminRouter.post('/creators/create-direct', async (req, res) => {
 
     return res.status(201).json({
       success: true,
-      message: 'New creator added directly and published to app feed',
+      message: 'Creator added and published.',
       data: user,
     });
   } catch (error: any) {
-    console.error('[ADMIN] Create direct creator error:', error);
+    if (error instanceof OnboardingConflictError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        code: error.code,
+        error: error.message,
+        ...error.payload,
+      });
+    }
+    console.error('[ADMIN] Create creator error:', error);
+    return res.status(500).json({ success: false, error: error.message });
+  }
+}
+
+adminRouter.post('/creators', handleAdminCreateCreator);
+adminRouter.post('/creators/create-direct', handleAdminCreateCreator);
+
+const promoteCreatorSchema = z.object({
+  userId: z.string().uuid('Valid userId is required'),
+  name: z.string().trim().min(2).max(60).optional(),
+  upiId: z.string().trim().regex(/^[\w.\-]+@[\w.\-]+$/, 'Valid UPI ID is required (e.g. name@bank)'),
+  photoUrl: z.string().trim().optional().or(z.literal('')),
+  bio: z.string().trim().max(300).optional().or(z.literal('')),
+  category: z.string().trim().max(80).optional().or(z.literal('')),
+  languages: z.array(z.string().trim()).optional(),
+  videoCallPrice: z.coerce.number().int().positive().optional(),
+  voiceCallPrice: z.coerce.number().int().positive().optional(),
+  isActive: z.boolean().optional(),
+});
+
+/**
+ * POST /api/v1/admin/creators/promote
+ * Promote an existing standard user to CREATOR (preserves existing wallet & history)
+ */
+adminRouter.post('/creators/promote', async (req, res) => {
+  try {
+    const parsed = promoteCreatorSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        error: parsed.error.issues[0]?.message || 'Invalid promotion payload',
+      });
+    }
+    const d = parsed.data;
+    const settings = await getAppSettings();
+    const defaultRate = settings?.minCallRate && settings.minCallRate > 0 ? settings.minCallRate : 50;
+    const actor = (req as any).adminActor || {};
+
+    const promoted = await promoteUserToCreatorInTransaction({
+      userId: d.userId,
+      name: d.name,
+      upiId: d.upiId,
+      photoUrl: d.photoUrl,
+      bio: d.bio,
+      category: d.category,
+      languages: d.languages,
+      callRate: d.videoCallPrice || defaultRate,
+      voiceCallRate: d.voiceCallPrice,
+      isActive: d.isActive ?? true,
+      adminId: actor.id,
+      adminEmail: actor.email,
+    });
+
+    invalidateCreatorsCache();
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('creators:refresh', { creatorId: promoted?.creator?.id, action: 'promoted' });
+      io.to(`user_${d.userId}`).emit('creator:status', {
+        isCreator: true,
+        isApproved: true,
+        creatorId: promoted?.creator?.id,
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: 'Existing user promoted to Creator (wallet & history preserved).',
+      data: promoted,
+    });
+  } catch (error: any) {
+    if (error instanceof OnboardingConflictError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        code: error.code,
+        error: error.message,
+        ...error.payload,
+      });
+    }
     return res.status(500).json({ success: false, error: error.message });
   }
 });
 
-/**
- * PUT /api/v1/admin/creators/:creatorId
- * Toggle active/inactive, featured on homepage, or edit details
- */
-adminRouter.put('/creators/:creatorId', async (req, res) => {
+const updateCreatorSchema = z.object({
+  name: z.string().trim().min(2).max(60).optional(),
+  age: z.coerce.number().int().min(18).max(99).optional(),
+  profession: z.string().trim().max(80).optional(),
+  category: z.string().trim().max(80).optional(),
+  upiId: z.string().trim().regex(/^[\w.\-]+@[\w.\-]+$/, 'Invalid UPI ID format').optional(),
+  photoUrl: z.string().trim().optional(),
+  videoCallPrice: z.coerce.number().int().positive().optional(),
+  voiceCallPrice: z.coerce.number().int().positive().optional(),
+  languages: z.array(z.string().trim()).optional(),
+  isActive: z.boolean().optional(),
+  isFeatured: z.boolean().optional(),
+  bio: z.string().trim().max(300).optional(),
+});
+
+async function handleAdminUpdateCreator(req: any, res: any) {
   try {
     const { creatorId } = req.params;
-    const {
-      name,
-      age,
-      profession,
-      photoUrl,
-      videoCallPrice,
-      voiceCallPrice,
-      isActive,
-      isFeatured,
-      bio,
-    } = req.body;
+    const parsed = updateCreatorSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        error: parsed.error.issues[0]?.message || 'Invalid update fields',
+      });
+    }
+    const d = parsed.data;
 
     const creator = await prisma.creator.findUnique({
       where: { id: creatorId },
@@ -561,30 +715,57 @@ adminRouter.put('/creators/:creatorId', async (req, res) => {
       return res.status(404).json({ success: false, error: 'Creator not found' });
     }
 
-    // Update Creator Table
-    const updated = await prisma.creator.update({
-      where: { id: creatorId },
-      data: {
-        ...(typeof isActive === 'boolean' && { isActive }),
-        ...(typeof isFeatured === 'boolean' && { isFeatured }),
-        ...(profession && { profession: String(profession).trim() }),
-        ...(videoCallPrice && { videoCallPrice: Number(videoCallPrice) }),
-        ...(voiceCallPrice && { voiceCallPrice: Number(voiceCallPrice) }),
-        ...(age && { age: Number(age) }),
-      },
-    });
+    const nextProfession = d.category || d.profession;
+    const actor = req.adminActor || {};
 
-    // Update Profile Name / Avatar if provided
-    if (name || photoUrl || bio) {
-      await prisma.userProfile.updateMany({
-        where: { userId: creator.userId },
+    const updated = await prisma.$transaction(async (tx) => {
+      const updatedCreator = await tx.creator.update({
+        where: { id: creatorId },
         data: {
-          ...(name && { name: String(name).trim() }),
-          ...(photoUrl && { avatarUrl: String(photoUrl).trim() }),
-          ...(bio && { bio: String(bio).trim() }),
+          ...(typeof d.isActive === 'boolean' && { isActive: d.isActive }),
+          ...(typeof d.isFeatured === 'boolean' && { isFeatured: d.isFeatured }),
+          ...(nextProfession && { profession: nextProfession }),
+          ...(d.upiId && { payoutUpiId: d.upiId }),
+          ...(d.videoCallPrice && { videoCallPrice: d.videoCallPrice }),
+          ...(d.voiceCallPrice && { voiceCallPrice: d.voiceCallPrice }),
+          ...(d.languages && { languages: d.languages }),
+          ...(d.age && { age: d.age }),
         },
       });
-    }
+
+      if (d.name || d.photoUrl !== undefined || d.bio !== undefined) {
+        await tx.userProfile.updateMany({
+          where: { userId: creator.userId },
+          data: {
+            ...(d.name && { name: d.name }),
+            ...(d.photoUrl !== undefined && { avatarUrl: d.photoUrl }),
+            ...(d.bio !== undefined && { bio: d.bio }),
+          },
+        });
+      }
+
+      const action =
+        typeof d.isActive === 'boolean' && d.isActive !== creator.isActive
+          ? d.isActive
+            ? 'CREATOR_ACTIVATE'
+            : 'CREATOR_DEACTIVATE'
+          : 'CREATOR_EDIT';
+
+      await recordAdminAuditLog(tx, {
+        adminId: actor.id,
+        adminEmail: actor.email,
+        action,
+        targetUserId: creator.userId,
+        targetCreatorId: creatorId,
+        changes: {
+          ...(typeof d.isActive === 'boolean' && { isActive: d.isActive }),
+          ...(d.videoCallPrice && { videoCallPrice: d.videoCallPrice }),
+          ...(nextProfession && { category: nextProfession }),
+        },
+      });
+
+      return updatedCreator;
+    });
 
     invalidateCreatorsCache();
     const io = req.app.get('io');
@@ -600,7 +781,10 @@ adminRouter.put('/creators/:creatorId', async (req, res) => {
   } catch (error: any) {
     return res.status(500).json({ success: false, error: error.message });
   }
-});
+}
+
+adminRouter.put('/creators/:creatorId', handleAdminUpdateCreator);
+adminRouter.patch('/creators/:creatorId', handleAdminUpdateCreator);
 
 /**
  * DELETE /api/v1/admin/creators/:creatorId

@@ -215,6 +215,7 @@ model Creator {
   reviewCount        Int           @default(0)
   likesCount         Int           @default(0)
   profession         String        @default("Fashion Designer")
+  payoutUpiId        String        @default("")
   followers          String        @default("0")
   responseTime       String        @default("Under 5m")
   tags               String[]      @default(["Fashion", "PastelAesthetic", "Coffee", "Art"])
@@ -395,6 +396,7 @@ model AdminSetting {
   happyHourDiscountPercent Int      @default(20)
   happyHourDurationMinutes Int      @default(60)
   happyHourMaxPerDay       Int      @default(2)
+  callPackages             Json     @default("[{\"minutes\":3,\"coins\":300},{\"minutes\":5,\"coins\":500},{\"minutes\":10,\"coins\":1000}]")
   updatedAt                DateTime @updatedAt
 
   @@map("admin_settings")
@@ -627,4 +629,19 @@ model CreatorLikeEvent {
 
   @@index([creatorId, digestedAt])
   @@map("creator_like_events")
+}
+
+model AdminAuditLog {
+  id              String   @id @default(uuid()) @db.Uuid
+  adminId         String?  @db.Uuid
+  adminEmail      String   @default("")
+  action          String
+  targetUserId    String?  @db.Uuid
+  targetCreatorId String?  @db.Uuid
+  changes         Json?
+  createdAt       DateTime @default(now())
+
+  @@index([targetCreatorId])
+  @@index([createdAt])
+  @@map("admin_audit_logs")
 }

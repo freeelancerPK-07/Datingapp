@@ -1320,12 +1320,11 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
         ),
         const SizedBox(height: 12),
 
-        // 3 Selectable Video Call Duration Cards (3, 5, 10 Mins)
-        ...[3, 5, 10].map((mins) {
-          final ratePerMin = widget.creator.effectiveRatePerMin > 0
-              ? widget.creator.effectiveRatePerMin
-              : (widget.creator.diamondsPerMin > 0 ? widget.creator.diamondsPerMin : 50);
-          final displayPrice = ratePerMin * mins;
+        // Selectable Video Call Duration Cards (driven by Admin Settings callPackages)
+        ...AppState.instance.callPackages.map((pkg) {
+          final mins = pkg['minutes'] ?? 3;
+          final displayPrice = pkg['coins'] ?? (50 * mins);
+          final ratePerMin = mins > 0 ? (displayPrice / mins).round() : displayPrice;
           final isSelected = _selectedDurationMinutes == mins;
 
           return GestureDetector(
@@ -1570,10 +1569,13 @@ class _CreatorDetailScreenState extends State<CreatorDetailScreen> {
   // Bottom Sticky Action Bar: Chat + " Book Video Call • ₹500"
   Widget _buildBottomBar(double bottomPadding) {
     final isUnavailable = _availability == 'OFFLINE' || _availability == 'BUSY';
-    final ratePerMin = widget.creator.effectiveRatePerMin > 0
-        ? widget.creator.effectiveRatePerMin
-        : widget.creator.diamondsPerMin;
-    final packageTotal = ratePerMin * _selectedDurationMinutes;
+    final packages = AppState.instance.callPackages;
+    final matchedPkg = packages.firstWhere(
+      (p) => p['minutes'] == _selectedDurationMinutes,
+      orElse: () => packages.first,
+    );
+    final activeMinutes = matchedPkg['minutes'] ?? _selectedDurationMinutes;
+    final packageTotal = matchedPkg['coins'] ?? (widget.creator.diamondsPerMin * activeMinutes);
     if (widget.isPreview) {
       return Positioned(
         left: 0,

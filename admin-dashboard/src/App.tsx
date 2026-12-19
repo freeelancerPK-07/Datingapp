@@ -178,7 +178,10 @@ interface Creator {
   userId: string;
   name: string;
   age: number;
+  bio?: string;
   profession: string;
+  category?: string;
+  upiId?: string;
   photoUrl: string;
   videoCallPrice: number;
   voiceCallPrice: number;
@@ -216,6 +219,7 @@ interface AdminSettings {
   happyHourDiscountPercent: number;
   happyHourDurationMinutes: number;
   happyHourMaxPerDay: number;
+  callPackages?: { minutes: number; coins: number }[];
 }
 
 interface CoinPackRecord {
@@ -263,7 +267,7 @@ interface RevenueSummary {
 export default function App() {
   // Navigation State
   const [activeMenu, setActiveMenu] = useState<
-    'dashboard' | 'users' | 'creators' | 'wallet' | 'payouts' | 'calls' | 'reports' | 'push-logs' | 'settings'
+    'dashboard' | 'users' | 'creators' | 'wallet' | 'payouts' | 'calls' | 'reports' | 'push-logs' | 'economy' | 'settings'
   >('dashboard');
 
   // Time Period State for Charts
@@ -352,6 +356,11 @@ export default function App() {
     happyHourDiscountPercent: 20,
     happyHourDurationMinutes: 60,
     happyHourMaxPerDay: 2,
+    callPackages: [
+      { minutes: 3, coins: 300 },
+      { minutes: 5, coins: 500 },
+      { minutes: 10, coins: 1000 },
+    ],
   });
   const [settingsDraft, setSettingsDraft] = useState<AdminSettings | null>(null);
   const [upiInput, setUpiInput] = useState('XYX12438383@ybl');
@@ -375,6 +384,42 @@ export default function App() {
   } | null>(null);
   const [isSavingRates, setIsSavingRates] = useState(false);
 
+  // Creators Directory Search, Filter, Pagination & Modals
+  const [creatorSearchQuery, setCreatorSearchQuery] = useState('');
+  const [creatorStatusFilter, setCreatorStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
+  const [creatorPage, setCreatorPage] = useState(1);
+  const [isCreatingCreator, setIsCreatingCreator] = useState(false);
+  const [isUploadingCreatorPhoto, setIsUploadingCreatorPhoto] = useState(false);
+  const [creatorFormError, setCreatorFormError] = useState('');
+  const [promoteCandidate, setPromoteCandidate] = useState<{
+    id: string;
+    name: string;
+    phone: string;
+    email?: string;
+  } | null>(null);
+  const [pendingAppCandidate, setPendingAppCandidate] = useState<{
+    id: string;
+    legalName: string;
+    phone: string;
+    profession: string;
+  } | null>(null);
+  const [editingCreator, setEditingCreator] = useState<{
+    id: string;
+    name: string;
+    upiId: string;
+    bio: string;
+    category: string;
+    languages: string[];
+    videoCallPrice: number;
+    photoUrl: string;
+    isActive: boolean;
+  } | null>(null);
+  const [confirmToggleCreator, setConfirmToggleCreator] = useState<{
+    id: string;
+    name: string;
+    currentActive: boolean;
+  } | null>(null);
+
   // Direct Onboard Form
   const [adminToken, setAdminToken] = useState<string>(() => localStorage.getItem('linkup_admin_jwt') || '');
   const [adminUser, setAdminUser] = useState<{ email: string; name: string; role: string } | null>(() => {
@@ -397,16 +442,18 @@ export default function App() {
   const [isBroadcasting, setIsBroadcasting] = useState(false);
   const [newCreatorForm, setNewCreatorForm] = useState({
     name: '',
-    age: 23,
-    profession: 'Lifestyle Influencer',
-    photoUrl: '',
-    videoCallPrice: 500,
-    voiceCallPrice: 300,
-    bio: 'Official LinkUp Creator ready to connect live.',
-    email: '',
     phone: '',
+    email: '',
+    upiId: '',
+    age: 23,
+    profession: 'Lifestyle & Dating',
+    photoUrl: '',
+    videoCallPrice: 50,
+    voiceCallPrice: 30,
+    bio: 'Official LinkUp Creator ready to connect 1-on-1.',
+    languages: ['English', 'Tamil'] as string[],
     isActive: true,
-    isFeatured: true,
+    isFeatured: false,
   });
 
   const showToast = (msg: string) => {
@@ -1012,30 +1059,224 @@ export default function App() {
     }
   };
 
-  const handleDirectCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newCreatorForm.name || !newCreatorForm.profession) {
-      showToast('Name and profession are required');
+  const CREATOR_CATEGORIES = [
+    'Lifestyle & Dating',
+    'Entertainment',
+    'Fitness & Wellness',
+    'Music & Art',
+    'Tech & Career',
+    'Fashion & Beauty',
+  ];
+  const CREATOR_LANGUAGES = ['English', 'Tamil', 'Hindi', 'Telugu', 'Malayalam', 'Kannada'];
+
+  const handleCreatorPhotoUpload = async (
+    file: File,
+    onUrl: (url: string) => void,
+  ) => {
+    setCreatorFormError('');
+    if (!['image/jpeg', 'image/jpg', 'image/png'].includes(file.type.toLowerCase())) {
+      setCreatorFormError('Profile photo must be a JPG or PNG file.');
       return;
     }
+    if (file.size > 2 * 1024 * 1024) {
+      setCreatorFormError('Profile photo must be 2 MB or smaller.');
+      return;
+    }
+    setIsUploadingCreatorPhoto(true);
     try {
-      const res = await adminFetch(`${API_BASE}/admin/creators/create-direct`, {
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Failed to read file'));
+        reader.readAsDataURL(file);
+      });
+      const res = await adminFetch(`${API_BASE}/upload/creator-avatar`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newCreatorForm),
+        body: JSON.stringify({ imageBase64: base64, filename: file.name }),
       });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success && data.url) {
+        onUrl(data.url);
+        showToast('Photo uploaded');
+      } else {
+        setCreatorFormError(data.error || 'Photo upload failed');
+      }
+    } catch {
+      setCreatorFormError('Error uploading profile photo');
+    } finally {
+      setIsUploadingCreatorPhoto(false);
+    }
+  };
+
+  const handleDirectCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreatorFormError('');
+    const name = newCreatorForm.name.trim();
+    const phoneDigits = newCreatorForm.phone.replace(/\D/g, '');
+    const upi = newCreatorForm.upiId.trim();
+    if (name.length < 2 || name.length > 60) {
+      setCreatorFormError('Name must be between 2 and 60 characters.');
+      return;
+    }
+    if (phoneDigits.length < 10) {
+      setCreatorFormError('Enter a valid 10-digit Indian phone number (+91).');
+      return;
+    }
+    if (!/^[\w.\-]+@[\w.\-]+$/.test(upi)) {
+      setCreatorFormError('Enter a valid UPI ID (e.g. name@bank).');
+      return;
+    }
+    if (newCreatorForm.bio.trim().length > 300) {
+      setCreatorFormError('Bio must be 300 characters or fewer.');
+      return;
+    }
+
+    setIsCreatingCreator(true);
+    try {
+      const res = await adminFetch(`${API_BASE}/admin/creators`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          phone: newCreatorForm.phone.trim(),
+          email: newCreatorForm.email.trim(),
+          upiId: upi,
+          photoUrl: newCreatorForm.photoUrl.trim(),
+          bio: newCreatorForm.bio.trim(),
+          category: newCreatorForm.profession,
+          languages: newCreatorForm.languages,
+          videoCallPrice: Number(newCreatorForm.videoCallPrice) || settings.minCallRate || 50,
+          isActive: newCreatorForm.isActive,
+          isFeatured: newCreatorForm.isFeatured,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
         showToast('Creator created & published LIVE to Mobile App!');
+        setNewCreatorForm({
+          name: '',
+          phone: '',
+          email: '',
+          upiId: '',
+          age: 23,
+          profession: 'Lifestyle & Dating',
+          photoUrl: '',
+          videoCallPrice: settings.minCallRate || 50,
+          voiceCallPrice: 30,
+          bio: 'Official LinkUp Creator ready to connect 1-on-1.',
+          languages: ['English', 'Tamil'],
+          isActive: true,
+          isFeatured: false,
+        });
+        setCreatorSubTab('directory');
+        loadDashboardData();
+      } else if (data.code === 'USER_EXISTS_CAN_PROMOTE' && data.existingUser) {
+        setPromoteCandidate(data.existingUser);
+      } else if (data.code === 'PENDING_APPLICATION_EXISTS' && data.application) {
+        setPendingAppCandidate(data.application);
+      } else {
+        setCreatorFormError(data.error || 'Failed to create creator');
+      }
+    } catch {
+      setCreatorFormError('Error creating creator');
+    } finally {
+      setIsCreatingCreator(false);
+    }
+  };
+
+  const handleConfirmPromoteCreator = async () => {
+    if (!promoteCandidate) return;
+    setIsCreatingCreator(true);
+    try {
+      const res = await adminFetch(`${API_BASE}/admin/creators/promote`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: promoteCandidate.id,
+          name: newCreatorForm.name.trim() || promoteCandidate.name,
+          upiId: newCreatorForm.upiId.trim(),
+          photoUrl: newCreatorForm.photoUrl.trim(),
+          bio: newCreatorForm.bio.trim(),
+          category: newCreatorForm.profession,
+          languages: newCreatorForm.languages,
+          isActive: newCreatorForm.isActive,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(`${promoteCandidate.name} promoted to Creator (wallet preserved)!`);
+        setPromoteCandidate(null);
         setCreatorSubTab('directory');
         loadDashboardData();
       } else {
-        showToast(data.error || 'Failed to create creator');
+        showToast(data.error || 'Failed to promote user');
       }
-    } catch (e) {
-      showToast('Error creating creator');
+    } catch {
+      showToast('Error promoting user to creator');
+    } finally {
+      setIsCreatingCreator(false);
     }
   };
+
+  const handleSaveEditedCreator = async () => {
+    if (!editingCreator) return;
+    if (editingCreator.name.trim().length < 2 || editingCreator.name.trim().length > 60) {
+      showToast('Name must be 2-60 characters');
+      return;
+    }
+    if (editingCreator.upiId.trim() && !/^[\w.\-]+@[\w.\-]+$/.test(editingCreator.upiId.trim())) {
+      showToast('Enter a valid UPI ID (name@bank)');
+      return;
+    }
+    setIsSavingRates(true);
+    try {
+      const res = await adminFetch(`${API_BASE}/admin/creators/${editingCreator.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: editingCreator.name.trim(),
+          upiId: editingCreator.upiId.trim() || undefined,
+          bio: editingCreator.bio.trim(),
+          category: editingCreator.category,
+          languages: editingCreator.languages,
+          photoUrl: editingCreator.photoUrl.trim(),
+          isActive: editingCreator.isActive,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(`Updated ${editingCreator.name}'s creator profile`);
+        setEditingCreator(null);
+        loadDashboardData();
+      } else {
+        showToast(data.error || 'Failed to update creator');
+      }
+    } catch {
+      showToast('Error updating creator');
+    } finally {
+      setIsSavingRates(false);
+    }
+  };
+
+  const filteredCreators = creatorsList.filter((c) => {
+    if (creatorStatusFilter === 'ACTIVE' && !c.isActive) return false;
+    if (creatorStatusFilter === 'INACTIVE' && c.isActive) return false;
+    const q = creatorSearchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      c.name.toLowerCase().includes(q) ||
+      (c.phone || '').toLowerCase().includes(q) ||
+      (c.email || '').toLowerCase().includes(q) ||
+      (c.profession || '').toLowerCase().includes(q)
+    );
+  });
+  const CREATORS_PER_PAGE = 10;
+  const creatorTotalPages = Math.max(1, Math.ceil(filteredCreators.length / CREATORS_PER_PAGE));
+  const paginatedCreators = filteredCreators.slice(
+    (creatorPage - 1) * CREATORS_PER_PAGE,
+    creatorPage * CREATORS_PER_PAGE,
+  );
 
   // Filtered users by role selector (ALL / CREATORS / USERS) & search query
   const filteredUsers = usersList.filter((u) => {
@@ -1162,6 +1403,12 @@ export default function App() {
               badge={stats.liveCreators > 0 ? `${stats.liveCreators} Live` : undefined}
               badgeColor="bg-rose-500"
               onClick={() => setActiveMenu('calls')}
+            />
+            <SidebarPill
+              icon={<CircleDollarSign className="w-4 h-4" />}
+              label="Call Pricing & Economy"
+              active={activeMenu === 'economy'}
+              onClick={() => setActiveMenu('economy')}
             />
             <SidebarPill
               icon={<Settings className="w-4 h-4" />}
@@ -1370,7 +1617,7 @@ export default function App() {
                   <div className="my-2 flex items-end justify-between">
                     <div>
                       <p className="text-3xl font-black text-slate-900 tracking-tight">
-                        {stats.totalUsers.toLocaleString()}
+                        {stats.totalUsers.toLocaleString()}{' '}
                         <span className="text-sm font-bold text-slate-400 ml-1.5">Users</span>
                       </p>
                       <p className="text-[11px] font-semibold text-slate-500 mt-1">
@@ -1577,7 +1824,7 @@ export default function App() {
                           <tr className="border-b border-slate-100 text-slate-400 font-extrabold uppercase tracking-wider text-[10px]">
                             <th className="pb-3 px-3">Influencer / User</th>
                             <th className="pb-3 px-3">Role</th>
-                            <th className="pb-3 px-3">Balance</th>
+                            <th className="pb-3 px-3">{dashboardTab === 'creators' ? 'Call Rate' : 'Balance'}</th>
                             <th className="pb-3 px-3">Status</th>
                             <th className="pb-3 px-3 text-right">Action</th>
                           </tr>
@@ -1988,12 +2235,15 @@ export default function App() {
                     Live Creators ({creatorsList.length})
                   </button>
                   <button
-                    onClick={() => setCreatorSubTab('add')}
+                    onClick={() => {
+                      setCreatorFormError('');
+                      setCreatorSubTab('add');
+                    }}
                     className={`px-4 py-2 rounded-xl transition-all flex items-center gap-1.5 ${creatorSubTab === 'add' ? 'bg-black text-white shadow-sm' : 'text-slate-500 hover:text-black'
                       }`}
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>Direct Onboard</span>
+                    <span>Add Creator</span>
                   </button>
                 </div>
               </div>
@@ -2094,7 +2344,44 @@ export default function App() {
 
               {/* Sub-tab 2: Live Creators Directory */}
               {creatorSubTab === 'directory' && (
-                <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm">
+                <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <input
+                        type="text"
+                        value={creatorSearchQuery}
+                        onChange={(e) => {
+                          setCreatorSearchQuery(e.target.value);
+                          setCreatorPage(1);
+                        }}
+                        placeholder="Search by name, phone, email, category..."
+                        className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 w-64"
+                      />
+                      <select
+                        value={creatorStatusFilter}
+                        onChange={(e) => {
+                          setCreatorStatusFilter(e.target.value as 'ALL' | 'ACTIVE' | 'INACTIVE');
+                          setCreatorPage(1);
+                        }}
+                        className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-700"
+                      >
+                        <option value="ALL">All Status ({creatorsList.length})</option>
+                        <option value="ACTIVE">Active Only</option>
+                        <option value="INACTIVE">Inactive Only</option>
+                      </select>
+                    </div>
+                    <button
+                      onClick={() => {
+                        setCreatorFormError('');
+                        setCreatorSubTab('add');
+                      }}
+                      className="bg-black hover:bg-slate-800 text-white text-xs font-black px-4 py-2 rounded-xl flex items-center gap-1.5"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Creator</span>
+                    </button>
+                  </div>
+
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead>
@@ -2102,12 +2389,12 @@ export default function App() {
                           <th className="pb-3 px-4">Creator Profile</th>
                           <th className="pb-3 px-4">Rates</th>
                           <th className="pb-3 px-4">Online Status</th>
-                          <th className="pb-3 px-4">Home Feed</th>
+                          <th className="pb-3 px-4">Status</th>
                           <th className="pb-3 px-4 text-right">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {creatorsList.map((c) => (
+                        {paginatedCreators.map((c) => (
                           <tr key={c.id} className="hover:bg-slate-50/70 transition-all">
                             <td className="py-4 px-4">
                               <div className="flex items-center gap-3.5">
@@ -2140,10 +2427,28 @@ export default function App() {
                                 className={`text-[10px] font-black px-2.5 py-0.5 rounded-full ${c.isActive ? 'bg-indigo-100 text-indigo-800' : 'bg-rose-100 text-rose-800'
                                   }`}
                               >
-                                {c.isActive ? 'Visible on Feed' : 'Hidden'}
+                                {c.isActive ? 'Active' : 'Inactive'}
                               </span>
                             </td>
                             <td className="py-4 px-4 text-right space-x-2">
+                              <button
+                                onClick={() =>
+                                  setEditingCreator({
+                                    id: c.id,
+                                    name: c.name,
+                                    upiId: c.upiId || '',
+                                    bio: c.bio || '',
+                                    category: c.category || c.profession || 'Lifestyle & Dating',
+                                    languages: c.languages || ['English', 'Tamil'],
+                                    videoCallPrice: c.videoCallPrice,
+                                    photoUrl: c.photoUrl || '',
+                                    isActive: c.isActive,
+                                  })
+                                }
+                                className="px-3 py-1 rounded-xl text-xs font-bold bg-slate-100 text-slate-800 hover:bg-slate-200 transition-all"
+                              >
+                                Edit
+                              </button>
                               <button
                                 onClick={() =>
                                   setEditingCreatorRates({
@@ -2158,106 +2463,220 @@ export default function App() {
                                 Edit Rates
                               </button>
                               <button
-                                onClick={() => handleToggleCreatorActive(c.id, c.isActive)}
-                                className={`px-3 py-1 rounded-xl text-xs font-bold transition-all ${c.isActive ? 'bg-slate-100 text-slate-700 hover:bg-slate-200' : 'bg-emerald-50 text-emerald-700'
+                                onClick={() =>
+                                  setConfirmToggleCreator({
+                                    id: c.id,
+                                    name: c.name,
+                                    currentActive: c.isActive,
+                                  })
+                                }
+                                className={`px-3 py-1 rounded-xl text-xs font-bold transition-all ${c.isActive ? 'bg-amber-50 text-amber-700 hover:bg-amber-100' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
                                   }`}
                               >
-                                {c.isActive ? 'Hide' : 'Show Live'}
-                              </button>
-                              <button
-                                onClick={() => setDeletingUser({ id: c.userId, name: c.name })}
-                                title="Permanently Delete Creator & Account from DB"
-                                className="px-3 py-1 rounded-xl text-xs font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200/70 transition-all inline-flex items-center gap-1"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                <span>Delete</span>
+                                {c.isActive ? 'Deactivate' : 'Activate'}
                               </button>
                             </td>
                           </tr>
                         ))}
+                        {paginatedCreators.length === 0 && (
+                          <tr>
+                            <td colSpan={5} className="py-10 text-center text-slate-400 font-semibold">
+                              No creators match your search/filter.
+                            </td>
+                          </tr>
+                        )}
                       </tbody>
                     </table>
                   </div>
+
+                  {creatorTotalPages > 1 && (
+                    <div className="flex items-center justify-between pt-2 text-xs font-bold text-slate-500">
+                      <span>
+                        Page {creatorPage} of {creatorTotalPages} ({filteredCreators.length} creators)
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          disabled={creatorPage <= 1}
+                          onClick={() => setCreatorPage((p) => Math.max(1, p - 1))}
+                          className="px-3 py-1.5 rounded-xl border border-slate-200 disabled:opacity-40"
+                        >
+                          Prev
+                        </button>
+                        <button
+                          disabled={creatorPage >= creatorTotalPages}
+                          onClick={() => setCreatorPage((p) => Math.min(creatorTotalPages, p + 1))}
+                          className="px-3 py-1.5 rounded-xl border border-slate-200 disabled:opacity-40"
+                        >
+                          Next
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
-              {/* Sub-tab 3: Direct Onboard Form */}
+              {/* Sub-tab 3: Add Creator Form */}
               {creatorSubTab === 'add' && (
                 <div className="bg-white rounded-3xl p-8 border border-slate-200/80 shadow-sm max-w-2xl mx-auto">
-                  <h4 className="text-lg font-black text-slate-900 mb-1">Directly Add New Creator</h4>
-                  <p className="text-xs text-slate-400 mb-6">Create an official verified creator profile without KYC wait</p>
+                  <h4 className="text-lg font-black text-slate-900 mb-1">Add New Creator</h4>
+                  <p className="text-xs text-slate-400 mb-6">
+                    Creates a verified Creator account &amp; wallet in one transaction. Creator logs in with the exact phone/email below.
+                  </p>
+
+                  {creatorFormError && (
+                    <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                      {creatorFormError}
+                    </div>
+                  )}
 
                   <form onSubmit={handleDirectCreate} className="space-y-4">
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
-                        <label className="text-xs font-bold text-slate-700 mb-1 block">Full Name</label>
+                        <label className="text-xs font-bold text-slate-700 mb-1 block">Full Name * (2-60 chars)</label>
                         <input
                           type="text"
                           required
+                          minLength={2}
+                          maxLength={60}
                           value={newCreatorForm.name}
                           onChange={(e) => setNewCreatorForm({ ...newCreatorForm, name: e.target.value })}
+                          placeholder="e.g. Ananya Sharma"
                           className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-800"
                         />
                       </div>
                       <div>
-                        <label className="text-xs font-bold text-slate-700 mb-1 block">Age</label>
+                        <label className="text-xs font-bold text-slate-700 mb-1 block">Phone * (+91, 10 digits)</label>
                         <input
-                          type="number"
-                          value={newCreatorForm.age}
-                          onChange={(e) => setNewCreatorForm({ ...newCreatorForm, age: Number(e.target.value) })}
+                          type="tel"
+                          required
+                          value={newCreatorForm.phone}
+                          onChange={(e) => setNewCreatorForm({ ...newCreatorForm, phone: e.target.value })}
+                          placeholder="+919876543210"
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-800"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="text-xs font-bold text-slate-700 mb-1 block">Email (Optional)</label>
+                        <input
+                          type="email"
+                          value={newCreatorForm.email}
+                          onChange={(e) => setNewCreatorForm({ ...newCreatorForm, email: e.target.value })}
+                          placeholder="creator@example.com"
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-800"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-bold text-slate-700 mb-1 block">Payout UPI ID * (name@bank)</label>
+                        <input
+                          type="text"
+                          required
+                          value={newCreatorForm.upiId}
+                          onChange={(e) => setNewCreatorForm({ ...newCreatorForm, upiId: e.target.value })}
+                          placeholder="name@okaxis"
                           className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-800"
                         />
                       </div>
                     </div>
 
                     <div>
-                      <label className="text-xs font-bold text-slate-700 mb-1 block">Profession / Category</label>
-                      <input
-                        type="text"
-                        required
+                      <label className="text-xs font-bold text-slate-700 mb-1 block">Category</label>
+                      <select
                         value={newCreatorForm.profession}
                         onChange={(e) => setNewCreatorForm({ ...newCreatorForm, profession: e.target.value })}
                         className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-800"
+                      >
+                        {CREATOR_CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>{cat}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-bold text-slate-700 mb-1.5 block">Languages</label>
+                      <div className="flex flex-wrap gap-2">
+                        {CREATOR_LANGUAGES.map((lang) => {
+                          const selected = newCreatorForm.languages.includes(lang);
+                          return (
+                            <button
+                              type="button"
+                              key={lang}
+                              onClick={() =>
+                                setNewCreatorForm((prev) => ({
+                                  ...prev,
+                                  languages: selected
+                                    ? prev.languages.filter((l) => l !== lang)
+                                    : [...prev.languages, lang],
+                                }))
+                              }
+                              className={`px-3 py-1 rounded-full text-xs font-bold border transition-all ${selected ? 'bg-black text-white border-black' : 'bg-slate-50 text-slate-600 border-slate-200'}`}
+                            >
+                              {lang}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-bold text-slate-700 mb-1 block">Profile Photo (JPG/PNG, max 2 MB, Optional)</label>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png"
+                          disabled={isUploadingCreatorPhoto}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) {
+                              handleCreatorPhotoUpload(f, (url) =>
+                                setNewCreatorForm((prev) => ({ ...prev, photoUrl: url })),
+                              );
+                            }
+                          }}
+                          className="text-xs text-slate-600"
+                        />
+                        {isUploadingCreatorPhoto && <span className="text-xs font-bold text-teal-700">Uploading...</span>}
+                      </div>
+                      <input
+                        type="url"
+                        placeholder="Or paste photo URL (https://...)"
+                        value={newCreatorForm.photoUrl}
+                        onChange={(e) => setNewCreatorForm({ ...newCreatorForm, photoUrl: e.target.value })}
+                        className="mt-2 w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-800"
                       />
                     </div>
 
                     <div>
-                      <label className="text-xs font-bold text-slate-700 mb-1 block">Profile Picture URL</label>
-                      <input
-                        type="url"
-                        placeholder="https://..."
-                        value={newCreatorForm.photoUrl}
-                        onChange={(e) => setNewCreatorForm({ ...newCreatorForm, photoUrl: e.target.value })}
+                      <label className="text-xs font-bold text-slate-700 mb-1 block">Bio (Max 300 chars)</label>
+                      <textarea
+                        rows={2}
+                        maxLength={300}
+                        value={newCreatorForm.bio}
+                        onChange={(e) => setNewCreatorForm({ ...newCreatorForm, bio: e.target.value })}
                         className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-800"
                       />
                     </div>
 
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label className="text-xs font-bold text-slate-700 mb-1 block">Video Call Price (Coins/min)</label>
-                        <input
-                          type="number"
-                          value={newCreatorForm.videoCallPrice}
-                          onChange={(e) => setNewCreatorForm({ ...newCreatorForm, videoCallPrice: Number(e.target.value) })}
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-800"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-xs font-bold text-slate-700 mb-1 block">Voice Call Price (Coins/min)</label>
-                        <input
-                          type="number"
-                          value={newCreatorForm.voiceCallPrice}
-                          onChange={(e) => setNewCreatorForm({ ...newCreatorForm, voiceCallPrice: Number(e.target.value) })}
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-800"
-                        />
-                      </div>
+                    <div className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5">
+                      <span className="text-xs font-bold text-slate-700">Creator Status *</span>
+                      <select
+                        value={newCreatorForm.isActive ? 'ACTIVE' : 'INACTIVE'}
+                        onChange={(e) => setNewCreatorForm({ ...newCreatorForm, isActive: e.target.value === 'ACTIVE' })}
+                        className="bg-white border border-slate-200 rounded-lg px-3 py-1 text-xs font-bold text-slate-800"
+                      >
+                        <option value="ACTIVE">Active (Live on App)</option>
+                        <option value="INACTIVE">Inactive (Hidden)</option>
+                      </select>
                     </div>
 
                     <button
                       type="submit"
-                      className="w-full bg-black hover:bg-slate-800 text-white font-black text-xs py-3 rounded-xl transition-all mt-4"
+                      disabled={isCreatingCreator || isUploadingCreatorPhoto}
+                      className="w-full bg-black hover:bg-slate-800 disabled:opacity-50 text-white font-black text-xs py-3 rounded-xl transition-all mt-4"
                     >
-                      Publish Creator to Mobile App Home Feed
+                      {isCreatingCreator ? 'Saving Creator...' : 'Save & Publish Creator'}
                     </button>
                   </form>
                 </div>
@@ -2667,7 +3086,7 @@ export default function App() {
             <div className="space-y-6 max-w-7xl mx-auto">
               <div>
                 <h3 className="text-2xl font-black text-slate-900">Live & Completed Calls</h3>
-                <p className="text-xs font-semibold text-slate-400">Agora video connection sessions and coin deductions</p>
+                <p className="text-xs font-semibold text-slate-400">Live video connection sessions and coin deductions</p>
               </div>
 
               <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm">
@@ -2901,6 +3320,322 @@ export default function App() {
             </div>
           )}
 
+          {/* VIEW: CALL PRICING & ECONOMY (Dedicated Sidebar Tab) */}
+          {activeMenu === 'economy' && settingsDraft && (
+            <div className="space-y-6 max-w-4xl mx-auto">
+              <div>
+                <h3 className="text-2xl font-black text-slate-900">Call Pricing &amp; Economy</h3>
+                <p className="text-xs font-semibold text-slate-400">
+                  Custom call durations, coin amounts, and economy rules — updates reflect immediately in the mobile app
+                </p>
+              </div>
+
+              {/* Live Editable Call Packages */}
+              <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h4 className="text-sm font-black text-slate-900">Live Call Packages (Custom Time &amp; Coins)</h4>
+                    <p className="text-[11px] text-slate-400">
+                      Edit call durations (minutes) &amp; coin amounts shown in the app · Split: {settingsDraft.creatorSharePercent}% Creator / {settingsDraft.commissionPercent}% Admin
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const current = settingsDraft.callPackages && settingsDraft.callPackages.length > 0
+                          ? settingsDraft.callPackages
+                          : [{ minutes: 3, coins: 300 }, { minutes: 5, coins: 500 }, { minutes: 10, coins: 1000 }];
+                        if (current.length >= 6) {
+                          showToast('Maximum 6 call packages allowed');
+                          return;
+                        }
+                        setSettingsDraft({
+                          ...settingsDraft,
+                          callPackages: [...current, { minutes: 15, coins: 1500 }],
+                        });
+                      }}
+                      className="bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs px-3.5 py-2 rounded-xl"
+                    >
+                      + Add Package
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateSettings(settingsDraft)}
+                      className="bg-black hover:bg-slate-800 text-white font-black text-xs px-5 py-2 rounded-xl transition-all"
+                    >
+                      Save &amp; Sync to App
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {(settingsDraft.callPackages && settingsDraft.callPackages.length > 0
+                    ? settingsDraft.callPackages
+                    : [{ minutes: 3, coins: 300 }, { minutes: 5, coins: 500 }, { minutes: 10, coins: 1000 }]
+                  ).map((pkg, idx, arr) => {
+                    const perMin = pkg.minutes > 0 ? Math.round(pkg.coins / pkg.minutes) : pkg.coins;
+                    const adminCut = Math.round((pkg.coins * settingsDraft.commissionPercent) / 100);
+                    return (
+                      <div key={idx} className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-black text-slate-900">Package #{idx + 1}</span>
+                          {arr.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSettingsDraft({
+                                  ...settingsDraft,
+                                  callPackages: arr.filter((_, i) => i !== idx),
+                                })
+                              }
+                              className="text-[11px] font-bold text-rose-600 hover:underline"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="text-[10px] font-bold text-slate-500 block mb-1">Time (Mins)</label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={180}
+                              value={pkg.minutes}
+                              onChange={(e) => {
+                                const next = [...arr];
+                                next[idx] = { ...next[idx], minutes: Math.max(1, Number(e.target.value)) };
+                                setSettingsDraft({ ...settingsDraft, callPackages: next });
+                              }}
+                              className="w-full bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-black text-slate-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] font-bold text-slate-500 block mb-1">Coins Amount</label>
+                            <input
+                              type="number"
+                              min={1}
+                              value={pkg.coins}
+                              onChange={(e) => {
+                                const next = [...arr];
+                                next[idx] = { ...next[idx], coins: Math.max(1, Number(e.target.value)) };
+                                setSettingsDraft({ ...settingsDraft, callPackages: next });
+                              }}
+                              className="w-full bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-black text-indigo-700"
+                            />
+                          </div>
+                        </div>
+                        <p className="text-[11px] font-semibold text-slate-500">
+                          ~{perMin} Coins/min · Admin ({settingsDraft.commissionPercent}%): {adminCut} Coins
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Economy, Call Engine & Promotions */}
+              <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h4 className="text-sm font-black text-slate-900">Economy, Call Engine &amp; Promotions</h4>
+                    <p className="text-[11px] text-slate-400">Live configuration served to the app via /api/v1/config</p>
+                  </div>
+                  <button
+                    onClick={() => handleUpdateSettings(settingsDraft)}
+                    className="bg-black hover:bg-slate-800 text-white font-black text-xs px-5 py-2.5 rounded-xl transition-all"
+                  >
+                    Save Economy Settings
+                  </button>
+                </div>
+
+                {(settingsDraft.commissionPercent < 10 || settingsDraft.withdrawRateInrPerCoin > 1.0) && (
+                  <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 text-xs font-bold text-amber-800 space-y-1">
+                    {settingsDraft.commissionPercent < 10 && (
+                      <p>Warning: Commission is below 10% ({settingsDraft.commissionPercent}%). Platform margin may be negative after payment gateway fees.</p>
+                    )}
+                    {settingsDraft.withdrawRateInrPerCoin > 1.0 && (
+                      <p>Warning: Withdraw rate (₹{settingsDraft.withdrawRateInrPerCoin}/coin) exceeds ₹1.00/coin purchase value, which can cause a loss.</p>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Creator Share (%)</label>
+                    <input
+                      type="number"
+                      value={settingsDraft.creatorSharePercent}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        setSettingsDraft({ ...settingsDraft, creatorSharePercent: val, commissionPercent: 100 - val });
+                      }}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Platform Commission (%)</label>
+                    <input
+                      type="number"
+                      value={settingsDraft.commissionPercent}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        setSettingsDraft({ ...settingsDraft, commissionPercent: val, creatorSharePercent: 100 - val });
+                      }}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Withdraw Rate (INR / Coin)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={settingsDraft.withdrawRateInrPerCoin}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, withdrawRateInrPerCoin: Number(e.target.value) })}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Min Withdraw (INR)</label>
+                    <input
+                      type="number"
+                      value={settingsDraft.minWithdrawInr}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, minWithdrawInr: Number(e.target.value) })}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Min Call Rate (Coins/min)</label>
+                    <input
+                      type="number"
+                      value={settingsDraft.minCallRate}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, minCallRate: Number(e.target.value) })}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Max Call Rate (Coins/min)</label>
+                    <input
+                      type="number"
+                      value={settingsDraft.maxCallRate}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, maxCallRate: Number(e.target.value) })}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Min Balance Minutes</label>
+                    <input
+                      type="number"
+                      value={settingsDraft.minBalanceMinutes}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, minBalanceMinutes: Number(e.target.value) })}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Max Call Duration (mins)</label>
+                    <input
+                      type="number"
+                      value={settingsDraft.maxCallDurationMinutes}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, maxCallDurationMinutes: Number(e.target.value) })}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Invite Expiry (secs)</label>
+                    <input
+                      type="number"
+                      value={settingsDraft.inviteExpirySeconds}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, inviteExpirySeconds: Number(e.target.value) })}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Creator Monthly Fee (INR)</label>
+                    <input
+                      type="number"
+                      value={settingsDraft.creatorFeeMonthlyInr}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, creatorFeeMonthlyInr: Number(e.target.value) })}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Creator Yearly Fee (INR)</label>
+                    <input
+                      type="number"
+                      value={settingsDraft.creatorFeeYearlyInr}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, creatorFeeYearlyInr: Number(e.target.value) })}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Boost Duration (mins)</label>
+                    <input
+                      type="number"
+                      value={settingsDraft.boostDurationMinutes}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, boostDurationMinutes: Number(e.target.value) })}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Boost Cooldown (hours)</label>
+                    <input
+                      type="number"
+                      value={settingsDraft.boostCooldownHours}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, boostCooldownHours: Number(e.target.value) })}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Boost Max / Day</label>
+                    <input
+                      type="number"
+                      value={settingsDraft.boostMaxPerDay}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, boostMaxPerDay: Number(e.target.value) })}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Boost Cost (Coins)</label>
+                    <input
+                      type="number"
+                      value={settingsDraft.boostCostCoins}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, boostCostCoins: Number(e.target.value) })}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Happy Hour Discount (%)</label>
+                    <input
+                      type="number"
+                      value={settingsDraft.happyHourDiscountPercent}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, happyHourDiscountPercent: Number(e.target.value) })}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Happy Hour Duration (mins)</label>
+                    <input
+                      type="number"
+                      value={settingsDraft.happyHourDurationMinutes}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, happyHourDurationMinutes: Number(e.target.value) })}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">Happy Hour Max / Day</label>
+                    <input
+                      type="number"
+                      value={settingsDraft.happyHourMaxPerDay}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, happyHourMaxPerDay: Number(e.target.value) })}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* VIEW 6: APP SETTINGS */}
           {activeMenu === 'settings' && (
             <div className="space-y-6 max-w-4xl mx-auto">
@@ -2956,7 +3691,7 @@ export default function App() {
                       </div>
                     </div>
                     <p className="text-xs text-slate-500 leading-relaxed">
-                      When enabled, users can initiate Agora video sessions. When disabled, new video connections are temporarily blocked.
+                      When enabled, users can initiate Live video sessions. When disabled, new video connections are temporarily blocked.
                     </p>
                   </div>
 
@@ -3011,244 +3746,6 @@ export default function App() {
                   </p>
                 </div>
               </div>
-
-              {/* Setting D: Economy, Call Engine, Subscriptions & Boost Controls */}
-              {settingsDraft && (
-                <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-6">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h4 className="text-sm font-black text-slate-900">D. Economy, Call Engine & Promotions</h4>
-                      <p className="text-[11px] text-slate-400">Live configuration served to the app via /api/v1/config</p>
-                    </div>
-                    <button
-                      onClick={() => handleUpdateSettings(settingsDraft)}
-                      className="bg-black hover:bg-slate-800 text-white font-black text-xs px-5 py-2.5 rounded-xl transition-all"
-                    >
-                      Save Economy Settings
-                    </button>
-                  </div>
-
-                  {(settingsDraft.commissionPercent < 10 || settingsDraft.withdrawRateInrPerCoin > 1.0) && (
-                    <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 text-xs font-bold text-amber-800 space-y-1">
-                      {settingsDraft.commissionPercent < 10 && (
-                        <p>Warning: Commission is below 10% ({settingsDraft.commissionPercent}%). Platform margin may be negative after payment gateway fees.</p>
-                      )}
-                      {settingsDraft.withdrawRateInrPerCoin > 1.0 && (
-                        <p>Warning: Withdraw rate (₹{settingsDraft.withdrawRateInrPerCoin}/coin) exceeds ₹1.00/coin purchase value, which can cause a loss.</p>
-                      )}
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                    <div>
-                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Creator Share (%)</label>
-                      <input
-                        type="number"
-                        value={settingsDraft.creatorSharePercent}
-                        onChange={(e) => {
-                          const v = Number(e.target.value);
-                          setSettingsDraft({
-                            ...settingsDraft,
-                            creatorSharePercent: v,
-                            commissionPercent: Math.max(0, 100 - v),
-                          });
-                        }}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Platform Commission (%)</label>
-                      <input
-                        type="number"
-                        value={settingsDraft.commissionPercent}
-                        onChange={(e) => {
-                          const v = Number(e.target.value);
-                          setSettingsDraft({
-                            ...settingsDraft,
-                            commissionPercent: v,
-                            creatorSharePercent: Math.max(0, 100 - v),
-                          });
-                        }}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Withdraw Rate (INR / Coin)</label>
-                      <input
-                        type="number"
-                        step="0.05"
-                        value={settingsDraft.withdrawRateInrPerCoin}
-                        onChange={(e) => setSettingsDraft({ ...settingsDraft, withdrawRateInrPerCoin: Number(e.target.value) })}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Min Withdraw (INR)</label>
-                      <input
-                        type="number"
-                        value={settingsDraft.minWithdrawInr}
-                        onChange={(e) => setSettingsDraft({ ...settingsDraft, minWithdrawInr: Number(e.target.value) })}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Min Call Rate (Coins/min)</label>
-                      <input
-                        type="number"
-                        value={settingsDraft.minCallRate}
-                        onChange={(e) => setSettingsDraft({ ...settingsDraft, minCallRate: Number(e.target.value) })}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Max Call Rate (Coins/min)</label>
-                      <input
-                        type="number"
-                        value={settingsDraft.maxCallRate}
-                        onChange={(e) => setSettingsDraft({ ...settingsDraft, maxCallRate: Number(e.target.value) })}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Min Balance Minutes</label>
-                      <input
-                        type="number"
-                        value={settingsDraft.minBalanceMinutes}
-                        onChange={(e) => setSettingsDraft({ ...settingsDraft, minBalanceMinutes: Number(e.target.value) })}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Max Call Duration (mins)</label>
-                      <input
-                        type="number"
-                        value={settingsDraft.maxCallDurationMinutes}
-                        onChange={(e) => setSettingsDraft({ ...settingsDraft, maxCallDurationMinutes: Number(e.target.value) })}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Invite Expiry (secs)</label>
-                      <input
-                        type="number"
-                        value={settingsDraft.inviteExpirySeconds}
-                        onChange={(e) => setSettingsDraft({ ...settingsDraft, inviteExpirySeconds: Number(e.target.value) })}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Creator Monthly Fee (INR)</label>
-                      <input
-                        type="number"
-                        value={settingsDraft.creatorFeeMonthlyInr}
-                        onChange={(e) => setSettingsDraft({ ...settingsDraft, creatorFeeMonthlyInr: Number(e.target.value) })}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Creator Yearly Fee (INR)</label>
-                      <input
-                        type="number"
-                        value={settingsDraft.creatorFeeYearlyInr}
-                        onChange={(e) => setSettingsDraft({ ...settingsDraft, creatorFeeYearlyInr: Number(e.target.value) })}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Boost Duration (mins)</label>
-                      <input
-                        type="number"
-                        value={settingsDraft.boostDurationMinutes}
-                        onChange={(e) => setSettingsDraft({ ...settingsDraft, boostDurationMinutes: Number(e.target.value) })}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Boost Cooldown (hours)</label>
-                      <input
-                        type="number"
-                        value={settingsDraft.boostCooldownHours}
-                        onChange={(e) => setSettingsDraft({ ...settingsDraft, boostCooldownHours: Number(e.target.value) })}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Boost Max / Day</label>
-                      <input
-                        type="number"
-                        value={settingsDraft.boostMaxPerDay}
-                        onChange={(e) => setSettingsDraft({ ...settingsDraft, boostMaxPerDay: Number(e.target.value) })}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Boost Cost (Coins)</label>
-                      <input
-                        type="number"
-                        value={settingsDraft.boostCostCoins}
-                        onChange={(e) => setSettingsDraft({ ...settingsDraft, boostCostCoins: Number(e.target.value) })}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Happy Hour Discount (%)</label>
-                      <input
-                        type="number"
-                        value={settingsDraft.happyHourDiscountPercent}
-                        onChange={(e) => setSettingsDraft({ ...settingsDraft, happyHourDiscountPercent: Number(e.target.value) })}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Happy Hour Duration (mins)</label>
-                      <input
-                        type="number"
-                        value={settingsDraft.happyHourDurationMinutes}
-                        onChange={(e) => setSettingsDraft({ ...settingsDraft, happyHourDurationMinutes: Number(e.target.value) })}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Happy Hour Max / Day</label>
-                      <input
-                        type="number"
-                        value={settingsDraft.happyHourMaxPerDay}
-                        onChange={(e) => setSettingsDraft({ ...settingsDraft, happyHourMaxPerDay: Number(e.target.value) })}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Setting E: 3 / 5 / 10-Min Call Package Preview */}
-              {settingsDraft && (
-                <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-4">
-                  <div>
-                    <h4 className="text-sm font-black text-slate-900">E. Live 3 / 5 / 10-Min Call Package Preview</h4>
-                    <p className="text-[11px] text-slate-400">
-                      Exact Coin &amp; INR totals users see at Min ({settingsDraft.minCallRate}/m) and Max ({settingsDraft.maxCallRate}/m) rates · Split: {settingsDraft.creatorSharePercent}% Creator / {settingsDraft.commissionPercent}% Admin
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    {[3, 5, 10].map((mins) => {
-                      const minCoins = settingsDraft.minCallRate * mins;
-                      const maxCoins = settingsDraft.maxCallRate * mins;
-                      return (
-                        <div key={mins} className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-1">
-                          <p className="text-xs font-black text-slate-900">{mins}-Minute Video Call</p>
-                          <p className="text-xs font-bold text-indigo-600">
-                            {minCoins} – {maxCoins} Coins
-                          </p>
-                          <p className="text-[11px] text-slate-500">
-                            Admin ({settingsDraft.commissionPercent}%): {Math.round(minCoins * settingsDraft.commissionPercent / 100)}–{Math.round(maxCoins * settingsDraft.commissionPercent / 100)} Coins
-                          </p>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
 
               {/* Setting F: Broadcast Push Announcement */}
               <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-4">
@@ -3567,6 +4064,163 @@ export default function App() {
         </div>
       )}
 
+      {/* Promote Existing User to Creator Modal */}
+      {promoteCandidate && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4">
+            <h4 className="text-base font-black text-slate-900">User Already Exists</h4>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              <strong className="text-slate-900">{promoteCandidate.name}</strong> ({promoteCandidate.phone}) already has a standard user account. Promote them to Creator? Their existing wallet balance &amp; transaction history will remain untouched.
+            </p>
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                onClick={() => setPromoteCandidate(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100"
+              >
+                Cancel
+              </button>
+              <button
+                disabled={isCreatingCreator}
+                onClick={handleConfirmPromoteCreator}
+                className="px-5 py-2.5 rounded-xl text-xs font-black bg-black text-white hover:bg-slate-800"
+              >
+                {isCreatingCreator ? 'Promoting...' : 'Promote to Creator'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Pending Application Exists Modal */}
+      {pendingAppCandidate && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4">
+            <h4 className="text-base font-black text-slate-900">Pending Application Found</h4>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              <strong className="text-slate-900">{pendingAppCandidate.legalName}</strong> ({pendingAppCandidate.phone}) already applied via the app under <em>{pendingAppCandidate.profession}</em>. Approve their application instead of creating a duplicate?
+            </p>
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                onClick={() => setPendingAppCandidate(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  const appId = pendingAppCandidate.id;
+                  setPendingAppCandidate(null);
+                  handleApproveCreator(appId);
+                }}
+                className="px-5 py-2.5 rounded-xl text-xs font-black bg-black text-white hover:bg-slate-800"
+              >
+                Approve Application
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Creator Modal */}
+      {editingCreator && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-lg w-full shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <h4 className="text-base font-black text-slate-900">Edit Creator Details</h4>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-bold text-slate-700 mb-1 block">Name</label>
+                <input
+                  type="text"
+                  value={editingCreator.name}
+                  onChange={(e) => setEditingCreator({ ...editingCreator, name: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold text-slate-700 mb-1 block">UPI ID</label>
+                <input
+                  type="text"
+                  value={editingCreator.upiId}
+                  onChange={(e) => setEditingCreator({ ...editingCreator, upiId: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="text-xs font-bold text-slate-700 mb-1 block">Category</label>
+                <select
+                  value={editingCreator.category}
+                  onChange={(e) => setEditingCreator({ ...editingCreator, category: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                >
+                  {CREATOR_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>{cat}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="text-xs font-bold text-slate-700 mb-1 block">Bio (Max 300 chars)</label>
+              <textarea
+                rows={2}
+                maxLength={300}
+                value={editingCreator.bio}
+                onChange={(e) => setEditingCreator({ ...editingCreator, bio: e.target.value })}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+              />
+            </div>
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                onClick={() => setEditingCreator(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100"
+              >
+                Cancel
+              </button>
+              <button
+                disabled={isSavingRates}
+                onClick={handleSaveEditedCreator}
+                className="px-5 py-2.5 rounded-xl text-xs font-black bg-black text-white hover:bg-slate-800"
+              >
+                {isSavingRates ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Activate / Deactivate Creator Modal */}
+      {confirmToggleCreator && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4">
+            <h4 className="text-base font-black text-slate-900">
+              {confirmToggleCreator.currentActive ? 'Deactivate Creator?' : 'Activate Creator?'}
+            </h4>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              {confirmToggleCreator.currentActive
+                ? `${confirmToggleCreator.name} will be hidden from the app feed and cannot receive new calls. Wallet balance and call history remain safe.`
+                : `${confirmToggleCreator.name} will become active and visible on the app feed.`}
+            </p>
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                onClick={() => setConfirmToggleCreator(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  const { id, currentActive } = confirmToggleCreator;
+                  setConfirmToggleCreator(null);
+                  handleToggleCreatorActive(id, currentActive);
+                }}
+                className="px-5 py-2.5 rounded-xl text-xs font-black bg-black text-white hover:bg-slate-800"
+              >
+                {confirmToggleCreator.currentActive ? 'Confirm Deactivate' : 'Confirm Activate'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Edit Creator Session Pricing Modal */}
       {editingCreatorRates && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
@@ -3749,7 +4403,7 @@ function AvatarImage({
   let cleanUrl = '';
   if (src && typeof src === 'string' && src.trim().length > 0) {
     const s = src.trim();
-    if (!s.startsWith('/data/') && !s.startsWith('file:') && !s.startsWith('content:')) {
+    if (!s.startsWith('/data/') && !s.startsWith('file:') && !s.startsWith('content:') && !s.startsWith('blob:')) {
       if (s.includes('/uploads/')) {
         cleanUrl = `${LIVE_BACKEND_URL}/uploads/` + s.split('/uploads/')[1];
       } else {

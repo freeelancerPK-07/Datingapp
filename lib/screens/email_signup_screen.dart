@@ -239,13 +239,6 @@ class _EmailSignUpScreenState extends State<EmailSignUpScreen> {
                             ),
                           ),
 
-                          SizedBox(height: (height * 0.020).clamp(14.0, 22.0)),
-
-                          LegalConsentCheckbox(
-                            value: _acceptedLegalAndAge,
-                            onChanged: (v) => setState(() => _acceptedLegalAndAge = v),
-                          ),
-
                           SizedBox(height: (height * 0.024).clamp(16.0, 26.0)),
 
                           // Field 1: Email address

@@ -202,3 +202,45 @@ uploadRouter.post('/image', (req, res, next) => {
     return res.status(500).json({ success: false, error: error.message });
   }
 });
+
+const ADMIN_AVATAR_MAX_BYTES = 2 * 1024 * 1024; // 2 MB
+const ADMIN_AVATAR_MIME_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png']);
+
+/**
+ * POST /api/v1/upload/creator-avatar
+ * Strict 2MB JPG/PNG upload endpoint for Admin Add/Edit Creator
+ */
+uploadRouter.post('/creator-avatar', async (req, res) => {
+  try {
+    const { imageBase64, filename } = req.body;
+    if (!imageBase64 || typeof imageBase64 !== 'string') {
+      return res.status(400).json({ success: false, error: 'No image data provided.' });
+    }
+    let mimeType = 'image/jpeg';
+    let base64String = imageBase64;
+    if (imageBase64.startsWith('data:')) {
+      const matches = imageBase64.match(/^data:([A-Za-z0-9\-+/]+);base64,(.+)$/);
+      if (!matches || matches.length !== 3) {
+        return res.status(400).json({ success: false, error: 'Invalid image format.' });
+      }
+      mimeType = matches[1].toLowerCase();
+      base64String = matches[2];
+    }
+    if (!ADMIN_AVATAR_MIME_TYPES.has(mimeType)) {
+      return res.status(400).json({ success: false, error: 'Only JPG and PNG images are allowed.' });
+    }
+    const buffer = Buffer.from(base64String, 'base64');
+    if (buffer.length > ADMIN_AVATAR_MAX_BYTES) {
+      return res.status(400).json({ success: false, error: 'Creator photo must be 2 MB or smaller.' });
+    }
+    const ext = mimeType.includes('png') ? 'png' : 'jpg';
+    const { publicUrl, storagePath } = await uploadBufferToSupabase(
+      buffer,
+      filename || `creator.${ext}`,
+      mimeType,
+    );
+    return res.json({ success: true, url: publicUrl, filename: storagePath });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});

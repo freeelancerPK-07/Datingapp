@@ -409,6 +409,11 @@ class AppState extends ChangeNotifier {
     'happyHourDiscountPercent': 20,
     'happyHourDurationMinutes': 60,
     'happyHourMaxPerDay': 2,
+    'callPackages': [
+      {'minutes': 3, 'coins': 300},
+      {'minutes': 5, 'coins': 500},
+      {'minutes': 10, 'coins': 1000},
+    ],
     'isVideoConnectionEnabled': true,
     'isFreezeBalance': false,
   };
@@ -428,6 +433,27 @@ class AppState extends ChangeNotifier {
   int get boostCostCoins => (_appConfig['boostCostCoins'] as num?)?.toInt() ?? 0;
   int get happyHourDiscountPercent => (_appConfig['happyHourDiscountPercent'] as num?)?.toInt() ?? 20;
   int get happyHourDurationMinutes => (_appConfig['happyHourDurationMinutes'] as num?)?.toInt() ?? 60;
+  List<Map<String, int>> get callPackages {
+    final raw = _appConfig['callPackages'];
+    if (raw is List && raw.isNotEmpty) {
+      final parsed = <Map<String, int>>[];
+      for (final item in raw) {
+        if (item is Map) {
+          final mins = (item['minutes'] as num?)?.toInt() ?? 0;
+          final coins = (item['coins'] as num?)?.toInt() ?? 0;
+          if (mins > 0 && coins > 0) {
+            parsed.add({'minutes': mins, 'coins': coins});
+          }
+        }
+      }
+      if (parsed.isNotEmpty) return parsed;
+    }
+    return const [
+      {'minutes': 3, 'coins': 300},
+      {'minutes': 5, 'coins': 500},
+      {'minutes': 10, 'coins': 1000},
+    ];
+  }
   bool get isVideoConnectionEnabled =>
       _appConfig['isVideoConnectionEnabled'] != false && _adminSettings.isVideoConnectionEnabled;
   bool get isFreezeBalance =>

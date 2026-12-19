@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { prisma } from './prisma.js';
+import { isFirebaseAdminConfigured, verifyFirebaseIdToken } from './firebaseAdmin.js';
 
 export const JWT_SECRET = process.env.JWT_SECRET || 'linkup_jwt_secret_key';
 
@@ -109,6 +110,7 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
   const adminKey = (process.env.ADMIN_API_KEY || '').trim();
   const headerKey = (req.headers['x-admin-key'] || '').toString().trim();
   if (adminKey && headerKey && headerKey === adminKey) {
+    (req as any).adminActor = { id: null, email: 'admin-api-key' };
     return next();
   }
 
@@ -116,18 +118,52 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
   if (token) {
     try {
-      const decoded: any = jwt.verify(token, JWT_SECRET);
+      let decoded: any;
+      try {
+        decoded = jwt.verify(token, JWT_SECRET);
+      } catch {
+        return res.status(401).json({ success: false, error: 'Invalid or expired token' });
+      }
       if (decoded?.role === 'ADMIN') {
+        (req as any).adminActor = {
+          id: decoded?.userId ? String(decoded.userId) : null,
+          email: decoded?.email ? String(decoded.email) : 'admin',
+        };
         return next();
       }
       if (decoded?.userId) {
-        const user = await prisma.user.findUnique({ where: { id: String(decoded.userId) } });
-        if (user?.role === 'ADMIN') return next();
+        try {
+          const user = await prisma.user.findUnique({ where: { id: String(decoded.userId) } });
+          if (user?.role === 'ADMIN') {
+            (req as any).adminActor = { id: user.id, email: user.email || 'admin' };
+            return next();
+          }
+        } catch {
+          // If DB lookup fails for a non-admin JWT, fall through to 403
+        }
       }
+      return res.status(403).json({ success: false, error: 'Admin access required' });
     } catch {
+      // Fallback: check Firebase ID token if configured
+      if (isFirebaseAdminConfigured()) {
+        const fbDecoded = await verifyFirebaseIdToken(token);
+        if (fbDecoded?.email) {
+          const fbEmail = fbDecoded.email.trim().toLowerCase();
+          const envEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+          if (envEmail && fbEmail === envEmail) {
+            (req as any).adminActor = { id: null, email: fbEmail };
+            return next();
+          }
+          const dbUser = await prisma.user.findUnique({ where: { email: fbEmail } });
+          if (dbUser?.role === 'ADMIN' && dbUser.isActive) {
+            (req as any).adminActor = { id: dbUser.id, email: fbEmail };
+            return next();
+          }
+          return res.status(403).json({ success: false, error: 'Admin access required' });
+        }
+      }
       return res.status(401).json({ success: false, error: 'Invalid admin token' });
     }
-    return res.status(403).json({ success: false, error: 'Admin access required' });
   }
 
   const hasEnvAdminCreds = Boolean(
@@ -135,6 +171,7 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
   );
   // Allow open access only in local dev when neither ADMIN_API_KEY nor ADMIN_EMAIL/PASSWORD is configured
   if (!adminKey && !hasEnvAdminCreds && process.env.NODE_ENV !== 'production') {
+    (req as any).adminActor = { id: null, email: 'local-dev-admin' };
     return next();
   }
   return res.status(401).json({ success: false, error: 'Admin authentication required' });
