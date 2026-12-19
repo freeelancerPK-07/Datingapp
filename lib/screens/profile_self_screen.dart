@@ -144,14 +144,33 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
                   Navigator.pop(ctx);
                   final pickedPath = await AppImagePickerService.pickFromCamera();
                   if (pickedPath != null && mounted) {
-                    appState.addGalleryPhoto(pickedPath);
-                    if (appState.userProfile.photoUrl.isEmpty) {
-                      appState.updateUserProfile(photoUrl: pickedPath);
+                    final uploadedUrl = (pickedPath.startsWith('http://') || pickedPath.startsWith('https://'))
+                        ? pickedPath
+                        : await ApiService.instance.uploadImage(pickedPath);
+                    if (!mounted) return;
+                    if (uploadedUrl == null || uploadedUrl.isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            'Failed to upload photo. Please try again.',
+                            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+                          ),
+                          backgroundColor: const Color(0xFFB91C1C),
+                        ),
+                      );
+                      return;
                     }
+                    appState.addGalleryPhoto(uploadedUrl);
+                    if (appState.userProfile.photoUrl.isEmpty ||
+                        !appState.userProfile.photoUrl.startsWith('http')) {
+                      appState.updateUserProfile(photoUrl: uploadedUrl);
+                    }
+                    await appState.syncProfileWithResult();
+                    if (!mounted) return;
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text(
-                          'Photo captured and added to gallery.',
+                          'Photo captured and saved to profile.',
                           style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
                         ),
                         backgroundColor: const Color(0xFF007A78),
@@ -180,14 +199,33 @@ class _ProfileSelfScreenState extends State<ProfileSelfScreen> {
                   Navigator.pop(ctx);
                   final pickedPath = await AppImagePickerService.pickFromGallery();
                   if (pickedPath != null && mounted) {
-                    appState.addGalleryPhoto(pickedPath);
-                    if (appState.userProfile.photoUrl.isEmpty) {
-                      appState.updateUserProfile(photoUrl: pickedPath);
+                    final uploadedUrl = (pickedPath.startsWith('http://') || pickedPath.startsWith('https://'))
+                        ? pickedPath
+                        : await ApiService.instance.uploadImage(pickedPath);
+                    if (!mounted) return;
+                    if (uploadedUrl == null || uploadedUrl.isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            'Failed to upload photo. Please try again.',
+                            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+                          ),
+                          backgroundColor: const Color(0xFFB91C1C),
+                        ),
+                      );
+                      return;
                     }
+                    appState.addGalleryPhoto(uploadedUrl);
+                    if (appState.userProfile.photoUrl.isEmpty ||
+                        !appState.userProfile.photoUrl.startsWith('http')) {
+                      appState.updateUserProfile(photoUrl: uploadedUrl);
+                    }
+                    await appState.syncProfileWithResult();
+                    if (!mounted) return;
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text(
-                          'Photo selected and added to gallery.',
+                          'Photo uploaded and saved to profile.',
                           style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
                         ),
                         backgroundColor: const Color(0xFF007A78),

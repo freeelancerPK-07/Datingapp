@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { anonymizeAndDeleteAccount } from '../lib/userCleanup.js';
+import { invalidateCreatorsCache } from './creator.routes.js';
 import { logStructured, requireAuth } from '../lib/settings.js';
 import {
   computeProfileCompleteness,
@@ -196,6 +197,12 @@ async function handleProfileUpsert(req: Request, res: Response) {
         isCompleted: data.isCompleted || false,
       },
     });
+
+    invalidateCreatorsCache();
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('creators:refresh', { userId, action: 'profile_updated' });
+    }
 
     logStructured('PROFILE', 'PROFILE_SAVED', {
       userId,

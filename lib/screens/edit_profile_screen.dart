@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:version1/constants/svg_assets.dart';
 import 'package:version1/screens/user_dating_profile_screen.dart';
+import 'package:version1/services/api_service.dart';
 import 'package:version1/services/app_state.dart';
 import 'package:version1/widgets/app_image.dart';
 
@@ -474,7 +475,31 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
     setState(() => _isSaving = true);
 
+    // Upload any local photos to Supabase Storage before saving to DB
+    final List<String> uploadedPhotos = [];
+    for (int i = 0; i < _photos.length; i++) {
+      final raw = _photos[i].trim();
+      if (raw.isEmpty) continue;
+      if (raw.startsWith('http://') || raw.startsWith('https://')) {
+        uploadedPhotos.add(raw);
+      } else {
+        final uploadedUrl = await ApiService.instance.uploadImage(raw);
+        if (!mounted) return;
+        if (uploadedUrl == null || uploadedUrl.isEmpty) {
+          setState(() => _isSaving = false);
+          _showValidationError('Failed to upload photo #${i + 1}. Please check internet and try again.');
+          return;
+        }
+        _photos[i] = uploadedUrl;
+        uploadedPhotos.add(uploadedUrl);
+      }
+    }
+
     final parsedHeightCm = int.tryParse(RegExp(r'\d+').firstMatch(_heightController.text.trim())?.group(0) ?? '');
+
+    if (uploadedPhotos.isNotEmpty) {
+      AppState.instance.updateUserProfile(photoUrl: uploadedPhotos.first);
+    }
 
     AppState.instance.updateFullProfile(
       name: _nameController.text.trim(),
@@ -490,7 +515,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       education: _educationController.text.trim(),
       instagram: _instagramController.text.trim().replaceAll('@', ''),
       lookingFor: _lookingFor,
-      galleryPhotos: validPhotos,
+      galleryPhotos: uploadedPhotos,
       interests: _interests,
       languages: _languages,
       prompts: cleanedPrompts,
